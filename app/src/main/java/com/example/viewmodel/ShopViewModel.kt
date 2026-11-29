@@ -705,8 +705,8 @@ class ShopViewModel(
         condition: String,
         expectedPrice: String,
         address: String
-    ) {
-        if (_uiState.value.isSubmittingSell) return
+    ): kotlinx.coroutines.Job {
+        if (_uiState.value.isSubmittingSell) return kotlinx.coroutines.Job().apply { complete() }
         _uiState.update { it.copy(isSubmittingSell = true) }
 
         val requestId = "SKM-SELL-${java.util.UUID.randomUUID()}"
@@ -747,7 +747,7 @@ class ShopViewModel(
             customerUid = currentUid
         )
 
-        viewModelScope.launch {
+        return viewModelScope.launch {
             try {
                 dataService.createOldPhoneRequest(request).fold(
                     onSuccess = { saved ->
