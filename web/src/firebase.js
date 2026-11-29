@@ -835,23 +835,12 @@ export async function cancelCustomerOrder(orderId, currentUser, reason = 'Cancel
 /**
  * Fetch all customer orders for Store Admin review.
  */
-export async function fetchAdminOrders() {
-  try {
-    const ordersRef = collection(db, 'orders');
-    const snap = await getDocs(ordersRef);
-    const list = [];
-    snap.forEach(d => {
-      list.push({ id: d.id, ...d.data() });
-    });
-    return list.sort((a, b) => {
-      const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (a.createdAt || a.timestamp || 0);
-      const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (b.createdAt || b.timestamp || 0);
-      return timeB - timeA;
-    });
-  } catch (err) {
-    console.error("fetchAdminOrders error:", err);
-    throw err;
-  }
+export function subscribeAdminOrders(onOrders, onError) {
+  return onSnapshot(collection(db, 'orders'), snapshot => {
+    const orders = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+    const created = order => order.createdAt?.toMillis?.() ?? order.createdAt ?? order.timestamp ?? 0;
+    onOrders(orders.sort((a, b) => created(b) - created(a)));
+  }, onError);
 }
 
 /**

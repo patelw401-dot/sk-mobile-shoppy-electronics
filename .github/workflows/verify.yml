@@ -24,6 +24,12 @@ jobs:
       - run: npm ci --prefix web
       - run: node --test web/stagingOrders.test.js
       - run: npm run build --prefix web
+      - name: Build staging web with a test-only registration
+        env:
+          VITE_STAGING_ORDER_API: https://sk-mobile-shoppy-electronics.patelw401.workers.dev
+          VITE_STAGING_FIREBASE_API_KEY: test-only
+          VITE_STAGING_FIREBASE_APP_ID: 1:1234567890:web:0000000000000000
+        run: npm run build --prefix web
       - run: npm audit --prefix web --audit-level=high
       - run: npm ci
       - run: npm ci --prefix functions
@@ -62,3 +68,11 @@ jobs:
           }
           JSON
       - run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Compile staging Android APK with a test-only registration
+        env:
+          STAGING_ORDER_API: https://sk-mobile-shoppy-electronics.patelw401.workers.dev
+        run: |
+          sed -i 's/demo-no-project/sk-mobile-staging/g' app/google-services.json
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI Test"
+          ./gradlew :app:assembleDebug --no-daemon
