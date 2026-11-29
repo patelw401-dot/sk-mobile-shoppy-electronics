@@ -25,7 +25,14 @@ export async function googleAccessToken(env) {
   const now=Math.floor(Date.now()/1000);
   const head=b64(enc.encode(JSON.stringify({alg:"RS256",typ:"JWT"})));
   const body=b64(enc.encode(JSON.stringify({iss:email,scope:"https://www.googleapis.com/auth/datastore",aud:"https://oauth2.googleapis.com/token",iat:now,exp:now+300})));
-  const key=await crypto.subtle.importKey("pkcs8",decode(pem.replace(/-----[^-]+-----/g,"").replace(/\s/g,"")),{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
+  let key;
+  try {
+    const normalized = pem.trim().replace(/^"|"$/g, "").replace(/\\r\\n|\\n/g, "\n");
+    const bytes = decode(normalized.replace(/-----[^-]+-----/g, "").replace(/\s/g, ""));
+    key = await crypto.subtle.importKey("pkcs8",bytes,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
+  } catch {
+    throw new Error("Invalid service account key format");
+  }
   const assertion=head+"."+body+"."+b64(await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,enc.encode(head+"."+body)));
   const res=await fetch("https://oauth2.googleapis.com/token",{method:"POST",body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion})});
   if(!res.ok) throw new Error("Server authentication unavailable");

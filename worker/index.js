@@ -21,9 +21,13 @@ export default {
    if(env.FIREBASE_PROJECT_ID!=="sk-mobile-staging" || env.STAGING_FIREBASE_PROJECT_ID!==env.FIREBASE_PROJECT_ID || env.FIRESTORE_DATABASE!=="(default)")return reply({error:"Staging configuration required"},503);
    try {
     const db=await firestore(env);
-    await db.transaction(async get=>{await get("diagnostics","connection-check");return {writes:[],result:true};});
+    await db.checkReadable();
     return reply({firebaseConnected:true,firestoreReadable:true});
-   }catch{return reply({firebaseConnected:false},503);}
+   }catch(error){
+    const stages={"Server credentials unavailable":"service_account_bindings","Invalid service account key format":"private_key_format","Server authentication unavailable":"google_oauth","Unexpected Firestore read response":"firestore_response"};
+    const status=/^Firestore request failed: (\d{3})$/.exec(error.message);
+    return reply({firebaseConnected:false,stage:status?"firestore_read":stages[error.message]||"connection",...(status?{upstreamStatus:Number(status[1])}:{})},503);
+   }
   }
   const orderRoute=request.method==="POST" && ["/orders","/orders/cancel"].includes(url.pathname);
   if(orderRoute && env.ENABLE_STAGING_ORDERS!=="true")return reply({error:"Backend not enabled"},503);

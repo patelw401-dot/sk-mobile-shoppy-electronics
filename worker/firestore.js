@@ -9,7 +9,12 @@ export async function firestore(env) {
   return r.json();
  }
  const name=(collection,id)=>root+"/documents/"+collection+"/"+id;
- return {name,async transaction(fn){
+ return {name,async checkReadable(){
+  const path=name("diagnostics","connection-check");
+  const rows=await call(":batchGet",{documents:[path]});
+  if(!Array.isArray(rows) || !rows.some(row=>row.found?.name===path || row.missing===path))
+   throw new Error("Unexpected Firestore read response");
+ },async transaction(fn){
   const {transaction}=await call(":beginTransaction",{options:{readWrite:{}}});
   try {
    const get=async(collection,id)=>{
