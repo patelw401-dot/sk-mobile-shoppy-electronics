@@ -17,7 +17,7 @@ import {
 
 // Approved Web Client Configuration for SK Mobile Shoppy and Electronics
 // Public client configuration derived from app/google-services.json
-const staging = stagingConfig(import.meta.env);
+const staging = stagingConfig({ ...import.meta.env, STAGING_BRANCH_PREVIEW: import.meta.env.STAGING_BRANCH_PREVIEW });
 const firebaseConfig = staging || {
   apiKey: "AIzaSyAtyJz_sSW1NXQuy5vUtQRUsrfgZsG9A1I",
   authDomain: "gen-lang-client-0232823199.firebaseapp.com",

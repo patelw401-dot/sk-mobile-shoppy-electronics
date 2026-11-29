@@ -5,6 +5,7 @@ import { stagingConfig, sendStagingOrder } from './src/stagingOrders.js';
 const endpoint = 'https://sk-mobile-shoppy-electronics.patelw401.workers.dev';
 test('staging uses its own web registration and rejects incomplete or foreign configuration', () => {
   assert.equal(stagingConfig({}), null);
+  assert.throws(() => stagingConfig({STAGING_BRANCH_PREVIEW:true}), /requires its Worker/);
   assert.throws(() => stagingConfig({VITE_STAGING_ORDER_API: endpoint}));
   const env = {VITE_STAGING_ORDER_API: endpoint, VITE_STAGING_FIREBASE_API_KEY:'test',
     VITE_STAGING_FIREBASE_APP_ID:'test'};

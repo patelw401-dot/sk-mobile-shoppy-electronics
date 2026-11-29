@@ -28,3 +28,11 @@ Active registry administrators can upload Android reel videos through `createRee
 Legacy order and payment records remain in place. Verify historical payment records against the shop's receipts before relying on them for fulfillment.
 
 The release workflow publishes new signed APKs as versioned GitHub Release assets and updates the website version manifest after upload. Legacy download links redirect to the signed version 47 APK archived at its original commit.
+
+## Cloudflare staging clients
+
+Set the preview-only Vercel variable `VITE_STAGING_ORDER_API` to `https://sk-mobile-shoppy-electronics.patelw401.workers.dev`. Use the **web registration** for `sk-mobile-staging` to set `VITE_STAGING_FIREBASE_API_KEY` and `VITE_STAGING_FIREBASE_APP_ID`. Media and messaging features also use the registration's `VITE_STAGING_FIREBASE_STORAGE_BUCKET` and `VITE_STAGING_FIREBASE_MESSAGING_SENDER_ID`. The staging branch preview rejects missing backend configuration before opening a production Firebase connection.
+
+For a staging Android build, supply the staging Android registration for the app package and set `STAGING_ORDER_API` to the same Worker URL. The app verifies its Firebase project at startup. Both clients read inventory and order history in the staging default Firestore database. Use an email-verified test account with an active staging admin registry entry to test admin cancellation. CI builds with synthetic client registrations and does not perform live sign-in.
+
+The Worker CORS allowlist in `worker/wrangler.toml` selects the protected storefront branch preview. Keep `ENABLE_STAGING_ORDERS=false` until the authenticated Firebase read and backend prerequisites have been verified.

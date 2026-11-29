@@ -1,7 +1,10 @@
 const stagingWorker = 'https://sk-mobile-shoppy-electronics.patelw401.workers.dev';
 
 export function stagingConfig(env) {
-  if (!env.VITE_STAGING_ORDER_API) return null;
+  if (!env.VITE_STAGING_ORDER_API) {
+    if (env.STAGING_BRANCH_PREVIEW) throw new Error('Staging preview requires its Worker configuration.');
+    return null;
+  }
   if (env.VITE_STAGING_ORDER_API.replace(/\/$/, '') !== stagingWorker) {
     throw new Error('Unexpected staging Worker URL.');
   }
