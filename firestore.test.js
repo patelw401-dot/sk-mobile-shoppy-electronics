@@ -481,6 +481,9 @@ test("Notification owners can mark read but cannot alter content or ownership", 
     await assertFails(bob.doc(path).update({isRead: false}));
     await assertSucceeds(admin.doc(path).update({message: "Admin update"}));
   }
+  await assertFails(alice.doc("notifications/fake").set({customerId: ALICE_UID, message: "Fake", isRead: false}));
+  await assertFails(alice.doc(`customers/${ALICE_UID}/notifications/fake`).set({message: "Fake", isRead: false}));
+  await assertFails(admin.doc("notifications/fake").set({customerId: ALICE_UID, message: "Fake", isRead: false}));
 });
 
 test("Only published reels and approved reviews are public", async () => {
@@ -502,3 +505,4 @@ test("Only published reels and approved reviews are public", async () => {
   await assertFails(customerDb.collection("reels").doc("public").update({ likesCount: 50 }));
   await assertSucceeds(customerDb.collection("reels").doc("public").update({ likesCount: 1 }));
 });
+

@@ -1,8 +1,16 @@
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const { notifyStatusChange } = require('./notifications');
 
 const db = getFirestore(initializeApp(), 'ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87');
+
+const notificationDatabase = 'ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87';
+exports.notifyOrderStatus = onDocumentWritten({ document: 'orders/{id}', database: notificationDatabase, retry: true },
+  event => notifyStatusChange(db, event, 'ORDER'));
+exports.notifyRepairStatus = onDocumentWritten({ document: 'repairBookings/{id}', database: notificationDatabase, retry: true },
+  event => notifyStatusChange(db, event, 'REPAIR'));
 
 function text(value, max) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -180,3 +188,4 @@ exports.cancelStoreOrder = onCall(async request => {
     return { cancelled: true };
   });
 });
+
