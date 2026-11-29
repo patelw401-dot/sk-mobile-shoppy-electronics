@@ -463,6 +463,26 @@ test("Inactive admin records grant no administrator privileges", async () => {
   await assertFails(disabled.collection("orders").doc("order_alice").get());
 });
 
+test("Notification owners can mark read but cannot alter content or ownership", async () => {
+  const root = "notifications/n1";
+  const nested = `customers/${ALICE_UID}/notifications/n2`;
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    for (const path of [root, nested]) await db.doc(path).set({customerId: ALICE_UID, message: "Original", isRead: false});
+  });
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const admin = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  for (const path of [root, nested]) {
+    await assertSucceeds(alice.doc(path).update({isRead: true}));
+    await assertFails(alice.doc(path).update({message: "Changed"}));
+    await assertFails(alice.doc(path).update({customerId: BOB_UID}));
+    await assertFails(alice.doc(path).update({isRead: "yes"}));
+    await assertFails(bob.doc(path).update({isRead: false}));
+    await assertSucceeds(admin.doc(path).update({message: "Admin update"}));
+  }
+});
+
 test("Only published reels and approved reviews are public", async () => {
   await testEnv.withSecurityRulesDisabled(async context => {
     const db = context.firestore();
