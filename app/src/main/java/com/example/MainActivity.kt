@@ -435,6 +435,7 @@ private fun SKMobileMainContent(
                             defaultAddress = shopUiState.userAddress,
                             activeSellRequests = shopUiState.activeSellRequests,
                             lastConfirmedSellRequest = shopUiState.lastConfirmedSellRequest,
+                            isSubmittingSell = shopUiState.isSubmittingSell,
                             onSelectProduct = { prod ->
                                 shopViewModel.selectProduct(prod)
                                 shopViewModel.navigateTo(AppScreen.PRODUCT_DETAIL)
