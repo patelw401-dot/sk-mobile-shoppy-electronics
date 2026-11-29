@@ -1,3 +1,4 @@
+import { stagingConfig, sendStagingOrder } from './stagingOrders';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getFirestore, collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, query, orderBy, where, serverTimestamp, onSnapshot, runTransaction } from 'firebase/firestore';
@@ -16,7 +17,8 @@ import {
 
 // Approved Web Client Configuration for SK Mobile Shoppy and Electronics
 // Public client configuration derived from app/google-services.json
-const firebaseConfig = {
+const staging = stagingConfig(import.meta.env);
+const firebaseConfig = staging || {
   apiKey: "AIzaSyAtyJz_sSW1NXQuy5vUtQRUsrfgZsG9A1I",
   authDomain: "gen-lang-client-0232823199.firebaseapp.com",
   projectId: "gen-lang-client-0232823199",
@@ -27,13 +29,14 @@ const firebaseConfig = {
 
 // Initialize Firebase App singleton
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+if (staging && app.options.projectId !== staging.projectId) throw new Error('Staging Firebase project mismatch.');
 
 // Target database ID as defined in firebase_applet_config.xml and firebase.json
 const CUSTOM_DB_ID = "ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87";
 
 let dbInstance = null;
 try {
-  dbInstance = getFirestore(app, CUSTOM_DB_ID);
+  dbInstance = staging ? getFirestore(app) : getFirestore(app, CUSTOM_DB_ID);
 } catch (err) {
   console.warn("Could not bind to custom database ID, falling back to default:", err);
   dbInstance = getFirestore(app);
@@ -780,18 +783,8 @@ export async function seedDefaultProductsToFirestore(currentUser, initialItems =
 
 const orderFunctions = getFunctions(app);
 async function callCustomerOrder(name, payload) {
-  const endpoint = import.meta.env.VITE_STAGING_ORDER_API;
-  if (!endpoint) return httpsCallable(orderFunctions, name)(payload);
-  const url = new URL(endpoint);
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Invalid staging API URL');
-  const user = auth.currentUser;
-  if (!user) throw new Error('Sign in first.');
-  const response = await fetch(url.origin + (name === 'createStoreOrder' ? '/orders' : '/orders/cancel'), {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await user.getIdToken() },
-    body: JSON.stringify(payload)
-  });
-  if (!response.ok) throw new Error('Order service unavailable or request rejected.');
-  return response.json();
+  if (staging) return sendStagingOrder(name, payload, auth);
+  return httpsCallable(orderFunctions, name)(payload);
 }
 
 export async function createCustomerOrderInFirestore(orderData, currentUser) {

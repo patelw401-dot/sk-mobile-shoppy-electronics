@@ -21,7 +21,7 @@ android {
     versionCode = envVersionCode
     versionName = envVersionName
     val stagingApi = System.getenv("STAGING_ORDER_API")?.trim().orEmpty()
-    require(stagingApi.matches(Regex("[A-Za-z0-9:/._-]*")))
+    require(stagingApi.isEmpty() || stagingApi == "https://sk-mobile-shoppy-electronics.patelw401.workers.dev")
     buildConfigField("String", "STAGING_ORDER_API", "\"" + stagingApi + "\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

@@ -443,7 +443,7 @@ object CustomerAuthService {
             } else {
                 try {
                     val app = com.google.firebase.FirebaseApp.getInstance()
-                    com.google.firebase.firestore.FirebaseFirestore.getInstance(app, "ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87")
+                    FirebaseConfig.databaseFor(app, "ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87")
                 } catch (e: Exception) {
                     com.google.firebase.firestore.FirebaseFirestore.getInstance()
                 }

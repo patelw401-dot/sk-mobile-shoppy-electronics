@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { stagingConfig, sendStagingOrder } from './src/stagingOrders.js';
+
+const endpoint = 'https://sk-mobile-shoppy-electronics.patelw401.workers.dev';
+test('staging uses its own web registration and rejects incomplete or foreign configuration', () => {
+  assert.equal(stagingConfig({}), null);
+  assert.throws(() => stagingConfig({VITE_STAGING_ORDER_API: endpoint}));
+  const env = {VITE_STAGING_ORDER_API: endpoint, VITE_STAGING_FIREBASE_API_KEY:'test',
+    VITE_STAGING_FIREBASE_APP_ID:'test'};
+  assert.equal(stagingConfig(env).projectId,'sk-mobile-staging');
+  assert.throws(() => stagingConfig({...env,VITE_STAGING_ORDER_API:'https://example.com'}));
+});
+test('booking and cancellation send the staging identity and consume the Worker response', async () => {
+  const auth = {app:{options:{projectId:'sk-mobile-staging'}},currentUser:{getIdToken:async ()=>'test-token'}};
+  for (const [operation,path] of [['createStoreOrder','/orders'],['cancelStoreOrder','/orders/cancel']]) {
+    const result = await sendStagingOrder(operation,{orderId:'test'},auth,async (url,options) => {
+      assert.equal(url,endpoint+path);
+      assert.equal(options.headers.Authorization,'Bearer test-token');
+      assert.equal(options.redirect,'error');
+      assert.deepEqual(JSON.parse(options.body),{orderId:'test'});
+      return Response.json({data:{id:'test'}});
+    });
+    assert.equal(result.data.id,'test');
+  }
+  await assert.rejects(sendStagingOrder('createStoreOrder',{}, {app:{options:{projectId:'other'}}}),/Staging authentication/);
+});

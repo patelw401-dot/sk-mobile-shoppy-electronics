@@ -26,12 +26,19 @@ object FirebaseConfig {
         }
     }
 
+    fun databaseFor(app: FirebaseApp, productionDatabase: String): FirebaseFirestore {
+        return if (com.example.BuildConfig.STAGING_ORDER_API.isNotEmpty()) {
+            check(app.options.projectId == "sk-mobile-staging")
+            FirebaseFirestore.getInstance(app)
+        } else FirebaseFirestore.getInstance(app, productionDatabase)
+    }
+
     fun getFirestore(context: Context): FirebaseFirestore {
         return firestoreInstance ?: synchronized(this) {
             firestoreInstance ?: try {
                 val dbId = context.getString(R.string.firestore_database_id)
                 val app = FirebaseApp.getInstance()
-                FirebaseFirestore.getInstance(app, dbId).also {
+                databaseFor(app, dbId).also {
                     firestoreInstance = it
                 }
             } catch (e: Exception) {
