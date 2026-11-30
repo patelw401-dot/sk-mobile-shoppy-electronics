@@ -62,6 +62,8 @@ jobs:
 
       - name: Build staging APK
         env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: 1.0.${{ github.run_number }}-staging
           STAGING_ORDER_API: https://sk-mobile-shoppy-electronics.patelw401.workers.dev
           ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.STAGING_ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.STAGING_ANDROID_KEYSTORE_PASSWORD }}
