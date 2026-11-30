@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -122,6 +123,7 @@ private fun SKMobileMainContent(
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
 
     LaunchedEffect(Unit) {
+        if (BuildConfig.STAGING_ORDER_API.isNotBlank()) return@LaunchedEffect
         while (true) {
             val latest = AppUpdateChecker.checkForUpdate(context)
             if (latest != null && latest.versionCode != availableUpdate?.versionCode) {
@@ -210,7 +212,7 @@ private fun SKMobileMainContent(
                 .background(BlackBackground),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                if (currentScreen != AppScreen.REELS) {
+                if (currentScreen == AppScreen.HOME || currentScreen == AppScreen.PRODUCTS) {
                     AppHeader(
                         cartCount = shopUiState.cartItemCount,
                         searchQuery = shopUiState.searchQuery,
@@ -238,6 +240,7 @@ private fun SKMobileMainContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
             ) {
                 when (currentScreen) {
                     AppScreen.HOME -> {
