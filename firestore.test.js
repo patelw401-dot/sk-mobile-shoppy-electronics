@@ -482,3 +482,13 @@ test("Only published reels and approved reviews are public", async () => {
   await assertFails(customerDb.collection("reels").doc("public").update({ likesCount: 50 }));
   await assertSucceeds(customerDb.collection("reels").doc("public").update({ likesCount: 1 }));
 });
+
+test("Google customer order history queries are restricted to the signed-in UID", async () => {
+  const orders = testEnv.authenticatedContext(ALICE_UID, {
+    firebase: { sign_in_provider: "google.com" },
+  }).firestore().collection("orders");
+  const result = await assertSucceeds(orders.where("customerId", "==", ALICE_UID).get());
+  require("node:assert/strict").deepEqual(result.docs.map(doc => doc.id), ["order_alice"]);
+  await assertFails(orders.where("customerId", "==", BOB_UID).get());
+  await assertFails(orders.get());
+});

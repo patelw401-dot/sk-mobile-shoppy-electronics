@@ -26,3 +26,14 @@ test('booking and cancellation send the staging identity and consume the Worker 
   }
   await assert.rejects(sendStagingOrder('createStoreOrder',{}, {app:{options:{projectId:'other'}}}),/Staging authentication/);
 });
+
+test('status requests use the Worker and surface its rejection reason', async () => {
+  const auth = {app:{options:{projectId:'sk-mobile-staging'}},currentUser:{getIdToken:async ()=>'test-token'}};
+  const payload = {orderId:'example',status:'Confirmed'};
+  await assert.rejects(sendStagingOrder('updateStoreOrderStatus',payload,auth,async (url,options) => {
+    assert.equal(url,endpoint+'/orders/status');
+    assert.equal(options.headers.Authorization,'Bearer test-token');
+    assert.deepEqual(JSON.parse(options.body),payload);
+    return Response.json({error:'Invalid status transition.'},{status:400});
+  }), /Invalid status transition/);
+});

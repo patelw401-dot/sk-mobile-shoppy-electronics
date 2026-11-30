@@ -12,7 +12,7 @@ test('Firestore field round trip',()=>{const v={stock:5,active:true,items:[{id:'
 test('unsupported numeric input rejected',()=>assert.throws(()=>encode(Infinity)));
 test('missing server credentials rejected',async()=>assert.rejects(googleAccessToken({})));
 
-import {createOrder,cancelOrder} from './orders.js';
+import {createOrder,cancelOrder,updateOrderStatus} from './orders.js';
 function fakeDb(){
  const data=new Map([['products/p',{stock:5,price:100,inStock:true}]]);
  return {data,name:(c,i)=>c+'/'+i,async transaction(fn){
@@ -31,14 +31,56 @@ test('server price and stock, idempotent order and cancellation',async()=>{
 });
 test('insufficient stock rejected without mutation',async()=>{const db=fakeDb();await assert.rejects(createOrder(db,'u',{...input,items:[{id:'p',quantity:6}]}));assert.equal(db.data.get('products/p').stock,5);assert.equal(db.data.has('orders/o'),false)});
 
-test('verified active registry admin can cancel, unverified cannot',async()=>{
+test('only the verified store owner can cancel another customer order',async()=>{
  const db=fakeDb();await createOrder(db,'u',input);db.data.set('admins/a',{active:true,role:'admin'});
  await assert.rejects(cancelOrder(db,'a',{orderId:'o'},{email_verified:false}));
- await cancelOrder(db,'a',{orderId:'o'},{email_verified:true});assert.equal(db.data.get('products/p').stock,5);assert.equal(db.data.get('orders/o').statusHistory.at(-1).updatedBy,'Admin');
+ const email='skmobileshoppyandelectronics@gmail.com';
+ await assert.rejects(cancelOrder(db,'a',{orderId:'o'},{email_verified:true,admin:true,email:'other@example.org'}));
+ await assert.rejects(cancelOrder(db,'owner',{orderId:'o'},{email_verified:false,email}));
+ await cancelOrder(db,'owner',{orderId:'o'},{email_verified:true,email});assert.equal(db.data.get('products/p').stock,5);assert.equal(db.data.get('orders/o').statusHistory.at(-1).updatedBy,'Admin');
 });
 test('CORS allows configured origin only',async()=>{
  const env={STAGING_WEB_ORIGIN:'https://test.example'};
  const req=origin=>new Request('https://api.example/orders',{method:'OPTIONS',headers:{Origin:origin}});
  assert.equal((await worker.fetch(req('https://evil.example'),env)).status,403);
  const r=await worker.fetch(req('https://test.example'),env);assert.equal(r.status,204);assert.equal(r.headers.get('Access-Control-Allow-Origin'),'https://test.example');
+});
+
+test('only the verified owner can advance status, atomically and once per stage', async () => {
+ const db = fakeDb();
+ await createOrder(db, 'customer', input);
+ const claims = {email: 'skmobileshoppyandelectronics@gmail.com', email_verified: true};
+ const advance = (status, identity = claims) =>
+  updateOrderStatus(db, 'admin', {orderId: 'o', status}, identity);
+ await assert.rejects(advance('Confirmed', {...claims, email_verified: false}), /owner/);
+ await assert.rejects(advance('Confirmed', {...claims, email: 'other@example.com', admin: true}), /owner/);
+ await assert.rejects(advance('Cancelled'), /Unsupported/);
+ await assert.rejects(advance('Delivered'), /transition/);
+ for (const stage of ['Confirmed', 'Processing', 'Shipped', 'Delivered']) {
+  await advance(stage);
+  await advance(stage);
+  const order = db.data.get('orders/o');
+  assert.equal(order.status, stage);
+  assert.equal(order.orderStatus, stage);
+  assert.equal(order.statusHistory.at(-1).status, stage);
+  assert.equal(order.statusHistory.filter(entry => entry.status === stage).length, 1);
+ }
+ await assert.rejects(advance('Processing'), /transition/);
+ await assert.rejects(cancelOrder(db, 'customer', {orderId: 'o'}), /Delivered/);
+ assert.equal(db.data.get('products/p').stock, 3);
+});
+
+test('legacy pending order can be confirmed and then cancelled only once', async () => {
+ const db = fakeDb();
+ await createOrder(db, 'customer', input);
+ const order = db.data.get('orders/o');
+ delete order.orderStatus;
+ order.status = 'Pending';
+ const confirm = () => updateOrderStatus(db, 'owner', {orderId:'o',status:'Confirmed'},
+  {email:'skmobileshoppyandelectronics@gmail.com',email_verified:true});
+ await confirm();
+ await cancelOrder(db, 'customer', {orderId:'o'});
+ await assert.rejects(confirm(), /transition/);
+ await cancelOrder(db, 'customer', {orderId:'o'});
+ assert.equal(db.data.get('products/p').stock, 5);
 });

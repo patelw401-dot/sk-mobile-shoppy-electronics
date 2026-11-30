@@ -1,7 +1,7 @@
 {
   "name": "sk-mobile-firebase-tests",
   "private": true,
-  "scripts": { "test": "node --test firestore.test.js" },
+  "scripts": { "test": "node --test firestore.test.js firestore.staging.test.js" },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",
     "firebase": "13.1.0"

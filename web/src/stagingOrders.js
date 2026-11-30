@@ -22,7 +22,7 @@ export function stagingConfig(env) {
 }
 
 export async function sendStagingOrder(name, payload, auth, send = fetch) {
-  const routes = { createStoreOrder: '/orders', cancelStoreOrder: '/orders/cancel' };
+  const routes = { createStoreOrder: '/orders', cancelStoreOrder: '/orders/cancel', updateStoreOrderStatus: '/orders/status' };
   if (!Object.hasOwn(routes, name)) throw new Error('Unknown order operation.');
   if (auth.app.options.projectId !== 'sk-mobile-staging') throw new Error('Staging authentication required.');
   const user = auth.currentUser;
@@ -32,6 +32,10 @@ export async function sendStagingOrder(name, payload, auth, send = fetch) {
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await user.getIdToken() },
     body: JSON.stringify(payload)
   });
+  if (!response.ok && name === 'updateStoreOrderStatus') {
+    const detail = await response.json().catch(() => null);
+    throw new Error(detail?.error || `Status update failed (HTTP ${response.status}).`);
+  }
   if (!response.ok) throw new Error(response.status === 503 ? 'Staging checkout is unavailable.' : 'Order request was rejected.');
   const result = await response.json();
   if (!result?.data) throw new Error('Missing order confirmation.');

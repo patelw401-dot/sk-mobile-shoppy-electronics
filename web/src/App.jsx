@@ -285,6 +285,7 @@ export default function App() {
       case 'my-orders':
         return (
           <MyOrdersPage 
+            key={currentUser?.uid}
             currentUser={currentUser} 
             setActivePage={setActivePage} 
             onShowToast={showToast} 

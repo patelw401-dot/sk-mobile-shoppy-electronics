@@ -43,7 +43,8 @@ function CustomerOrderItemThumbnail({ src, alt }) {
 export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, shopInfo = DEFAULT_SHOP_INFO, products = [] }) {
   const info = formatShopInfo(shopInfo);
   const [orders, setOrders] = useState([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [cancellingId, setCancellingId] = useState(null);
 
   const resolveItemImage = (it) => {
@@ -65,10 +66,12 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
   const loadOrders = async () => {
     if (!currentUser) return;
     setIsLoading(true);
+    setLoadFailed(false);
     try {
       const list = await fetchCustomerOrders(currentUser);
       setOrders(list);
     } catch (err) {
+      setLoadFailed(true);
       console.error('Failed to load customer orders:', err);
       onShowToast?.('Error loading order history.', 'error');
     } finally {
@@ -150,7 +153,7 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
             <span>Order History</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-white">
-            My Orders ({orders.length})
+            My Orders{!isLoading && !loadFailed && ` (${orders.length})`}
           </h1>
           <p className="text-xs text-gray-400 mt-0.5">
             Account: <strong>{currentUser.email}</strong>
@@ -181,6 +184,8 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
           <RefreshCw size={16} className="animate-spin text-[#D4AF37]" />
           <span>Fetching your store orders...</span>
         </div>
+      ) : loadFailed ? (
+        <p role="alert">Could not load your order history. Use Refresh to try again.</p>
       ) : orders.length === 0 ? (
         <div className="text-center py-16 bg-[#141414] rounded-2xl border border-[#222222] space-y-4 max-w-lg mx-auto p-8">
           <Package size={40} className="text-gray-500 mx-auto" />

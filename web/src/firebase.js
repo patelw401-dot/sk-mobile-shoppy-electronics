@@ -447,8 +447,9 @@ export async function saveOldPhoneRequestToFirestore(requestData, currentUser) {
  * Store Admin Authorization Allowlist
  * Used to recognize verified email-based administrators in the storefront.
  */
-export const AUTHORIZED_ADMIN_EMAILS = [
-  'skmobileshoppyandelectronics@gmail.com',
+const STORE_OWNER_EMAIL = 'skmobileshoppyandelectronics@gmail.com';
+export const AUTHORIZED_ADMIN_EMAILS = staging ? [STORE_OWNER_EMAIL] : [
+  STORE_OWNER_EMAIL,
   'patelw401@gmail.com',
   'admin@skmobile.com',
   'admin.skmobile@gmail.com'
@@ -460,6 +461,7 @@ export const AUTHORIZED_ADMIN_EMAILS = [
 const adminUsers = new WeakSet();
 
 async function refreshAdminAccess(user) {
+  if (staging) return;
   adminUsers.delete(user);
   try {
     const { claims } = await user.getIdTokenResult();
@@ -482,6 +484,7 @@ async function refreshAdminAccess(user) {
 }
 
 export function isUserAdmin(user) {
+  if (staging) return user?.emailVerified === true && user.email === STORE_OWNER_EMAIL;
   return Boolean(user && (adminUsers.has(user) ||
     (user.emailVerified && AUTHORIZED_ADMIN_EMAILS.includes(user.email))));
 }
@@ -850,6 +853,13 @@ export function subscribeAdminOrders(onOrders, onError) {
 export async function updateAdminOrderStatus(orderId, newStatus, adminEmail, adminNote = '') {
   if (newStatus === 'Cancelled') {
     await callCustomerOrder('cancelStoreOrder', { orderId, reason: adminNote });
+    return true;
+  }
+  if (staging) {
+    const { data } = await callCustomerOrder('updateStoreOrderStatus', { orderId, status: newStatus });
+    if (data.orderId !== orderId || data.orderStatus !== newStatus || data.status !== newStatus) {
+      throw new Error('Status update was not confirmed. Refresh orders.');
+    }
     return true;
   }
   const orderRef = doc(db, 'orders', orderId);

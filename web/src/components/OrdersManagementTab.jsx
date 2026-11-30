@@ -97,7 +97,6 @@ export default function OrdersManagementTab({ currentUser, onShowToast, products
     setIsUpdating(true);
     try {
       await updateAdminOrderStatus(orderId, newStatus, currentUser?.email);
-      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, orderStatus: newStatus, status: newStatus } : o));
       onShowToast?.(`Order #${orderId} marked as ${newStatus}`, 'success');
     } catch (err) {
       console.error('Status update failed:', err);

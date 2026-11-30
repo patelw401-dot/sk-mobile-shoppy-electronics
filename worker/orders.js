@@ -31,8 +31,7 @@ export async function cancelOrder(db,uid,input,claims={}){
   if(!doc)throw new Error("Order unavailable");
   let admin=false;
   if(o.customerId!==uid){
-   const active=d=>{const a=unpack(d);return !!d && a.active!==false && (a.isAdmin ?? ["admin","superadmin"].includes(a.role))===true};
-   admin=claims.email_verified===true && (active(await get("admins",uid)) || (typeof claims.email==="string" && /^[^/]{1,254}$/.test(claims.email) && active(await get("admins",claims.email))));
+   admin=isStoreOwner(claims);
    if(!admin)throw new Error("Order unavailable");
   }
   const status=o.orderStatus||o.status;
@@ -45,5 +44,48 @@ export async function cancelOrder(db,uid,input,claims={}){
   }
   const now=Date.now();writes.push(patch(db.name("orders",key),{orderStatus:"Cancelled",status:"Cancelled",cancellationReason:reason,updatedAt:now,stockDeducted:false,statusHistory:[...(o.statusHistory||[]),{status:"Cancelled",timestamp:now,note:reason,updatedBy:admin?"Admin":"Customer"}]}));
   return {writes,result:{cancelled:true}};
+ });
+}
+
+
+export function isStoreOwner(claims) {
+ return claims?.email_verified === true && claims.email === "skmobileshoppyandelectronics@gmail.com";
+}
+
+export class StatusError extends Error {}
+
+const stages = [
+ ["Pending", "Order Placed"],
+ ["Confirmed", "Order Confirmed"],
+ ["Processing", "Preparing / Packed"],
+ ["Shipped", "Shipped / Out for Delivery"],
+ ["Delivered"]
+];
+
+export async function updateOrderStatus(db, uid, input, claims) {
+ if (!isStoreOwner(claims)) throw new StatusError("Verified store owner required.");
+ const orderId = id(input.orderId);
+ const target = stages.findIndex(group => group[0] === input.status);
+ if (target < 1) throw new StatusError("Unsupported order status.");
+ return db.transaction(async get => {
+  const doc = await get("orders", orderId);
+  if (!doc) throw new StatusError("Order does not exist.");
+  const order = unpack(doc);
+  const current = stages.findIndex(group => group.includes(order.orderStatus || order.status));
+  if (current < 0 || (target !== current && target !== current + 1))
+   throw new StatusError("Invalid status transition. Refresh orders and select the next stage.");
+  const result = { orderId, status: input.status, orderStatus: input.status };
+  if (order.status === input.status && order.orderStatus === input.status) return { writes: [], result };
+  const now = Date.now();
+  const write = patch(db.name("orders", orderId), {
+   status: input.status, orderStatus: input.status, updatedAt: now, lastUpdatedBy: claims.email
+  });
+  // Preserve existing Firestore value types when appending a history entry.
+  const history = doc.fields.statusHistory?.arrayValue?.values || [];
+  write.update.fields.statusHistory = { arrayValue: { values: [...history,
+   encode({ status: input.status, timestamp: now, updatedBy: "Admin", note: "Status updated" })
+  ] } };
+  write.updateMask.fieldPaths.push("statusHistory");
+  return { writes: [write], result };
  });
 }
