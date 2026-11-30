@@ -139,6 +139,21 @@ fun ProfileSheet(
     var authPasswordInput by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var resetSuccessMessage by remember { mutableStateOf<String?>(null) }
+    var verificationPending by remember { mutableStateOf(false) }
+    var verificationMessage by remember { mutableStateOf("") }
+
+    fun handleEmailResult(success: Boolean, error: String?) {
+        isEmailAuthLoading = false
+        if (!success && (error?.startsWith("Verification email sent.") == true || error?.startsWith("Check your inbox or wait 60 seconds") == true)) {
+            verificationPending = true
+            verificationMessage = error.orEmpty()
+            passwordVisible = false
+            onClearAuthError()
+        } else if (success) {
+            authPasswordInput = ""
+            verificationPending = false
+        }
+    }
 
     fun handleGoogleSignIn() {
         val webClientId = try {
@@ -336,7 +351,50 @@ fun ProfileSheet(
             // ==========================================
             // CASE 1: UNLOGGED CUSTOMER -> GOOGLE + EMAIL/PASSWORD SIGN-IN
             // ==========================================
-            if (!uiState.isCustomerAuthenticated) {
+            if (!uiState.isCustomerAuthenticated && verificationPending) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = BlackSurfaceSecondary),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, BlackBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Default.Email, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(48.dp))
+                        Text("Verify Your Email", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text(authEmailInput, color = GoldPrimary, textAlign = TextAlign.Center)
+                        Text(verificationMessage, color = TextSecondary, textAlign = TextAlign.Center)
+                        Button(
+                            onClick = {
+                                onClearAuthError()
+                                isEmailAuthLoading = true
+                                onEmailSignIn(authEmailInput, authPasswordInput, ::handleEmailResult)
+                            },
+                            enabled = !isEmailAuthLoading && !uiState.isLoading,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = Color.Black)
+                        ) { Text("I've Verified My Email") }
+                        TextButton(
+                            onClick = {
+                                onClearAuthError()
+                                isEmailAuthLoading = true
+                                onEmailSignIn(authEmailInput, authPasswordInput, ::handleEmailResult)
+                            },
+                            enabled = !isEmailAuthLoading && !uiState.isLoading
+                        ) { Text("Resend Verification Email", color = GoldPrimary) }
+                        Text("Please wait 60 seconds between resend requests.", color = TextSecondary, fontSize = 12.sp)
+                        TextButton(onClick = {
+                            verificationPending = false
+                            isSignUpMode = false
+                            authPasswordInput = ""
+                            onClearAuthError()
+                        }, enabled = !isEmailAuthLoading) { Text("Back to Sign In", color = TextMain) }
+                    }
+                }
+            } else if (!uiState.isCustomerAuthenticated) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
@@ -627,13 +685,9 @@ fun ProfileSheet(
                                 onClearAuthError()
                                 isEmailAuthLoading = true
                                 if (isSignUpMode) {
-                                    onEmailSignUp(authNameInput, authEmailInput, authPasswordInput) { _, _ ->
-                                        isEmailAuthLoading = false
-                                    }
+                                    onEmailSignUp(authNameInput, authEmailInput, authPasswordInput, ::handleEmailResult)
                                 } else {
-                                    onEmailSignIn(authEmailInput, authPasswordInput) { _, _ ->
-                                        isEmailAuthLoading = false
-                                    }
+                                    onEmailSignIn(authEmailInput, authPasswordInput, ::handleEmailResult)
                                 }
                             },
                             enabled = !isEmailAuthLoading && !isGoogleLoading && !uiState.isLoading,
