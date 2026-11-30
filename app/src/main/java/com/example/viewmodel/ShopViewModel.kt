@@ -209,6 +209,19 @@ class ShopViewModel(
             _uiState.update { it.copy(isOrdersLoading = true, ordersErrorMessage = null) }
             try {
                 dataService.observeCustomerOrders(uid).collect { orders ->
+                    if (_uiState.value.customerUid != uid) return@collect
+                    for (order in orders) {
+                        if (order.customerUid.ifBlank { order.customerId } != uid || order.status.isBlank()) continue
+                        val transitionKey = "ORD_${order.orderId}_${order.status.uppercase()}"
+                        if (notifiedTransitions.add(transitionKey)) {
+                            dataService.createNotification(AppNotification.createOrderNotification(
+                                orderId = order.orderId,
+                                customerId = uid,
+                                status = order.status,
+                                orderDate = order.orderDate
+                            ))
+                        }
+                    }
                     _uiState.update { current ->
                         current.copy(
                             customerOrders = orders,
