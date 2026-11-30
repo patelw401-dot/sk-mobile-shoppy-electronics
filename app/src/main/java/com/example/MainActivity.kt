@@ -391,7 +391,9 @@ private fun SKMobileMainContent(
                             onRefresh = { shopViewModel.refreshCustomerOrders() },
                             onBrowseShop = { shopViewModel.navigateTo(AppScreen.PRODUCTS) },
                             onBack = { shopViewModel.navigateBack() },
-                            products = shopUiState.products
+                            products = shopUiState.products,
+                            repairs = shopUiState.activeRepairBookings.filter { shopUiState.customerUid != null && it.customerUid == shopUiState.customerUid },
+                            onTrackRepair = { shopViewModel.navigateTo(AppScreen.REPAIR_BOOKING) }
                         )
                     }
 
