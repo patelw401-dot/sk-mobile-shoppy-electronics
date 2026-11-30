@@ -52,7 +52,8 @@ object AppUpdateChecker {
     suspend fun checkForUpdate(context: Context): AppUpdateInfo? = withContext(Dispatchers.IO) {
         try {
             val baseUrl = getConfiguredBaseUrl(context)
-            val manifestUrl = "$baseUrl$VERSION_MANIFEST_PATH?ts=${System.currentTimeMillis()}"
+            val staging = BuildConfig.STAGING_ORDER_API.isNotBlank()
+            val manifestUrl = if (staging) "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/staging-update/app-version.json?ts=${System.currentTimeMillis()}" else "$baseUrl$VERSION_MANIFEST_PATH?ts=${System.currentTimeMillis()}"
             val request = Request.Builder()
                 .url(manifestUrl)
                 .cacheControl(CacheControl.FORCE_NETWORK)
@@ -88,6 +89,7 @@ object AppUpdateChecker {
                     else -> "$baseUrl/$rawApkPath"
                 }
 
+                if (staging && resolvedApkUrl != "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/staging-$remoteVersionCode/staging.apk") return@withContext null
                 if (!resolvedApkUrl.startsWith("https://", ignoreCase = true)) {
                     return@withContext null
                 }
