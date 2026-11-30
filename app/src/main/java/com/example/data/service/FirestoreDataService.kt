@@ -79,7 +79,7 @@ class FirestoreDataService(
     // In-memory state flows for real-time reactivity
     private val _productsFlow = MutableStateFlow<List<Product>>(localStorage.loadProducts().ifEmpty { MockData.products })
     private val _ordersFlow = MutableStateFlow<List<ShopOrder>>(localStorage.loadOrders())
-    private val _repairsFlow = MutableStateFlow<List<RepairBooking>>(localStorage.loadRepairBookings())
+    private val _repairsFlow = MutableStateFlow<List<RepairBooking>>(emptyList())
     private val _oldPhonesFlow = MutableStateFlow<List<SellRequest>>(localStorage.loadSellRequests())
     private val _reelsFlow = MutableStateFlow<List<ReelItem>>(localStorage.loadReels().ifEmpty { MockData.defaultReels })
     private val _categoriesFlow = MutableStateFlow<List<CategoryRecord>>(localStorage.loadCategories())
@@ -113,6 +113,7 @@ class FirestoreDataService(
                 if (user != null) {
                     serviceScope.launch {
                         val isAuthorized = AdminAuthService.verifyAdminAuthorization(user)
+                        if (auth.currentUser?.uid != user.uid) return@launch
                         if (isAuthorized) {
                             // Authenticated as verified admin: attach admin listeners & seed products/categories if empty
                             setupOrdersListener()
@@ -123,6 +124,7 @@ class FirestoreDataService(
                         } else {
                             // Normal customer: detach admin listeners to prevent PERMISSION_DENIED
                             detachAdminListeners()
+                            setupRepairsListener(user.uid)
                         }
                     }
                 } else {
@@ -140,6 +142,7 @@ class FirestoreDataService(
         ordersListener = null
         repairsListener?.remove()
         repairsListener = null
+        _repairsFlow.value = emptyList()
         oldPhonesListener?.remove()
         oldPhonesListener = null
     }
@@ -922,16 +925,15 @@ class FirestoreDataService(
     // -------------------------------------------------------------
     // REPAIRS
     // -------------------------------------------------------------
-    private fun setupRepairsListener() {
+    private fun setupRepairsListener(customerUid: String? = null) {
         if (FirebaseConfig.getAuth().currentUser == null) return
         repairsListener?.remove()
-        repairsListener = firestore.collection(COLLECTION_REPAIRS)
-            .addSnapshotListener { snapshot, error ->
+        val collection = firestore.collection(COLLECTION_REPAIRS)
+        val query = if (customerUid == null) collection else collection.whereEqualTo("customerId", customerUid)
+        repairsListener = query.addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     Log.w(TAG, "Repairs listener error", error)
-                    if (_repairsFlow.value.isEmpty()) {
-                        _repairsFlow.value = localStorage.loadRepairBookings()
-                    }
+                    _repairsFlow.value = emptyList()
                     return@addSnapshotListener
                 }
 
@@ -965,7 +967,8 @@ class FirestoreDataService(
                                 additionalDetails = additionalDetails,
                                 status = status,
                                 estimatedCost = estimatedCost,
-                                bookingTimestamp = timestamp
+                                bookingTimestamp = timestamp,
+                                customerUid = doc.getString("customerId").orEmpty()
                             )
                         } catch (e: Exception) {
                             null
