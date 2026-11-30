@@ -1,5 +1,7 @@
 name: Android Staging APK
 
+# Trigger a new staging version for end-to-end update testing.
+
 on:
   push:
     branches:
