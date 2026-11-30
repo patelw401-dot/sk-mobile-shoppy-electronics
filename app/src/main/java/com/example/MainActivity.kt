@@ -123,7 +123,6 @@ private fun SKMobileMainContent(
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
 
     LaunchedEffect(Unit) {
-        if (BuildConfig.STAGING_ORDER_API.isNotBlank()) return@LaunchedEffect
         while (true) {
             val latest = AppUpdateChecker.checkForUpdate(context)
             if (latest != null && latest.versionCode != availableUpdate?.versionCode) {
