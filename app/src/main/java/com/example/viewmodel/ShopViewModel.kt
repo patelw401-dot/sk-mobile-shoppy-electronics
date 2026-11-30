@@ -525,7 +525,10 @@ class ShopViewModel(
         _uiState.update { it.copy(sortOption = sortOption) }
     }
 
+    private fun phoneComingSoon(product: Product): Boolean = product.category in listOf(ProductCategory.MOBILE_PHONES, ProductCategory.OLD_PHONES)
+
     fun addToCart(product: Product, quantity: Int = 1) {
+        if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon"); return }
         _uiState.update { state ->
             val existingIndex = state.cartItems.indexOfFirst { it.product.id == product.id }
             val newItems = if (existingIndex != -1) {
@@ -584,6 +587,7 @@ class ShopViewModel(
     }
 
     fun buyNow(product: Product) {
+        if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon"); return }
         addToCart(product, 1)
         navigateTo(AppScreen.CHECKOUT)
     }
@@ -783,6 +787,7 @@ class ShopViewModel(
     ) {
         val currentUiState = _uiState.value
         if (currentUiState.isSubmittingOrder || currentUiState.cartItems.isEmpty()) return
+        if (currentUiState.cartItems.any { phoneComingSoon(it.product) }) { showToast("Phone sales — Coming Soon. Remove phones from cart."); return }
         if (paymentMethod != "Cash on Delivery") return
 
         _uiState.update { it.copy(isSubmittingOrder = true) }
