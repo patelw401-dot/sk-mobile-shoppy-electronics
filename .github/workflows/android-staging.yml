@@ -8,8 +8,12 @@ on:
       - '.github/workflows/android-staging.yml'
       - 'app/**'
 
+concurrency:
+  group: staging-apk-publish
+  cancel-in-progress: false
+
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-staging:
@@ -77,3 +81,15 @@ jobs:
           name: SK-Mobile-Staging-APK
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish staging update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          cp app/build/outputs/apk/debug/app-debug.apk staging.apk
+          python3 -c 'import json,os; n=int(os.environ["VERSION_CODE"]); print(json.dumps({"versionCode":n,"versionName":f"1.0.{n}-staging","apkPath":f"https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/staging-{n}/staging.apk","releaseNotes":"Staging test update"}))' > app-version.json
+          gh release create "staging-$VERSION_CODE" staging.apk app-version.json --target "$GITHUB_SHA" --prerelease --latest=false --title "Staging $VERSION_CODE" --notes "Testing only; not a production release."
+          gh release view staging-update >/dev/null 2>&1 || gh release create staging-update --target "$GITHUB_SHA" --prerelease --latest=false --title "Staging update channel" --notes "Testing only"
+          gh release upload staging-update app-version.json --clobber
