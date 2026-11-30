@@ -257,7 +257,6 @@ private fun SKMobileMainContent(
                             onAddToCart = { prod -> shopViewModel.addToCart(prod) },
                             onBuyNow = { prod ->
                                 shopViewModel.buyNow(prod)
-                                shopViewModel.navigateTo(AppScreen.CHECKOUT)
                             },
                             onCategoryClick = { cat ->
                                 shopViewModel.filterByCategory(cat)
@@ -293,7 +292,6 @@ private fun SKMobileMainContent(
                             onAddToCart = { prod -> shopViewModel.addToCart(prod) },
                             onBuyNow = { prod ->
                                 shopViewModel.buyNow(prod)
-                                shopViewModel.navigateTo(AppScreen.CHECKOUT)
                             },
                             onBack = { shopViewModel.navigateBack() }
                         )
@@ -320,7 +318,6 @@ private fun SKMobileMainContent(
                                 onAddToCart = { prod -> shopViewModel.addToCart(prod) },
                                 onBuyNow = { prod ->
                                     shopViewModel.buyNow(prod)
-                                    shopViewModel.navigateTo(AppScreen.CHECKOUT)
                                 },
                                 onSelectRelatedProduct = { prod ->
                                     shopViewModel.selectProduct(prod)
@@ -431,30 +428,9 @@ private fun SKMobileMainContent(
                     }
 
                     AppScreen.OLD_PHONE_BUY, AppScreen.SELL_OLD_PHONE -> {
-                        val initialTab = if (currentScreen == AppScreen.SELL_OLD_PHONE) 1 else 0
-                        OldPhoneScreen(
-                            initialTab = initialTab,
-                            preOwnedProducts = shopUiState.products.filter { it.category == ProductCategory.OLD_PHONES },
-                            defaultName = shopUiState.userName,
-                            defaultPhone = shopUiState.userPhone,
-                            defaultAddress = shopUiState.userAddress,
-                            activeSellRequests = shopUiState.activeSellRequests,
-                            lastConfirmedSellRequest = shopUiState.lastConfirmedSellRequest,
-                            onSelectProduct = { prod ->
-                                shopViewModel.selectProduct(prod)
-                                shopViewModel.navigateTo(AppScreen.PRODUCT_DETAIL)
-                            },
-                            onAddToCart = { prod -> shopViewModel.addToCart(prod) },
-                            onBuyNow = { prod ->
-                                shopViewModel.buyNow(prod)
-                                shopViewModel.navigateTo(AppScreen.CHECKOUT)
-                            },
-                            onSubmitSellRequest = { name, phone, brand, model, storage, cond, price, addr ->
-                                shopViewModel.submitSellRequest(name, phone, brand, model, storage, cond, price, addr)
-                            },
-                            onDismissSellDialog = { shopViewModel.clearConfirmedSellRequest() },
-                            onBack = { shopViewModel.navigateBack() }
-                        )
+                        Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            androidx.compose.material3.Text("Old Phone Sales & Exchange — Coming Soon", color = com.example.ui.theme.GoldPrimary)
+                        }
                     }
 
                     AppScreen.NOTIFICATIONS -> {
@@ -496,7 +472,6 @@ private fun SKMobileMainContent(
                             onAddToCart = { prod -> shopViewModel.addToCart(prod) },
                             onBuyNow = { prod ->
                                 shopViewModel.buyNow(prod)
-                                shopViewModel.navigateTo(AppScreen.CHECKOUT)
                             },
                             onCategoryClick = { cat ->
                                 shopViewModel.filterByCategory(cat)
