@@ -116,3 +116,29 @@ test('forged order fields ignored and another customer cannot reuse order ID',as
  await assert.rejects(createOrder(db,'other',input),/unavailable/);
  assert.equal(db.data.get('products/p').stock,3);
 });
+
+test('trusted order notifications follow committed events and preserve read state on retries',async()=>{
+ const db=fakeDb();
+ const owner={email:'skmobileshoppyandelectronics@gmail.com',email_verified:true};
+ await createOrder(db,'u',{...input,customerId:'victim'});
+ const key=status=>'customers/u/notifications/SERVER_ORD_o_'+status;
+ const placed=db.data.get(key('ORDER_PLACED'));
+ assert.equal(placed.customerId,'u');
+ assert.equal(placed.referenceId,'o');
+ assert.equal(placed.type,'ORDER');
+ placed.isRead=true;
+ await createOrder(db,'u',input);
+ assert.equal(db.data.get(key('ORDER_PLACED')).isRead,true);
+ await assert.rejects(updateOrderStatus(db,'u',{orderId:'o',status:'Confirmed'},{}));
+ assert.equal(db.data.has(key('CONFIRMED')),false);
+ await updateOrderStatus(db,'owner',{orderId:'o',status:'Confirmed'},owner);
+ assert.equal(db.data.get(key('CONFIRMED')).status,'Confirmed');
+ db.data.get(key('CONFIRMED')).isRead=true;
+ await updateOrderStatus(db,'owner',{orderId:'o',status:'Confirmed'},owner);
+ assert.equal(db.data.get(key('CONFIRMED')).isRead,true);
+ await assert.rejects(cancelOrder(db,'other',{orderId:'o'}));
+ assert.equal(db.data.has(key('CANCELLED')),false);
+ await cancelOrder(db,'u',{orderId:'o'});
+ assert.equal(db.data.get(key('CANCELLED')).status,'Cancelled');
+ assert.equal([...db.data.keys()].filter(k=>k.includes('/notifications/')).length,3);
+});
