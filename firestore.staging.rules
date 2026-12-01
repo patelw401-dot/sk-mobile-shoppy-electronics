@@ -126,7 +126,7 @@ service cloud.firestore {
       // Admins have full access.
       match /notifications/{notificationId} {
         allow read, delete: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId);
-        allow create: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId && request.resource.data.customerId == customerId);
+        allow create: if !notificationId.matches('SERVER_.*') && (isAdmin() || (isAuthenticated() && request.auth.uid == customerId && request.resource.data.customerId == customerId));
         allow update: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) && request.resource.data.isRead == true);
       }
     }
@@ -134,7 +134,7 @@ service cloud.firestore {
     // Root notifications collection (fallback matching)
     match /notifications/{notificationId} {
       allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
-      allow create: if isAdmin() || (isAuthenticated() && request.resource.data.customerId == request.auth.uid);
+      allow create: if !notificationId.matches('SERVER_.*') && (isAdmin() || (isAuthenticated() && request.resource.data.customerId == request.auth.uid));
       allow delete: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
       allow update: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) && request.resource.data.isRead == true);
     }
