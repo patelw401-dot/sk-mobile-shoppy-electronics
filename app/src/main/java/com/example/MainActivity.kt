@@ -427,8 +427,8 @@ private fun SKMobileMainContent(
                     }
 
                     AppScreen.OLD_PHONE_BUY, AppScreen.SELL_OLD_PHONE -> {
-                        Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                            androidx.compose.material3.Text("Old Phone Sales & Exchange — Coming Soon", color = com.example.ui.theme.GoldPrimary)
+                        Box(Modifier.fillMaxSize().background(BlackBackground), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            androidx.compose.material3.Text("Old Phone Sales & Exchange — Coming Soon", color = com.example.ui.theme.GoldPrimary, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(24.dp))
                         }
                     }
 
