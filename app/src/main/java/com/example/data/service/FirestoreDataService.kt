@@ -795,7 +795,7 @@ class FirestoreDataService(
         val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: error("Sign in first.")
         val token = user.getIdToken(false).await().token ?: error("Authentication unavailable.")
         return kotlinx.coroutines.withContext(Dispatchers.IO) {
-            val path = if (name == "createStoreOrder") "/orders" else "/orders/cancel"
+            val path = when (name) { "createStoreOrder" -> "/orders"; "cancelStoreOrder" -> "/orders/cancel"; "createRepair" -> "/repairs"; "updateRepairStatus" -> "/repairs/status"; else -> error("Unsupported operation") }
             val url = java.net.URI("https", null, uri.host, uri.port, path, null, null).toString()
             val moshi = com.squareup.moshi.Moshi.Builder().build()
             val adapter = moshi.adapter(Any::class.java)
@@ -1013,7 +1013,11 @@ class FirestoreDataService(
                 "notes" to normalizedBooking.additionalDetails,
                 "createdAt" to normalizedBooking.bookingTimestamp
             )
-            docRef.set(data).await()
+            if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) {
+                callCustomerOrder("createRepair", data + mapOf("bookingId" to normalizedBooking.bookingId))
+            } else {
+                docRef.set(data).await()
+            }
 
             updateCustomerStats(
                 customerName = normalizedBooking.customerName,
@@ -1029,6 +1033,7 @@ class FirestoreDataService(
 
             Result.success(normalizedBooking)
         } catch (e: Exception) {
+            if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) return Result.failure(e)
             Log.e(TAG, "createRepairBooking failed in Firestore, saving locally", e)
             val updated = listOf(normalizedBooking) + _repairsFlow.value.filterNot { it.bookingId == normalizedBooking.bookingId }
             _repairsFlow.value = updated
