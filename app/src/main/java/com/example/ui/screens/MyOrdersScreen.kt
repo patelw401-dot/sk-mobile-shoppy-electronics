@@ -349,14 +349,7 @@ fun MyOrdersScreen(
                             val repair = entry.repair
                             val order = entry.order
                             if (repair != null) {
-                            Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onTrackRepair), colors = CardDefaults.cardColors(containerColor = BlackSurface)) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("Repair • ${repair.status}", color = GoldPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text("${repair.brand} ${repair.model} • ${repair.problem}", color = TextMain, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text("${repair.bookingId} • ${repair.estimatedCost}", color = TextSecondary, fontSize = 12.sp)
-                                    Text("Track Repair →", color = GoldPrimary, fontSize = 12.sp)
-                                }
-                            }
+                            CustomerRepairCard(repair, onTrackRepair)
                             } else if (order != null) {
                             CustomerOrderCard(
                                 order = order,
@@ -484,6 +477,50 @@ private fun OrderMiniProgressBar(
                         .background(barColor)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun CustomerRepairCard(repair: RepairBooking, onTrackRepair: () -> Unit) {
+    val rawCost = repair.estimatedCost.trim()
+    val cost = rawCost.toLongOrNull()?.let { "₹" + java.text.NumberFormat.getIntegerInstance(Locale("en", "IN")).format(it) } ?: rawCost.ifBlank { "Estimate Pending" }
+    val stage = when (repair.status.lowercase(Locale.ROOT)) {
+        "requested" -> 0
+        "pickup scheduled", "appointment booked" -> 1
+        "received", "diagnosing", "estimate sent", "repairing", "in progress" -> 2
+        "ready" -> 3
+        "completed", "delivered" -> 4
+        else -> -1
+    }
+    val statusColor = when {
+        repair.status.equals("Cancelled", true) -> ColorError
+        stage == 4 -> ColorSuccess
+        else -> GoldPrimary
+    }
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = BlackSurface), border = BorderStroke(1.dp, GoldBorder)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("REPAIR SERVICE", color = GoldPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("${repair.brand} ${repair.model}", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(repair.problem, color = TextSecondary, fontSize = 13.sp)
+            Text(repair.status, color = statusColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            HorizontalDivider(color = BlackBorder)
+            Text("Estimated Repair Cost", color = TextSecondary, fontSize = 12.sp)
+            Text(cost, color = GoldPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            if (stage >= 0) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("Request", "Pickup", "Repair", "Ready", "Done").forEachIndexed { index, label ->
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.fillMaxWidth().height(4.dp).background(if (index <= stage) GoldPrimary else BlackBorder, RoundedCornerShape(3.dp)))
+                            Text(label, color = if (index <= stage) GoldPrimary else TextSecondary, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+            Button(onClick = onTrackRepair, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = Color.Black)) {
+                Text("Track My Repair →", fontWeight = FontWeight.Bold)
+            }
+            Text("Repair ID: ${repair.bookingId}", color = TextSecondary, fontSize = 10.sp)
         }
     }
 }
