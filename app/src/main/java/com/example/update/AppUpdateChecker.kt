@@ -67,7 +67,7 @@ object AppUpdateChecker {
         try {
             val baseUrl = getConfiguredBaseUrl(context)
             val staging = BuildConfig.STAGING_ORDER_API.isNotBlank()
-            val manifestUrl = if (staging) "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/staging-update/app-version.json?ts=${System.currentTimeMillis()}" else "$baseUrl$VERSION_MANIFEST_PATH?ts=${System.currentTimeMillis()}"
+            val manifestUrl = if (staging) "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/staging-update/app-version.json?ts=${System.currentTimeMillis()}" else "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/production-update/app-version.json?ts=${System.currentTimeMillis()}"
             val request = Request.Builder()
                 .url(manifestUrl)
                 .cacheControl(CacheControl.FORCE_NETWORK)
@@ -106,7 +106,7 @@ object AppUpdateChecker {
                 if (!trustedApkUrl(staging, remoteVersionCode, resolvedApkUrl)) return@withContext null
 
                 val sha256 = json.optString("sha256", "").lowercase()
-                if (staging && !validChecksum(sha256)) return@withContext null
+                if (!validChecksum(sha256)) return@withContext null
                 AppUpdateInfo(
                     versionCode = remoteVersionCode,
                     versionName = normalizedVersionName,
@@ -131,8 +131,7 @@ object AppUpdateChecker {
     @Suppress("DEPRECATION")
     suspend fun downloadVerifiedUpdate(context: Context, info: AppUpdateInfo): String {
         val staging = BuildConfig.STAGING_ORDER_API.isNotBlank()
-        if (!staging) return if (openApkDownload(context, info.apkUrl)) "Download opened" else "Update link rejected"
-        if (!trustedApkUrl(true, info.versionCode, info.apkUrl) ||
+        if (!trustedApkUrl(staging, info.versionCode, info.apkUrl) ||
             info.versionCode <= BuildConfig.VERSION_CODE || !validChecksum(info.sha256)) return "Invalid update"
         if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
             context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
