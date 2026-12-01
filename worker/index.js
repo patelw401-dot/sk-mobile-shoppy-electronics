@@ -1,4 +1,5 @@
 import {verifyFirebaseToken} from "./auth.js";
+import {createRepair} from "./repairs.js";
 import {firestore} from "./firestore.js";
 import {createOrder,cancelOrder,isStoreOwner,updateOrderStatus,StatusError} from "./orders.js";
 export default {
@@ -10,7 +11,7 @@ export default {
   if(origin && origin!==allowed)return new Response(null,{status:403});
   if(origin){headers["Access-Control-Allow-Origin"]=origin;headers["Vary"]="Origin";}
   if(request.method==="OPTIONS"){
-   if(!origin || !["/orders","/orders/cancel","/orders/status","/auth-check"].includes(url.pathname))return new Response(null,{status:403});
+   if(!origin || !["/orders","/orders/cancel","/orders/status","/repairs","/auth-check"].includes(url.pathname))return new Response(null,{status:403});
    return new Response(null,{status:204,headers:{...headers,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Max-Age":"600"}});
   }
   const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
@@ -29,7 +30,7 @@ export default {
     return reply({firebaseConnected:false,stage:status?"firestore_read":stages[error.message]||"connection",...(status?{upstreamStatus:Number(status[1])}:{})},503);
    }
   }
-  const orderRoute=request.method==="POST" && ["/orders","/orders/cancel","/orders/status"].includes(url.pathname);
+  const orderRoute=request.method==="POST" && ["/orders","/orders/cancel","/orders/status","/repairs"].includes(url.pathname);
   if(orderRoute && env.ENABLE_STAGING_ORDERS!=="true")return reply({error:"Backend not enabled"},503);
   if(orderRoute || (request.method==="GET" && url.pathname==="/auth-check")){
    let claims;
@@ -44,7 +45,7 @@ export default {
     if(raw.length>65536)return reply({error:"Request too large"},413);
     const input=JSON.parse(raw);
     const db=await firestore(env);
-    const operation=statusRoute?updateOrderStatus:(url.pathname==="/orders"?createOrder:cancelOrder);
+    const operation=url.pathname==="/repairs"?createRepair:statusRoute?updateOrderStatus:(url.pathname==="/orders"?createOrder:cancelOrder);
     const result=await operation(db,claims.sub,input,claims);
     return reply({data:result});
    }catch(error){
