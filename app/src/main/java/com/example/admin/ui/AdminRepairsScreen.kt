@@ -88,6 +88,7 @@ fun AdminRepairsScreen(
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    var showPrices by remember { mutableStateOf(false) }
     var repairToEditCost by remember { mutableStateOf<RepairBooking?>(null) }
     var newCostInput by remember { mutableStateOf("") }
     var isPriceManagerExpanded by remember { mutableStateOf(true) }
@@ -119,7 +120,7 @@ fun AdminRepairsScreen(
         "Cancelled"
     )
 
-    val filteredRepairs = repairs.filter {
+    val filteredRepairs = repairs.sortedByDescending { it.bookingTimestamp }.filter {
         searchQuery.isBlank() ||
                 it.bookingId.contains(searchQuery, ignoreCase = true) ||
                 it.customerName.contains(searchQuery, ignoreCase = true) ||
@@ -252,8 +253,20 @@ fun AdminRepairsScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item(key = "repair_dashboard") {
+            Column(modifier = Modifier.fillMaxWidth().background(Color(0xFF191919), RoundedCornerShape(14.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Repair Management", color = Color(0xFFD4AF37), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text("Total: ${repairs.size}  •  New: ${repairs.count { it.status == "Requested" }}", color = Color.White)
+                Text("In progress: ${repairs.count { it.status !in setOf("Requested", "Cancelled", "Completed", "Delivered") }}  •  Completed: ${repairs.count { it.status in setOf("Completed", "Delivered") }}", color = Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(false to "Repair Orders", true to "Price Management").forEach { (prices, label) ->
+                        Button(onClick = { showPrices = prices }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = if (showPrices == prices) Color(0xFFD4AF37) else Color(0xFF333333), contentColor = if (showPrices == prices) Color.Black else Color.White), contentPadding = PaddingValues(8.dp)) { Text(label, fontSize = 12.sp) }
+                    }
+                }
+            }
+        }
         // Scrollable Search Header
-        item(key = "repair_search_header") {
+        if (!showPrices) item(key = "repair_search_header") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -289,7 +302,7 @@ fun AdminRepairsScreen(
         }
 
         // Dynamic Repair Price Management Card
-        item(key = "repair_price_manager") {
+        if (showPrices) item(key = "repair_price_manager") {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -522,7 +535,7 @@ fun AdminRepairsScreen(
         }
 
         // Repairs List
-        if (filteredRepairs.isEmpty()) {
+        if (showPrices) { /* Price management only */ } else if (filteredRepairs.isEmpty()) {
             item {
                 com.example.ui.components.EmptyStateView(
                     icon = Icons.Default.Build,
@@ -535,7 +548,7 @@ fun AdminRepairsScreen(
                 )
             }
         } else {
-            items(filteredRepairs) { repair ->
+            items(filteredRepairs, key = { it.bookingId }) { repair ->
                 var showStatusMenu by remember { mutableStateOf(false) }
 
                 Card(
