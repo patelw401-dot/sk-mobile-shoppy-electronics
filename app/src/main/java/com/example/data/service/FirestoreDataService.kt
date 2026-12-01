@@ -1050,13 +1050,19 @@ class FirestoreDataService(
                 "updatedAt" to System.currentTimeMillis()
             )
             if (cost != null) updates["estimatedCost"] = cost
-            docRef.update(updates).await()
+            if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) {
+                val payload = mutableMapOf<String, Any?>("bookingId" to id, "status" to status)
+                if (cost != null) payload["estimatedCost"] = cost
+                callCustomerOrder("updateRepairStatus", payload)
+            } else {
+                docRef.update(updates).await()
+            }
 
             val existing = _repairsFlow.value.find { it.id == id }
             if (existing != null) {
                 val updated = existing.copy(status = status, estimatedCost = cost ?: existing.estimatedCost)
                 val custId = updated.customerUid.ifBlank { updated.customerId }
-                if (custId.isNotBlank()) {
+                if (custId.isNotBlank() && com.example.BuildConfig.STAGING_ORDER_API.isBlank()) {
                     val notif = AppNotification.createRepairNotification(
                         updated.bookingId, custId, status, updated.brand, updated.model, cost ?: updated.estimatedCost
                     )
@@ -1067,6 +1073,7 @@ class FirestoreDataService(
                 Result.failure(NoSuchElementException("Repair booking $id not found"))
             }
         } catch (e: Exception) {
+            if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) return Result.failure(e)
             Log.e(TAG, "updateRepairStatus failed", e)
             val existing = _repairsFlow.value.find { it.id == id }
             if (existing != null) {
@@ -1075,7 +1082,7 @@ class FirestoreDataService(
                 _repairsFlow.value = list
                 localStorage.saveRepairBookings(list)
                 val custId = updated.customerUid.ifBlank { updated.customerId }
-                if (custId.isNotBlank()) {
+                if (custId.isNotBlank() && com.example.BuildConfig.STAGING_ORDER_API.isBlank()) {
                     val notif = AppNotification.createRepairNotification(
                         updated.bookingId, custId, status, updated.brand, updated.model, cost ?: updated.estimatedCost
                     )
