@@ -141,6 +141,13 @@ fun MyOrdersScreen(
         matchesFilter && matchesSearch
     }
 
+    val history = (filteredOrders.map { order ->
+        HistoryEntry("order_${order.orderId}", order.statusHistory.minOfOrNull { it.timestamp }
+            ?: runCatching { SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).parse(order.orderDate)?.time }.getOrNull() ?: 0L, order = order)
+    } + filteredRepairs.map { repair ->
+        HistoryEntry("repair_${repair.bookingId}", repair.bookingTimestamp, repair = repair)
+    }).sortedWith(compareByDescending<HistoryEntry> { it.timestamp }.thenBy { it.key })
+
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -338,7 +345,10 @@ fun MyOrdersScreen(
                         contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(filteredRepairs.sortedByDescending { it.bookingTimestamp }, key = { "repair_" + it.bookingId }) { repair ->
+                        items(history, key = { it.key }) { entry ->
+                            val repair = entry.repair
+                            val order = entry.order
+                            if (repair != null) {
                             Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onTrackRepair), colors = CardDefaults.cardColors(containerColor = BlackSurface)) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("Repair • ${repair.status}", color = GoldPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -347,13 +357,13 @@ fun MyOrdersScreen(
                                     Text("Track Repair →", color = GoldPrimary, fontSize = 12.sp)
                                 }
                             }
-                        }
-                        items(filteredOrders, key = { it.orderId }) { order ->
+                            } else if (order != null) {
                             CustomerOrderCard(
                                 order = order,
                                 products = products,
                                 onClick = { onSelectOrder(order) }
                             )
+                            }
                         }
                     }
                 }
@@ -361,6 +371,13 @@ fun MyOrdersScreen(
         }
     }
 }
+
+private data class HistoryEntry(
+    val key: String,
+    val timestamp: Long,
+    val order: ShopOrder? = null,
+    val repair: RepairBooking? = null
+)
 
 @Composable
 private fun CustomerOrderCard(
