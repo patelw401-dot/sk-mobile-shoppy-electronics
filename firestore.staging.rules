@@ -82,17 +82,7 @@ service cloud.firestore {
     // 5. Admins have full access.
     match /repairBookings/{repairBookingId} {
       allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
-      allow create: if isAdmin() || (
-        isAuthenticated() &&
-        request.resource.data.customerId == request.auth.uid &&
-        request.resource.data.customerName is string && request.resource.data.customerName.size() > 0 &&
-        request.resource.data.phone is string && request.resource.data.phone.size() >= 10 &&
-        request.resource.data.brand is string && request.resource.data.brand.size() > 0 &&
-        request.resource.data.model is string && request.resource.data.model.size() > 0 &&
-        request.resource.data.problem is string && request.resource.data.problem.size() > 0 &&
-        request.resource.data.repairStatus in ['Requested', 'Submitted Successfully', 'Appointment Booked', 'Pickup Scheduled', 'Pending']
-      );
-      allow update, delete: if isAdmin();
+      allow write: if false;
     }
 
     // Old Phone Requests:
@@ -126,7 +116,7 @@ service cloud.firestore {
       // Admins have full access.
       match /notifications/{notificationId} {
         allow read, delete: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId);
-        allow create: if !notificationId.matches('SERVER_.*') && (isAdmin() || (isAuthenticated() && request.auth.uid == customerId && request.resource.data.customerId == customerId));
+        allow create: if false;
         allow update: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) && request.resource.data.isRead == true);
       }
     }
@@ -134,7 +124,7 @@ service cloud.firestore {
     // Root notifications collection (fallback matching)
     match /notifications/{notificationId} {
       allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
-      allow create: if !notificationId.matches('SERVER_.*') && (isAdmin() || (isAuthenticated() && request.resource.data.customerId == request.auth.uid));
+      allow create: if false;
       allow delete: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
       allow update: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) && request.resource.data.isRead == true);
     }
