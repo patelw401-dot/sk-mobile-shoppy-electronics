@@ -3,9 +3,14 @@ const id=v=>{if(typeof v!=="string"||! /^[\w.-]{1,128}$/.test(v)||v==="."||v==="
 const text=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
 const patch=(name,data)=>({update:{name,fields:fields(data)},updateMask:{fieldPaths:Object.keys(data)},currentDocument:{exists:true}});
 // Separate trusted IDs avoid collisions with legacy client-generated notifications.
-const orderNotification=(db,uid,orderId,status,now)=>{
+const orderNotification=(db,uid,orderId,status,now,order)=>{
+ const items=Array.isArray(order?.items)?order.items:[];
+ const names=items.slice(0,3).map(i=>text(i.name,100)||"Product").join(", ");
+ const quantity=items.reduce((sum,i)=>sum+(Number.isSafeInteger(i.quantity)&&i.quantity>0?i.quantity:0),0);
+ const amount=Number.isSafeInteger(order?.total)? " · ₹"+order.total.toLocaleString("en-IN"):"";
+ const details=names?names+(items.length>3?" +"+(items.length-3)+" more":"")+" · "+quantity+" item(s)"+amount+"\n":"";
  const notificationId="SERVER_ORD_"+orderId+"_"+status.toUpperCase().replace(/ /g,"_");
- const data={id:notificationId,customerId:uid,title:status==="Order Placed"?status:"Order Update: "+status,message:"Your order ("+orderId+") status: "+status+".",type:"ORDER",referenceId:orderId,status,timestamp:now,isRead:false};
+ const data={id:notificationId,customerId:uid,title:status==="Order Placed"?status:"Order Update: "+status,message:details+"Your order ("+orderId+") status: "+status+".",type:"ORDER",referenceId:orderId,status,timestamp:now,isRead:false};
  return {update:{name:db.name("customers/"+id(uid)+"/notifications",notificationId),fields:fields(data)}};
 };
 export async function createOrder(db,uid,input){
@@ -29,7 +34,7 @@ export async function createOrder(db,uid,input){
   const now=Date.now(),pinCode=text(input.pinCode,12),deliveryMethod=text(input.deliveryMethod,140);
   const order={id:orderId,orderId,customerId:uid,customerName,phone,address,pinCode,pincode:pinCode,city:text(input.city,100),state:text(input.state,100),deliveryMethod,deliveryType:deliveryMethod,notes:text(input.notes,800),paymentMethod:input.paymentMethod==="UPI / QR Code on Delivery"?input.paymentMethod:"Cash on Delivery",paymentStatus:"Pending",idempotencyKey:orderId,orderStatus:"Order Placed",status:"Order Placed",orderDate:new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeZone:"Asia/Kolkata"}).format(now),items,subtotal:total,total,deliveryCharge:0,stockTracking:true,stockDeducted:true,createdAt:now,updatedAt:now,statusHistory:[{status:"Order Placed",timestamp:now,note:"Order placed",updatedBy:"Customer"}]};
   writes.push({update:{name:db.name("orders",orderId),fields:fields(order)},currentDocument:{exists:false}});
-  writes.push(orderNotification(db,uid,orderId,"Order Placed",now));
+  writes.push(orderNotification(db,uid,orderId,"Order Placed",now,order));
   return {writes,result:order};
  });
 }
@@ -52,7 +57,7 @@ export async function cancelOrder(db,uid,input,claims={}){
    for(const [k,q] of quantities){const p=await get("products",k);if(!p)throw new Error("Missing product");const stock=unpack(p).stock;if(!Number.isSafeInteger(stock)||stock<0||!Number.isSafeInteger(stock+q))throw new Error("Invalid stock");writes.push(patch(db.name("products",k),{stock:stock+q,inStock:true}))}
   }
   const now=Date.now();writes.push(patch(db.name("orders",key),{orderStatus:"Cancelled",status:"Cancelled",cancellationReason:reason,updatedAt:now,stockDeducted:false,statusHistory:[...(o.statusHistory||[]),{status:"Cancelled",timestamp:now,note:reason,updatedBy:admin?"Admin":"Customer"}]}));
-  writes.push(orderNotification(db,o.customerId,key,"Cancelled",now));
+  writes.push(orderNotification(db,o.customerId,key,"Cancelled",now,o));
   return {writes,result:{cancelled:true}};
  });
 }
@@ -96,6 +101,6 @@ export async function updateOrderStatus(db, uid, input, claims) {
    encode({ status: input.status, timestamp: now, updatedBy: "Admin", note: "Status updated" })
   ] } };
   write.updateMask.fieldPaths.push("statusHistory");
-  return { writes: [write, orderNotification(db,order.customerId,orderId,input.status,now)], result };
+  return { writes: [write, orderNotification(db,order.customerId,orderId,input.status,now,order)], result };
  });
 }
