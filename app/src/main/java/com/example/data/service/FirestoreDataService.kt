@@ -948,11 +948,15 @@ class FirestoreDataService(
                             val problem = doc.getString("problem") ?: ""
                             val pickupRequired = doc.getBoolean("pickupRequired") ?: false
                             val address = doc.getString("address") ?: ""
-                            val preferredDate = doc.getString("preferredDate") ?: ""
+                            val preferredDate = doc.getString("preferredDate")?.takeIf { it.isNotBlank() } ?: doc.getString("preferredSlot").orEmpty()
                             val additionalDetails = doc.getString("notes") ?: ""
                             val status = doc.getString("repairStatus") ?: "Requested"
                             val estimatedCost = doc.getString("estimatedCost") ?: "₹499 - ₹1,499"
-                            val timestamp = doc.getLong("createdAt") ?: System.currentTimeMillis()
+                            val timestamp = when (val createdAt = doc.get("createdAt")) {
+                                is com.google.firebase.Timestamp -> createdAt.toDate().time
+                                is Number -> createdAt.toLong()
+                                else -> 0L
+                            }
 
                             RepairBooking(
                                 bookingId = bookingId,
