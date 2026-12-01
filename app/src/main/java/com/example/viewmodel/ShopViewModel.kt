@@ -651,7 +651,7 @@ class ShopViewModel(
         return viewModelScope.launch {
             try {
                 val nextNumber = 1000 + _uiState.value.activeRepairBookings.size + repairCounter.getAndIncrement()
-                val bookingId = "SKM-REP-$nextNumber"
+                val bookingId = if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "SKM-REP-${java.util.UUID.randomUUID()}" else "SKM-REP-$nextNumber"
                 val currentUid = try {
                     FirebaseConfig.getAuth().currentUser?.uid
                 } catch (e: Exception) {
