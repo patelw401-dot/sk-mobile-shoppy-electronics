@@ -98,7 +98,7 @@ jobs:
         run: |
           set -euo pipefail
           cp app/build/outputs/apk/debug/app-debug.apk staging.apk
-          python3 -c 'import json,os; n=int(os.environ["VERSION_CODE"]); print(json.dumps({"versionCode":n,"versionName":f"1.0.{n}-staging","apkPath":f"https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/staging-{n}/staging.apk","releaseNotes":"Staging test update"}))' > app-version.json
+          python3 -c 'import json,os,hashlib; n=int(os.environ["VERSION_CODE"]); print(json.dumps({"sha256":hashlib.sha256(open("staging.apk","rb").read()).hexdigest(),"versionCode":n,"versionName":f"1.0.{n}-staging","apkPath":f"https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/staging-{n}/staging.apk","releaseNotes":"Staging test update"}))' > app-version.json
           if gh release view staging-update >/dev/null 2>&1; then
             gh release download staging-update --pattern app-version.json --output previous-version.json
             python3 -c 'import json,os; assert int(json.load(open("previous-version.json"))["versionCode"]) < int(os.environ["VERSION_CODE"]), "Refusing non-increasing update version"'
