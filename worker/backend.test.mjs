@@ -14,7 +14,7 @@ test('missing server credentials rejected',async()=>assert.rejects(googleAccessT
 
 import {createOrder,cancelOrder,updateOrderStatus} from './orders.js';
 function fakeDb(){
- const data=new Map([['products/p',{stock:5,price:100,inStock:true}]]);
+ const data=new Map([['products/p',{stock:5,price:100,inStock:true,category:'Chargers'}]]);
  return {data,name:(c,i)=>c+'/'+i,async transaction(fn){
   const {writes,result}=await fn(async(c,i)=>data.has(c+'/'+i)?{fields:fields(data.get(c+'/'+i))}:null);
   for(const w of writes){const k=w.update.name;const v=unpack(w.update);data.set(k,w.updateMask?{...data.get(k),...v}:v)}
@@ -83,4 +83,13 @@ test('legacy pending order can be confirmed and then cancelled only once', async
  await assert.rejects(confirm(), /transition/);
  await cancelOrder(db, 'customer', {orderId:'o'});
  assert.equal(db.data.get('products/p').stock, 5);
+});
+
+test('phone categories and missing category rejected without stock mutation',async()=>{
+ for(const category of ['Mobile Phones','old-phones','smartphones','pre-owned',undefined]){
+  const db=fakeDb(); const product=db.data.get('products/p');
+  if(category===undefined) delete product.category; else product.category=category;
+  await assert.rejects(createOrder(db,'u',input),/Coming Soon/);
+  assert.equal(product.stock,5); assert.equal(db.data.has('orders/o'),false);
+ }
 });
