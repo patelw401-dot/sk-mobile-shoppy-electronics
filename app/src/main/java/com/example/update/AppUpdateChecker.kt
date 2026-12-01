@@ -125,6 +125,9 @@ object AppUpdateChecker {
 
     internal fun validChecksum(value: String): Boolean = value.matches(Regex("[0-9a-f]{64}"))
 
+    internal fun checksumMatches(expected: String, actual: ByteArray): Boolean =
+        validChecksum(expected) && expected == actual.joinToString("") { "%02x".format(it.toInt() and 255) }
+
     @Suppress("DEPRECATION")
     suspend fun downloadVerifiedUpdate(context: Context, info: AppUpdateInfo): String {
         val staging = BuildConfig.STAGING_ORDER_API.isNotBlank()
@@ -161,7 +164,7 @@ object AppUpdateChecker {
                         }
                     }
                 }
-                check(digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == info.sha256)
+                check(checksumMatches(info.sha256, digest.digest()))
                 val pm = context.packageManager
                 val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
                 val archive = pm.getPackageArchiveInfo(apk.absolutePath, flags) ?: error("Invalid APK")
