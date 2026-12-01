@@ -592,9 +592,13 @@ private fun SKMobileMainContent(
             updateInfo = pendingUpdate,
             onUpdateNow = {
                 updateDismissed = true
-                val opened = AppUpdateChecker.openApkDownload(context, pendingUpdate.apkUrl)
-                if (!opened) {
-                    shopViewModel.showToast("Unable to open download link. Please visit ${AppUpdateChecker.getConfiguredBaseUrl(context)}")
+                coroutineScope.launch {
+                    shopViewModel.showToast("Preparing update...")
+                    val result = AppUpdateChecker.downloadVerifiedUpdate(context, pendingUpdate)
+                    shopViewModel.showToast(result)
+                    if (result != "Verified update ready to install" && result != "Download opened") {
+                        updateDismissed = false
+                    }
                 }
             },
             onLater = {
