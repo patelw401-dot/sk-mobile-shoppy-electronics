@@ -7,7 +7,9 @@ export default {
   const url=new URL(request.url);
   const headers={"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
   const origin=request.headers.get("Origin");
-  const allowed=env.STAGING_WEB_ORIGIN;
+  const production=env.BACKEND_ENV==="production";
+  const productionConfig=production && env.FIREBASE_PROJECT_ID==="gen-lang-client-0232823199" && env.FIRESTORE_DATABASE==="ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87";
+  const allowed=production?undefined:env.STAGING_WEB_ORIGIN;
   if(origin && origin!==allowed)return new Response(null,{status:403});
   if(origin){headers["Access-Control-Allow-Origin"]=origin;headers["Vary"]="Origin";}
   if(request.method==="OPTIONS"){
@@ -17,9 +19,9 @@ export default {
   const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
   if(request.method==="GET" && url.pathname==="/health")return reply({status:"development",ready:false});
   if(request.method==="GET" && url.pathname==="/firebase-check"){
-   const secret=env.STAGING_DIAGNOSTIC_TOKEN;
+   const secret=production?env.PRODUCTION_DIAGNOSTIC_TOKEN:env.STAGING_DIAGNOSTIC_TOKEN;
    if(!secret || secret.length<32 || request.headers.get("Authorization")!=="Bearer "+secret)return reply({error:"Unauthorized"},401);
-   if(env.FIREBASE_PROJECT_ID!=="sk-mobile-staging" || env.STAGING_FIREBASE_PROJECT_ID!==env.FIREBASE_PROJECT_ID || env.FIRESTORE_DATABASE!=="(default)")return reply({error:"Staging configuration required"},503);
+   if(production?!productionConfig:(env.FIREBASE_PROJECT_ID!=="sk-mobile-staging" || env.STAGING_FIREBASE_PROJECT_ID!==env.FIREBASE_PROJECT_ID || env.FIRESTORE_DATABASE!=="(default)"))return reply({error:"Staging configuration required"},503);
    try {
     const db=await firestore(env);
     await db.checkReadable();
@@ -31,14 +33,14 @@ export default {
    }
   }
   const orderRoute=request.method==="POST" && ["/orders","/orders/cancel","/orders/status","/repairs","/repairs/status"].includes(url.pathname);
-  if(orderRoute && env.ENABLE_STAGING_ORDERS!=="true")return reply({error:"Backend not enabled"},503);
+  if(orderRoute && (production?env.ENABLE_PRODUCTION_ORDERS:env.ENABLE_STAGING_ORDERS)!=="true")return reply({error:"Backend not enabled"},503);
   if(orderRoute || (request.method==="GET" && url.pathname==="/auth-check")){
    let claims;
    try {claims=await verifyFirebaseToken(request,env);}catch{return reply({error:"Authentication failed"},401);}
    if(!orderRoute)return reply({authenticated:true});
-   if(!env.STAGING_FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID!==env.STAGING_FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID==="gen-lang-client-0232823199")return reply({error:"Staging configuration required"},503);
+   if(production?!productionConfig:(!env.STAGING_FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID!==env.STAGING_FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID==="gen-lang-client-0232823199"))return reply({error:"Staging configuration required"},503);
    const statusRoute=["/orders/status","/repairs/status"].includes(url.pathname);
-   if(statusRoute && (env.FIREBASE_PROJECT_ID!=="sk-mobile-staging" || env.FIRESTORE_DATABASE!=="(default)"))return reply({error:"Staging configuration required"},503);
+   if(statusRoute && !production && (env.FIREBASE_PROJECT_ID!=="sk-mobile-staging" || env.FIRESTORE_DATABASE!=="(default)"))return reply({error:"Staging configuration required"},503);
    if(statusRoute && !isStoreOwner(claims))return reply({error:"Verified store owner required."},403);
    try {
     const raw=await request.text();
