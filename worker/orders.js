@@ -14,6 +14,8 @@ export async function createOrder(db,uid,input){
   for(const [key,q] of quantities){
    const doc=await get("products",key),p=unpack(doc);
    if(!doc||p.active===false||p.isActive===false||p.inStock===false||!Number.isSafeInteger(p.stock)||p.stock<q||!Number.isSafeInteger(p.price)||p.price<1)throw new Error("Product unavailable");
+   const categories=[p.categorySlug,p.category].filter(v=>typeof v==="string"&&v.trim()).map(v=>v.toLowerCase().replace(/[^a-z0-9]/g,""));
+   if(!categories.length||categories.some(v=>/^(new|old|used|secondhand|refurbished|preowned)?(smartphones?|mobilephones?|mobiles?|phones?)$|^preowned$/.test(v)))throw new Error("Phone sales — Coming Soon");
    products.set(key,p);writes.push(patch(db.name("products",key),{stock:p.stock-q,inStock:p.stock>q}));
   }
   const items=requested.map(i=>{const p=products.get(i.id);return {...i,price:p.price,subtotal:p.price*i.quantity,name:p.name||"Product",imageUrl:p.imageUrl||p.primaryImage||"",brand:p.brand||"",category:p.category||""}});
