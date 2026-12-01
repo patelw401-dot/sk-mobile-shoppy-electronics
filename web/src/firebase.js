@@ -342,6 +342,20 @@ export async function saveRepairBookingToFirestore(bookingData, currentUser) {
     throw new Error('Authentication required: You must be logged in with a verified customer account to book a repair.');
   }
 
+  if (staging) {
+    if (auth.currentUser?.uid !== currentUser.uid) throw new Error('Customer account changed. Sign in again.');
+    const bookingId = 'SKM-REP-' + crypto.randomUUID();
+    const result = await sendStagingOrder('createRepair', {
+      bookingId, customerName: bookingData.customerName,
+      phone: bookingData.mobileNumber || bookingData.phone,
+      brand: bookingData.brand, model: bookingData.model, problem: bookingData.problem,
+      pickupRequired: bookingData.pickupRequired, address: bookingData.address,
+      preferredDate: bookingData.preferredSlot, notes: bookingData.additionalDetails
+    }, auth);
+    if (result.data.id !== bookingId || result.data.customerId !== currentUser.uid) throw new Error('Invalid repair confirmation.');
+    return { success: true, bookingId, booking: result.data };
+  }
+
   // Permitted initial statuses in firestore.rules:
   // ['Requested', 'Submitted Successfully', 'Appointment Booked', 'Pickup Scheduled', 'Pending']
   const validStatus = bookingData.pickupRequired ? 'Pickup Scheduled' : 'Appointment Booked';
@@ -539,6 +553,10 @@ export async function fetchAdminOldPhoneRequests() {
  * ['Requested', 'Submitted Successfully', 'Appointment Booked', 'Pickup Scheduled', 'Pending', 'In Progress', 'Completed']
  */
 export async function updateAdminRepairBookingStatus(bookingId, newStatus, adminEmail) {
+  if (staging) {
+    await sendStagingOrder('updateRepairStatus', { bookingId, status: newStatus }, auth);
+    return true;
+  }
   const docRef = doc(db, 'repairBookings', bookingId);
   await updateDoc(docRef, {
     repairStatus: newStatus,
