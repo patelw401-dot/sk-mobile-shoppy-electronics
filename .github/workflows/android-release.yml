@@ -24,7 +24,7 @@ jobs:
     needs: verify
     name: Build & Sign Release APK
     runs-on: ubuntu-latest
-    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(apk):')
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(apk):'))
 
     steps:
       - name: Checkout repository
@@ -158,7 +158,7 @@ jobs:
         with:
           name: sk-mobile-release-apk
           path: release-artifact
-      - name: Publish versioned APK and update website metadata
+      - name: Publish versioned APK and GitHub update metadata
         env:
           APP_VERSION_CODE: ${{ github.run_number }}
           APP_VERSION_NAME: 1.0.${{ github.run_number }}
@@ -172,7 +172,6 @@ jobs:
             exit 1
           fi
 
-          mkdir -p web/public
           mv "$APK_FILE" release-artifact/sk-mobile-release.apk
           TAG="v$APP_VERSION_NAME"
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -184,6 +183,7 @@ jobs:
           python3 - <<'PY'
           import json
           import os
+          import hashlib
 
           version_code = int(os.environ["APP_VERSION_CODE"])
           version_name = os.environ["APP_VERSION_NAME"]
@@ -191,25 +191,18 @@ jobs:
               "versionCode": version_code,
               "versionName": version_name,
               "apkPath": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/v{version_name}/sk-mobile-release.apk",
+              "sha256": hashlib.sha256(open("release-artifact/sk-mobile-release.apk", "rb").read()).hexdigest(),
               "releaseNotes": "New features and improvements are available."
           }
-          with open("web/public/app-version.json", "w", encoding="utf-8") as f:
+          with open("release-artifact/app-version.json", "w", encoding="utf-8") as f:
               json.dump(payload, f, indent=2)
               f.write("\n")
           PY
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add web/public/app-version.json
-
-          if git diff --cached --quiet; then
-            echo "Website release APK and app-version.json are unchanged. Skipping commit."
-            exit 0
+          if gh release view production-update >/dev/null 2>&1; then
+            gh release download production-update --pattern app-version.json --dir previous-update
+            python3 -c 'import json,os; assert int(json.load(open("previous-update/app-version.json"))["versionCode"]) < int(os.environ["APP_VERSION_CODE"])'
+          else
+            gh release create production-update --target "$GITHUB_SHA" --prerelease --latest=false --title "Production update channel" --notes "Android update manifest"
           fi
-
-          git commit -m "chore(apk): update website release APK (v${APP_VERSION_NAME})"
-          if ! git push origin HEAD:main; then
-            git fetch origin main
-            git rebase --autostash origin/main
-            git push origin HEAD:main
-          fi
+          gh release upload production-update release-artifact/app-version.json --clobber
