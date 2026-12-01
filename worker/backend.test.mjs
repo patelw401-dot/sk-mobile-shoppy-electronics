@@ -93,3 +93,26 @@ test('phone categories and missing category rejected without stock mutation',asy
   assert.equal(product.stock,5); assert.equal(db.data.has('orders/o'),false);
  }
 });
+
+test('enabled order endpoints reject missing and malformed credentials',async()=>{
+ const config={...env,ENABLE_STAGING_ORDERS:'true'};
+ for(const path of ['/orders','/orders/cancel','/orders/status']){
+  for(const headers of [{},{Authorization:'Bearer invalid'}]){
+   const response=await worker.fetch(new Request('https://example.com'+path,{method:'POST',headers,body:'{}'}),config);
+   assert.equal(response.status,401);
+  }
+ }
+});
+test('invalid quantities and duplicate item stock overflow leave data unchanged',async()=>{
+ for(const items of [[{id:'p',quantity:-1}],[{id:'p',quantity:0}],[{id:'p',quantity:1.5}],[{id:'p',quantity:'2'}],[{id:'p',quantity:3},{id:'p',quantity:3}]]){
+  const db=fakeDb();await assert.rejects(createOrder(db,'u',{...input,items}));
+  assert.equal(db.data.get('products/p').stock,5);assert.equal(db.data.has('orders/o'),false);
+ }
+});
+test('forged order fields ignored and another customer cannot reuse order ID',async()=>{
+ const db=fakeDb();
+ const order=await createOrder(db,'u',{...input,customerId:'victim',total:1,paymentStatus:'Paid',status:'Delivered',stockDeducted:false});
+ assert.equal(order.customerId,'u');assert.equal(order.total,200);assert.equal(order.paymentStatus,'Pending');assert.equal(order.status,'Order Placed');assert.equal(order.stockDeducted,true);
+ await assert.rejects(createOrder(db,'other',input),/unavailable/);
+ assert.equal(db.data.get('products/p').stock,3);
+});
