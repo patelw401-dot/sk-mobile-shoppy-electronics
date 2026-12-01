@@ -125,23 +125,10 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
-    // Old Phone Requests:
-    // 1. Only authenticated customers can create valuation requests associated with their own Firebase UID.
-    // 2. Strict validation of customerId == request.auth.uid, required fields, and permitted initial statuses.
-    // 3. Customers can read only their own requests.
-    // 4. Customers CANNOT update or delete requests (status, admin valuations, and quotes are protected).
-    // 5. Admins have full access.
+    // Old Phone Exchange is Coming Soon. Preserve existing records and admin access.
     match /oldPhoneRequests/{oldPhoneRequestId} {
       allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
-      allow create: if isAdmin() || (
-        isAuthenticated() &&
-        request.resource.data.customerId == request.auth.uid &&
-        request.resource.data.customerName is string && request.resource.data.customerName.size() > 0 &&
-        request.resource.data.phone is string && request.resource.data.phone.size() >= 10 &&
-        request.resource.data.brand is string && request.resource.data.brand.size() > 0 &&
-        request.resource.data.model is string && request.resource.data.model.size() > 0 &&
-        request.resource.data.status in ['Valuation Generated', 'Pending', 'Submitted']
-      );
+      allow create: if false;
       allow update, delete: if isAdmin();
     }
 
