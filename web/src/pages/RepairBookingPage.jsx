@@ -153,8 +153,8 @@ export default function RepairBookingPage({
         address: pickupRequired ? address.trim() : `Drop-off at ${info.shopName}, ${info.fullAddress}`,
         preferredSlot,
         additionalDetails: additionalDetails.trim(),
-        status: pickupRequired ? 'Pickup Scheduled' : 'Appointment Booked',
-        estimatedCost: dynamicEstimate,
+        status: result.booking.repairStatus,
+        estimatedCost: result.booking.estimatedCost || 'Estimate Pending',
         date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
         customerId: currentUser.uid,
         isCloudSaved: true
