@@ -106,3 +106,5 @@ jobs:
           gh release create "staging-$VERSION_CODE" staging.apk app-version.json --target "$GITHUB_SHA" --prerelease --latest=false --title "Staging $VERSION_CODE" --notes "Testing only; not a production release."
           gh release view staging-update >/dev/null 2>&1 || gh release create staging-update --target "$GITHUB_SHA" --prerelease --latest=false --title "Staging update channel" --notes "Testing only"
           gh release upload staging-update app-version.json --clobber
+
+# Smoke test: verified in-app update from staging 27.
