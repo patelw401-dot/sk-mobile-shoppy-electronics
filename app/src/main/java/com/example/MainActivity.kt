@@ -115,6 +115,7 @@ private fun SKMobileMainContent(
     val shopUiState by shopViewModel.uiState.collectAsState()
     val adminUiState by adminViewModel.uiState.collectAsState()
     val currentScreen = shopUiState.currentScreen
+    var notificationDetail by remember(shopUiState.customerUid) { mutableStateOf<com.example.model.AppNotification?>(null) }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
@@ -442,9 +443,13 @@ private fun SKMobileMainContent(
                             onClearAll = { shopViewModel.clearNotifications() },
                             onNotificationClick = { notif ->
                                 when (notif.type) {
-                                    com.example.model.NotificationType.ORDER -> shopViewModel.navigateTo(AppScreen.HOME)
-                                    com.example.model.NotificationType.REPAIR -> shopViewModel.navigateTo(AppScreen.REPAIR_BOOKING)
-                                    com.example.model.NotificationType.SYSTEM -> shopViewModel.navigateTo(AppScreen.HOME)
+                                    com.example.model.NotificationType.ORDER -> {
+                                        val order = shopUiState.customerOrders.find { it.orderId == notif.referenceId }
+                                        if (order != null) shopViewModel.selectOrderForDetail(order)
+                                        else notificationDetail = notif
+                                    }
+                                    com.example.model.NotificationType.REPAIR,
+                                    com.example.model.NotificationType.SYSTEM -> notificationDetail = notif
                                 }
                             },
                             onBack = { shopViewModel.navigateBack() }
@@ -551,6 +556,33 @@ private fun SKMobileMainContent(
                 shopViewModel.navigateTo(AppScreen.ADMIN_LOGIN)
             },
             onDismiss = { shopViewModel.setLoginSheetVisible(false) }
+        )
+    }
+
+    notificationDetail?.let { notif ->
+        val repair = shopUiState.activeRepairBookings.find {
+            it.bookingId == notif.referenceId && it.customerUid == shopUiState.customerUid && shopUiState.customerUid != null
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { notificationDetail = null },
+            title = { androidx.compose.material3.Text(notif.title) },
+            text = {
+                androidx.compose.material3.Text(
+                    if (notif.type == com.example.model.NotificationType.REPAIR && repair != null)
+                        "${notif.message}\n\nRepair ID: ${repair.bookingId}\nDevice: ${repair.brand} ${repair.model}"
+                    else notif.message
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    notificationDetail = null
+                    if (notif.type == com.example.model.NotificationType.REPAIR || notif.type == com.example.model.NotificationType.ORDER) {
+                        shopViewModel.navigateTo(AppScreen.MY_ORDERS)
+                    }
+                }) {
+                    androidx.compose.material3.Text(if (notif.type == com.example.model.NotificationType.SYSTEM) "Close" else "My Orders")
+                }
+            }
         )
     }
 
