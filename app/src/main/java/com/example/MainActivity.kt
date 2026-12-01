@@ -416,7 +416,7 @@ private fun SKMobileMainContent(
                             defaultAddress = shopUiState.userAddress,
                             shopInfo = shopUiState.shopInfo,
                             repairServices = shopUiState.repairServices,
-                            activeBookings = shopUiState.activeRepairBookings,
+                            activeBookings = shopUiState.activeRepairBookings.filter { shopUiState.customerUid != null && it.customerUid == shopUiState.customerUid },
                             lastConfirmedBooking = shopUiState.lastConfirmedBooking,
                             isCustomerAuthenticated = shopUiState.isCustomerAuthenticated,
                             isSubmitting = shopUiState.isSubmittingRepair,
