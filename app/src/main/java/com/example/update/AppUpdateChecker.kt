@@ -42,11 +42,17 @@ object AppUpdateChecker {
             DEFAULT_VERCEL_URL
         }.trim().trimEnd('/')
 
-        return if (raw.startsWith("https://", ignoreCase = true)) {
+        return if (raw == DEFAULT_VERCEL_URL) {
             raw
         } else {
             DEFAULT_VERCEL_URL
         }
+    }
+
+    internal fun trustedApkUrl(staging: Boolean, versionCode: Int, url: String): Boolean {
+        if (versionCode <= 0) return false
+        val root = "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/"
+        return url == if (staging) "${root}staging-$versionCode/staging.apk" else "${root}v1.0.$versionCode/sk-mobile-release.apk"
     }
 
     suspend fun checkForUpdate(context: Context): AppUpdateInfo? = withContext(Dispatchers.IO) {
@@ -89,10 +95,7 @@ object AppUpdateChecker {
                     else -> "$baseUrl/$rawApkPath"
                 }
 
-                if (staging && resolvedApkUrl != "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/staging-$remoteVersionCode/staging.apk") return@withContext null
-                if (!resolvedApkUrl.startsWith("https://", ignoreCase = true)) {
-                    return@withContext null
-                }
+                if (!trustedApkUrl(staging, remoteVersionCode, resolvedApkUrl)) return@withContext null
 
                 AppUpdateInfo(
                     versionCode = remoteVersionCode,
@@ -110,7 +113,10 @@ object AppUpdateChecker {
     }
 
     fun openApkDownload(context: Context, apkUrl: String): Boolean {
-        if (!apkUrl.startsWith("https://", ignoreCase = true)) return false
+        val staging = BuildConfig.STAGING_ORDER_API.isNotBlank()
+        val pattern = if (staging) Regex("staging-([0-9]+)/staging\\.apk$") else Regex("v1\\.0\\.([0-9]+)/sk-mobile-release\\.apk$")
+        val version = pattern.find(apkUrl)?.groupValues?.get(1)?.toIntOrNull() ?: return false
+        if (version <= BuildConfig.VERSION_CODE || !trustedApkUrl(staging, version, apkUrl)) return false
         return try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
