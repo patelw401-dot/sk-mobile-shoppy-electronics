@@ -64,7 +64,8 @@ test("staging notification ownership and immutable content", async t => {
     await assertFails(ref(guest).set(payload));
     await assertFails(ref(bob).set(payload));
     await assertFails(ref(alice).set({...payload,customerId:"bob"}));
-    await assertSucceeds(ref(alice).set(payload));
+    await assertFails(ref(alice).set(payload));
+    await env.withSecurityRulesDisabled(ctx => ref(ctx.firestore()).set(payload));
     await assertSucceeds(ref(alice).get());
     await assertFails(ref(bob).get());
     await assertFails(ref(guest).get());
@@ -97,5 +98,26 @@ test("trusted notification IDs cannot be created by clients", async t => {
    await assertFails(alice.doc(path).update({title:"Fake"}));
    await assertSucceeds(alice.doc(path).update({isRead:true}));
   }
+ }
+});
+
+test("staging repair writes require backend", async t => {
+ const [host,port]=(process.env.FIRESTORE_EMULATOR_HOST||"127.0.0.1:8085").split(":");
+ const env=await initializeTestEnvironment({projectId:"demo-repair-security",firestore:{host,port:Number(port),rules:fs.readFileSync("firestore.staging.rules","utf8")}});
+ t.after(()=>env.cleanup());
+ await env.clearFirestore();
+ const alice=env.authenticatedContext("alice",{email_verified:true}).firestore();
+ const owner=env.authenticatedContext("owner",{email_verified:true,email:"skmobileshoppyandelectronics@gmail.com"}).firestore();
+ const bob=env.authenticatedContext("bob",{email_verified:true}).firestore();
+ const path="repairBookings/test";
+ const payload={customerId:"alice",customerName:"Test",phone:"1234567890",brand:"Test",model:"Test",problem:"Display",repairStatus:"Requested"};
+ for(const db of [alice,owner,bob]) await assertFails(db.doc(path).set(payload));
+ await env.withSecurityRulesDisabled(ctx=>ctx.firestore().doc(path).set(payload));
+ await assertSucceeds(alice.doc(path).get());
+ await assertSucceeds(owner.doc(path).get());
+ await assertFails(bob.doc(path).get());
+ for(const db of [alice,owner,bob]){
+  await assertFails(db.doc(path).update({repairStatus:"Completed"}));
+  await assertFails(db.doc(path).delete());
  }
 });
