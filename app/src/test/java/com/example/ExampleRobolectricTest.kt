@@ -315,6 +315,41 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `repair and sell submissions show failure then allow retry`() = kotlinx.coroutines.runBlocking {
+    var repairAttempts = 0
+    var sellAttempts = 0
+    val service = object : com.example.data.service.DataService by com.example.data.service.LocalDataService.getInstance() {
+      override suspend fun createRepairBooking(booking: com.example.model.RepairBooking): Result<com.example.model.RepairBooking> {
+        repairAttempts++
+        return if (repairAttempts == 1) Result.failure(IllegalStateException("network unavailable")) else Result.success(booking)
+      }
+      override suspend fun createOldPhoneRequest(request: com.example.model.SellRequest): Result<com.example.model.SellRequest> {
+        sellAttempts++
+        return if (sellAttempts == 1) Result.failure(IllegalStateException("network unavailable")) else Result.success(request)
+      }
+    }
+    val vm = com.example.viewmodel.ShopViewModel(service)
+    suspend fun submitRepair() = vm.submitRepairBooking("Test", "9876543210", "Samsung", "Test model", "Screen", false, "Shop", "Today", "").join()
+    suspend fun submitSell() = vm.submitSellRequest("Test", "9876543210", "Samsung", "Test model", "128GB", "Good (Minor usage)", "", "Shop").join()
+
+    submitRepair()
+    assertEquals(null, vm.uiState.value.lastConfirmedBooking)
+    assertFalse(vm.uiState.value.isSubmittingRepair)
+    submitRepair()
+    assertNotNull(vm.uiState.value.lastConfirmedBooking)
+
+    submitSell()
+    assertEquals(null, vm.uiState.value.lastConfirmedSellRequest)
+    assertFalse(vm.uiState.value.isSubmittingSell)
+    assertTrue(vm.uiState.value.toastMessage?.contains("Could not submit") == true)
+    submitSell()
+    assertNotNull(vm.uiState.value.lastConfirmedSellRequest)
+    assertFalse(vm.uiState.value.isSubmittingSell)
+    assertEquals(2, repairAttempts)
+    assertEquals(2, sellAttempts)
+  }
+
+  @Test
   fun `verify submitRepairBooking duplicate submission prevention`() = kotlinx.coroutines.runBlocking {
     val localService = com.example.data.service.LocalDataService.getInstance()
     val viewModel = com.example.viewmodel.ShopViewModel(localService)

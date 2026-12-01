@@ -601,7 +601,6 @@ class ShopViewModel(
     }
 
     private val repairCounter = java.util.concurrent.atomic.AtomicInteger(1001)
-    private val sellCounter = java.util.concurrent.atomic.AtomicInteger(1001)
 
     fun submitRepairBooking(
         customerName: String,
@@ -706,14 +705,11 @@ class ShopViewModel(
         condition: String,
         expectedPrice: String,
         address: String
-    ): SellRequest {
-        if (_uiState.value.isSubmittingSell) {
-            _uiState.value.lastConfirmedSellRequest?.let { return it }
-        }
+    ): kotlinx.coroutines.Job {
+        if (_uiState.value.isSubmittingSell) return kotlinx.coroutines.Job().apply { complete() }
         _uiState.update { it.copy(isSubmittingSell = true) }
 
-        val nextNumber = 1000 + _uiState.value.activeSellRequests.size + sellCounter.getAndIncrement()
-        val requestId = "SKM-SELL-$nextNumber"
+        val requestId = "SKM-SELL-${java.util.UUID.randomUUID()}"
         val currentUid = try {
             FirebaseConfig.getAuth().currentUser?.uid
         } catch (e: Exception) {
@@ -751,22 +747,28 @@ class ShopViewModel(
             customerUid = currentUid
         )
 
-        _uiState.update { state ->
-            state.copy(
-                isSubmittingSell = false,
-                activeSellRequests = listOf(request) + state.activeSellRequests,
-                lastConfirmedSellRequest = request,
-                toastMessage = "Valuation created! Quote: ₹$quoteMin - ₹$quoteMax"
-            )
-        }
-        viewModelScope.launch {
+        return viewModelScope.launch {
             try {
-                dataService.createOldPhoneRequest(request)
+                dataService.createOldPhoneRequest(request).fold(
+                    onSuccess = { saved ->
+                        _uiState.update { state -> state.copy(
+                            activeSellRequests = listOf(saved) + state.activeSellRequests.filterNot { it.requestId == saved.requestId },
+                            lastConfirmedSellRequest = saved,
+                            toastMessage = "Valuation created! Quote: ₹$quoteMin - ₹$quoteMax"
+                        ) }
+                    },
+                    onFailure = { error ->
+                        Log.w("ShopViewModel", "Sell request could not be saved", error)
+                        _uiState.update { it.copy(toastMessage = "Could not submit request. Please check your connection and try again.") }
+                    }
+                )
             } catch (e: Exception) {
-                Log.w("ShopViewModel", "Sell request offline or network fallback: ${e.message}")
+                Log.w("ShopViewModel", "Sell request could not be saved", e)
+                _uiState.update { it.copy(toastMessage = "Could not submit request. Please check your connection and try again.") }
+            } finally {
+                _uiState.update { it.copy(isSubmittingSell = false) }
             }
         }
-        return request
     }
 
     private var pendingOrderAttempt: ShopOrder? = null

@@ -28,6 +28,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -968,7 +969,7 @@ class FirestoreDataService(
             booking
         }
 
-        return try {
+        try {
             val docRef = firestore.collection(COLLECTION_REPAIRS).document(normalizedBooking.bookingId)
             val data = hashMapOf(
                 "id" to normalizedBooking.bookingId,
@@ -987,7 +988,16 @@ class FirestoreDataService(
                 "createdAt" to normalizedBooking.bookingTimestamp
             )
             docRef.set(data).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "createRepairBooking failed in Firestore", e)
+            return Result.failure(e)
+        }
 
+        // The booking is already saved. Secondary updates must not turn it into
+        // a reported failure and encourage the customer to submit it again.
+        try {
             updateCustomerStats(
                 customerName = normalizedBooking.customerName,
                 phone = normalizedBooking.mobileNumber,
@@ -996,18 +1006,19 @@ class FirestoreDataService(
                 isOrder = false
             )
 
-            val updated = listOf(normalizedBooking) + _repairsFlow.value.filterNot { it.bookingId == normalizedBooking.bookingId }
-            _repairsFlow.value = updated
-            localStorage.saveRepairBookings(updated)
-
-            Result.success(normalizedBooking)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "createRepairBooking failed in Firestore, saving locally", e)
-            val updated = listOf(normalizedBooking) + _repairsFlow.value.filterNot { it.bookingId == normalizedBooking.bookingId }
-            _repairsFlow.value = updated
-            localStorage.saveRepairBookings(updated)
-            Result.success(normalizedBooking)
+            Log.w(TAG, "Repair booking saved, but customer stats update failed", e)
         }
+        val updated = listOf(normalizedBooking) + _repairsFlow.value.filterNot { it.bookingId == normalizedBooking.bookingId }
+        _repairsFlow.value = updated
+        try {
+            localStorage.saveRepairBookings(updated)
+        } catch (e: Exception) {
+            Log.w(TAG, "Repair booking saved, but local cache update failed", e)
+        }
+        return Result.success(normalizedBooking)
     }
 
     override suspend fun updateRepairStatus(id: String, status: String, cost: String?): Result<RepairBooking> {
@@ -1142,12 +1153,11 @@ class FirestoreDataService(
             )
             docRef.set(data).await()
             Result.success(request)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "createOldPhoneRequest failed, saving locally", e)
-            val updated = listOf(request) + _oldPhonesFlow.value
-            _oldPhonesFlow.value = updated
-            localStorage.saveSellRequests(updated)
-            Result.success(request)
+            Log.e(TAG, "createOldPhoneRequest failed in Firestore", e)
+            Result.failure(e)
         }
     }
 

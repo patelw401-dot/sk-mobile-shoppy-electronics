@@ -99,6 +99,7 @@ fun OldPhoneScreen(
     defaultAddress: String,
     activeSellRequests: List<SellRequest>,
     lastConfirmedSellRequest: SellRequest?,
+    isSubmittingSell: Boolean,
     onSelectProduct: (Product) -> Unit,
     onAddToCart: (Product) -> Unit,
     onBuyNow: (Product) -> Unit,
@@ -357,6 +358,7 @@ fun OldPhoneScreen(
                 defaultPhone = defaultPhone,
                 defaultAddress = defaultAddress,
                 activeSellRequests = activeSellRequests,
+                isSubmitting = isSubmittingSell,
                 onExchangeComingSoonClick = { showExchangeComingSoonDialog = true },
                 onSubmit = onSubmitSellRequest
             )
@@ -370,6 +372,7 @@ fun SellOldPhoneForm(
     defaultPhone: String,
     defaultAddress: String,
     activeSellRequests: List<SellRequest>,
+    isSubmitting: Boolean,
     onExchangeComingSoonClick: () -> Unit = {},
     onSubmit: (
         customerName: String,
@@ -395,7 +398,6 @@ fun SellOldPhoneForm(
     var nameError by remember { mutableStateOf(false) }
     var phoneError by remember { mutableStateOf(false) }
     var modelError by remember { mutableStateOf(false) }
-    var isSubmitting by remember { mutableStateOf(false) }
 
     val storageOptions = listOf("64GB", "128GB", "256GB", "512GB", "1TB")
     val conditionOptions = listOf(
@@ -719,7 +721,6 @@ fun SellOldPhoneForm(
                     modelError = !isModelValid
 
                     if (isNameValid && isPhoneValid && isModelValid) {
-                        isSubmitting = true
                         onSubmit(
                             customerName,
                             mobileNumber,
