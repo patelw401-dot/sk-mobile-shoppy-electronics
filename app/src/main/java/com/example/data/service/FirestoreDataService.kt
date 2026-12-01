@@ -1013,10 +1013,12 @@ class FirestoreDataService(
                 "notes" to normalizedBooking.additionalDetails,
                 "createdAt" to normalizedBooking.bookingTimestamp
             )
-            if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) {
-                callCustomerOrder("createRepair", data + mapOf("bookingId" to normalizedBooking.bookingId))
+            val confirmedBooking = if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) {
+                val response = callCustomerOrder("createRepair", data + mapOf("bookingId" to normalizedBooking.bookingId)) as? Map<*, *> ?: error("Missing repair confirmation")
+                normalizedBooking.copy(status = response["repairStatus"] as? String ?: error("Missing repair status"), estimatedCost = (response["estimatedCost"] as? String).orEmpty().ifBlank { "Estimate Pending" })
             } else {
                 docRef.set(data).await()
+                normalizedBooking
             }
 
             updateCustomerStats(
@@ -1027,11 +1029,11 @@ class FirestoreDataService(
                 isOrder = false
             )
 
-            val updated = listOf(normalizedBooking) + _repairsFlow.value.filterNot { it.bookingId == normalizedBooking.bookingId }
+            val updated = listOf(confirmedBooking) + _repairsFlow.value.filterNot { it.bookingId == normalizedBooking.bookingId }
             _repairsFlow.value = updated
             localStorage.saveRepairBookings(updated)
 
-            Result.success(normalizedBooking)
+            Result.success(confirmedBooking)
         } catch (e: Exception) {
             if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) return Result.failure(e)
             Log.e(TAG, "createRepairBooking failed in Firestore, saving locally", e)
