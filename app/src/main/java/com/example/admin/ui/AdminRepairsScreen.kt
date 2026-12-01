@@ -654,7 +654,7 @@ fun AdminRepairsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Cost: ${repair.estimatedCost}",
+                                text = "Cost: ${repair.estimatedCost.ifBlank { "Estimate Pending" }}",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color(0xFF166534),
