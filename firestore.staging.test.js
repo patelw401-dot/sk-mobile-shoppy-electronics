@@ -45,3 +45,36 @@ test("staging Orders Management and customer history permissions", async t => {
   await assertFails(customer.get());
   await assertFails(orders("stranger").where("customerId", "==", "customer").get());
 });
+
+test("staging notification ownership and immutable content", async t => {
+  const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
+  const env = await initializeTestEnvironment({
+    projectId: "demo-notification-security",
+    firestore: { host, port: Number(port), rules: fs.readFileSync("firestore.staging.rules", "utf8") },
+  });
+  t.after(() => env.cleanup());
+  await env.clearFirestore();
+  const alice = env.authenticatedContext("alice", {email_verified:true}).firestore();
+  const bob = env.authenticatedContext("bob", {email_verified:true}).firestore();
+  const guest = env.unauthenticatedContext().firestore();
+  const unverified = env.authenticatedContext("alice", {email_verified:false, firebase:{sign_in_provider:"password"}}).firestore();
+  for (const path of ["notifications", "customers/alice/notifications"]) {
+    const ref = db => db.collection(path).doc("test");
+    const payload = {customerId:"alice", title:"Test", isRead:false};
+    await assertFails(ref(guest).set(payload));
+    await assertFails(ref(bob).set(payload));
+    await assertFails(ref(alice).set({...payload,customerId:"bob"}));
+    await assertSucceeds(ref(alice).set(payload));
+    await assertSucceeds(ref(alice).get());
+    await assertFails(ref(bob).get());
+    await assertFails(ref(guest).get());
+    await assertFails(ref(unverified).get());
+    await assertFails(ref(bob).update({isRead:true}));
+    await assertFails(ref(bob).delete());
+    await assertFails(ref(alice).update({title:"Changed"}));
+    await assertFails(ref(alice).update({customerId:"bob"}));
+    await assertSucceeds(ref(alice).update({isRead:true}));
+    await assertFails(ref(alice).update({isRead:false}));
+    await assertSucceeds(ref(alice).delete());
+  }
+});
