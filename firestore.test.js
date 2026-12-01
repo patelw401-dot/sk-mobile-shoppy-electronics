@@ -269,7 +269,7 @@ test("Customer profile: Alice can manage own profile, but cannot tamper with Bob
 });
 
 test("Admin user can read and manage orders, repair bookings, and catalog", async () => {
-  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: "skmobileshoppyandelectronics@gmail.com", email_verified: true }).firestore();
   await assertSucceeds(adminDb.collection("orders").doc("order_alice").get());
   await assertSucceeds(
     adminDb.collection("orders").doc("order_alice").update({
@@ -285,11 +285,11 @@ test("Admin user can read and manage orders, repair bookings, and catalog", asyn
   );
 });
 
-test("Google-Only Auth: Authorized Gmail allowlist grants admin; normal customer Google login denied admin", async () => {
+test("Owner-only Auth: former allowlisted Gmail and normal customers denied admin", async () => {
   // Authorized Gmail allowlist user: patelw401@gmail.com
   const authorizedGoogleAdminDb = testEnv.authenticatedContext("patel_uid", { email: "patelw401@gmail.com", email_verified: true }).firestore();
-  await assertSucceeds(authorizedGoogleAdminDb.collection("orders").doc("order_alice").get());
-  await assertSucceeds(
+  await assertFails(authorizedGoogleAdminDb.collection("orders").doc("order_alice").get());
+  await assertFails(
     authorizedGoogleAdminDb.collection("products").doc("prod_patel").set({
       id: "prod_patel",
       name: "Pixel 9 Pro",
@@ -393,7 +393,7 @@ test("Customers must use stock-aware cancellation", async () => {
 });
 
 test("Even admins must use the backend to change order stock flags", async () => {
-  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: "skmobileshoppyandelectronics@gmail.com", email_verified: true }).firestore();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   await assertFails(aliceDb.collection("products").doc("prod_1").update({ stock: 9999 }));
   await assertFails(adminDb.runTransaction(async (tx) => {
@@ -409,7 +409,7 @@ test("Even admins must use the backend to change order stock flags", async () =>
 test("Repair pricing settings/repair_pricing allows public read and admin-only write", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: "skmobileshoppyandelectronics@gmail.com", email_verified: true }).firestore();
 
   const payload = {
     services: [
@@ -429,7 +429,7 @@ test("Repair pricing settings/repair_pricing allows public read and admin-only w
 test("Shop info settings/shop_info allows public read and admin-only write", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: "skmobileshoppyandelectronics@gmail.com", email_verified: true }).firestore();
 
   const payload = {
     shopName: "SK Mobile Shoppy and Electronics",
@@ -491,4 +491,11 @@ test("Google customer order history queries are restricted to the signed-in UID"
   require("node:assert/strict").deepEqual(result.docs.map(doc => doc.id), ["order_alice"]);
   await assertFails(orders.where("customerId", "==", BOB_UID).get());
   await assertFails(orders.get());
+});
+
+test("Legacy admin record and custom claim cannot grant admin privileges", async () => {
+  for (const claims of [{}, {admin:true}, {email:"admin@skmobile.com",email_verified:true}]) {
+    const db = testEnv.authenticatedContext(ADMIN_UID, claims).firestore();
+    await assertFails(db.collection("orders").doc("order_alice").get());
+  }
 });
