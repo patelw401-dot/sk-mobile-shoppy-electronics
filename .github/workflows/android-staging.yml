@@ -77,6 +77,13 @@ jobs:
         run: |
           ./gradlew :app:assembleDebug --no-daemon
 
+      - name: Verify staging APK signing certificate
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK" > apk-signing.txt
+          grep -Fxi 'Signer #1 certificate SHA-256 digest: 4e2ff91240b92a90842e3b415ea614744da379766dad6da444c654f00740e23d' apk-signing.txt
+
       - name: Upload staging APK
         uses: actions/upload-artifact@v4
         with:
@@ -92,6 +99,10 @@ jobs:
           set -euo pipefail
           cp app/build/outputs/apk/debug/app-debug.apk staging.apk
           python3 -c 'import json,os; n=int(os.environ["VERSION_CODE"]); print(json.dumps({"versionCode":n,"versionName":f"1.0.{n}-staging","apkPath":f"https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/staging-{n}/staging.apk","releaseNotes":"Staging test update"}))' > app-version.json
+          if gh release view staging-update >/dev/null 2>&1; then
+            gh release download staging-update --pattern app-version.json --output previous-version.json
+            python3 -c 'import json,os; assert int(json.load(open("previous-version.json"))["versionCode"]) < int(os.environ["VERSION_CODE"]), "Refusing non-increasing update version"'
+          fi
           gh release create "staging-$VERSION_CODE" staging.apk app-version.json --target "$GITHUB_SHA" --prerelease --latest=false --title "Staging $VERSION_CODE" --notes "Testing only; not a production release."
           gh release view staging-update >/dev/null 2>&1 || gh release create staging-update --target "$GITHUB_SHA" --prerelease --latest=false --title "Staging update channel" --notes "Testing only"
           gh release upload staging-update app-version.json --clobber
