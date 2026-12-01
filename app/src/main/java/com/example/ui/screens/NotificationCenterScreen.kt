@@ -149,18 +149,6 @@ fun NotificationCenterScreen(
                                 )
                             }
                         }
-                        if (notifications.isNotEmpty()) {
-                            IconButton(
-                                onClick = onClearAll,
-                                modifier = Modifier.testTag("clear_all_notifs_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "Clear notifications",
-                                    tint = Color(0xFF64748B)
-                                )
-                            }
-                        }
                     }
                 }
 
