@@ -163,15 +163,22 @@ service cloud.firestore {
       // Customers can read, update (mark as read), and delete their own notifications.
       // Admins have full access.
       match /notifications/{notificationId} {
-        allow read, write: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId);
+        allow read, delete: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId);
+        allow create: if false; // Trusted backend creates notifications.
+        allow update: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) &&
+          request.resource.data.isRead is bool);
       }
     }
 
     // Root notifications collection (fallback matching)
     match /notifications/{notificationId} {
       allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
-      allow create: if isAdmin() || (isAuthenticated() && request.resource.data.customerId == request.auth.uid);
-      allow update, delete: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
+      allow create: if false; // Trusted backend creates notifications.
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) &&
+        request.resource.data.isRead is bool);
     }
 
     // Store Settings (including shop_info, store_config, and repair_pricing): Public read; Only admins can modify store configurations
@@ -192,3 +199,4 @@ service cloud.firestore {
     }
   }
 }
+

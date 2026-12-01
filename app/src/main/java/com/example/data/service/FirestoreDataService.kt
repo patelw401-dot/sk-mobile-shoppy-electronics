@@ -868,11 +868,6 @@ class FirestoreDataService(
             _ordersFlow.value = list
             localStorage.saveOrders(list)
 
-            val custId = updated.customerUid.ifBlank { updated.customerId }
-            if (custId.isNotBlank()) {
-                val notif = AppNotification.createOrderNotification(updated.orderId, custId, status, updated.orderDate)
-                serviceScope.launch { createNotification(notif) }
-            }
             Result.success(updated)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -1023,13 +1018,6 @@ class FirestoreDataService(
             val existing = _repairsFlow.value.find { it.id == id }
             if (existing != null) {
                 val updated = existing.copy(status = status, estimatedCost = cost ?: existing.estimatedCost)
-                val custId = updated.customerUid.ifBlank { updated.customerId }
-                if (custId.isNotBlank()) {
-                    val notif = AppNotification.createRepairNotification(
-                        updated.bookingId, custId, status, updated.brand, updated.model, cost ?: updated.estimatedCost
-                    )
-                    serviceScope.launch { createNotification(notif) }
-                }
                 Result.success(updated)
             } else {
                 Result.failure(NoSuchElementException("Repair booking $id not found"))
@@ -1042,13 +1030,6 @@ class FirestoreDataService(
                 val list = _repairsFlow.value.map { if (it.id == id) updated else it }
                 _repairsFlow.value = list
                 localStorage.saveRepairBookings(list)
-                val custId = updated.customerUid.ifBlank { updated.customerId }
-                if (custId.isNotBlank()) {
-                    val notif = AppNotification.createRepairNotification(
-                        updated.bookingId, custId, status, updated.brand, updated.model, cost ?: updated.estimatedCost
-                    )
-                    serviceScope.launch { createNotification(notif) }
-                }
                 Result.success(updated)
             } else {
                 Result.failure(e)
@@ -2006,3 +1987,4 @@ class FirestoreDataService(
         return Result.success(Unit)
     }
 }
+
