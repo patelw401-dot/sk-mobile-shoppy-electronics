@@ -213,7 +213,7 @@ class ShopViewModel(
                     for (order in orders) {
                         if (order.customerUid.ifBlank { order.customerId } != uid || order.status.isBlank()) continue
                         val transitionKey = "ORD_${order.orderId}_${order.status.uppercase()}"
-                        if (notifiedTransitions.add(transitionKey)) {
+                        if (com.example.BuildConfig.STAGING_ORDER_API.isBlank() && notifiedTransitions.add(transitionKey)) {
                             dataService.createNotification(AppNotification.createOrderNotification(
                                 orderId = order.orderId,
                                 customerId = uid,
@@ -291,7 +291,7 @@ class ShopViewModel(
                         val orderCust = order.customerUid.ifBlank { order.customerId }
                         if (orderCust == currentUid && order.status.isNotBlank()) {
                             val transitionKey = "ORD_${order.orderId}_${order.status.uppercase()}"
-                            if (notifiedTransitions.add(transitionKey)) {
+                            if (com.example.BuildConfig.STAGING_ORDER_API.isBlank() && notifiedTransitions.add(transitionKey)) {
                                 val notif = AppNotification.createOrderNotification(
                                     orderId = order.orderId,
                                     customerId = currentUid,
@@ -319,7 +319,7 @@ class ShopViewModel(
                         val repairCust = repair.customerUid.ifBlank { repair.customerId }
                         if (repairCust == currentUid && repair.status.isNotBlank()) {
                             val transitionKey = "REP_${repair.bookingId}_${repair.status.uppercase()}"
-                            if (notifiedTransitions.add(transitionKey)) {
+                            if (com.example.BuildConfig.STAGING_ORDER_API.isBlank() && notifiedTransitions.add(transitionKey)) {
                                 val notif = AppNotification.createRepairNotification(
                                     bookingId = repair.bookingId,
                                     customerId = currentUid,
