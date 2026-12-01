@@ -78,3 +78,24 @@ test("staging notification ownership and immutable content", async t => {
     await assertSucceeds(ref(alice).delete());
   }
 });
+
+test("trusted notification IDs cannot be created by clients", async t => {
+ const [host,port]=(process.env.FIRESTORE_EMULATOR_HOST||"127.0.0.1:8085").split(":");
+ const env=await initializeTestEnvironment({projectId:"demo-trusted-notifications",firestore:{host,port:Number(port),rules:fs.readFileSync("firestore.staging.rules","utf8")}});
+ t.after(()=>env.cleanup());
+ await env.clearFirestore();
+ const alice=env.authenticatedContext("alice",{email_verified:true}).firestore();
+ const owner=env.authenticatedContext("owner",{email_verified:true,email:"skmobileshoppyandelectronics@gmail.com"}).firestore();
+ const guest=env.unauthenticatedContext().firestore();
+ const payload={customerId:"alice",title:"Trusted",isRead:false};
+ for(const collection of ["notifications","customers/alice/notifications"]){
+  for(const id of ["SERVER_ORD_test_CONFIRMED","SERVER_REP_test_COMPLETED"]){
+   const path=collection+"/"+id;
+   for(const db of [alice,owner,guest])await assertFails(db.doc(path).set(payload));
+   await env.withSecurityRulesDisabled(ctx=>ctx.firestore().doc(path).set(payload));
+   await assertSucceeds(alice.doc(path).get());
+   await assertFails(alice.doc(path).update({title:"Fake"}));
+   await assertSucceeds(alice.doc(path).update({isRead:true}));
+  }
+ }
+});
