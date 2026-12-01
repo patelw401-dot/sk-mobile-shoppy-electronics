@@ -142,3 +142,33 @@ test('trusted order notifications follow committed events and preserve read stat
  assert.equal(db.data.get(key('CANCELLED')).status,'Cancelled');
  assert.equal([...db.data.keys()].filter(k=>k.includes('/notifications/')).length,3);
 });
+
+import {createRepair} from './repairs.js';
+const repairInput={bookingId:'SKM-REP-12345678-1234-1234-1234-123456789abc',customerName:'Test',phone:'1234567890',brand:'Samsung',model:'Test',problem:'Display',pickupRequired:true,address:'Test address'};
+test('repair booking derives identity and status on server and deduplicates retries',async()=>{
+ const db=fakeDb();
+ const booking=await createRepair(db,'u',{...repairInput,customerId:'victim',repairStatus:'Completed',estimatedCost:'1'});
+ assert.equal(booking.customerId,'u');
+ assert.equal(booking.repairStatus,'Requested');
+ assert.equal(booking.estimatedCost,'');
+ const key='customers/u/notifications/SERVER_REP_'+repairInput.bookingId+'_REQUESTED';
+ assert.equal(db.data.get(key).referenceId,repairInput.bookingId);
+ db.data.get(key).isRead=true;
+ await createRepair(db,'u',repairInput);
+ assert.equal(db.data.get(key).isRead,true);
+ await assert.rejects(createRepair(db,'other',repairInput));
+ assert.equal([...db.data.keys()].filter(k=>k.includes('/notifications/')).length,1);
+});
+test('invalid repair requests do not write data',async()=>{
+ for(const change of [{bookingId:'../bad'},{phone:'1'},{brand:''},{problem:''},{address:''}]){
+  const db=fakeDb();
+  await assert.rejects(createRepair(db,'u',{...repairInput,...change}));
+  assert.equal(db.data.size,1);
+ }
+});
+test('repair endpoint rejects missing and malformed credentials',async()=>{
+ for(const headers of [{},{Authorization:'Bearer invalid'}]){
+  const response=await worker.fetch(new Request('https://example.com/repairs',{method:'POST',headers,body:'{}'}),{...env,ENABLE_STAGING_ORDERS:'true'});
+  assert.equal(response.status,401);
+ }
+});
