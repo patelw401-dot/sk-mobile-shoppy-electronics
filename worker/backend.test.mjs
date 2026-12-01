@@ -172,3 +172,23 @@ test('repair endpoint rejects missing and malformed credentials',async()=>{
   assert.equal(response.status,401);
  }
 });
+
+import {updateRepairStatus} from './repairs.js';
+test('repair status requires verified owner and preserves notification read state',async()=>{
+ const db=fakeDb();
+ await createRepair(db,'u',repairInput);
+ const input={bookingId:repairInput.bookingId,status:'Completed'};
+ const owner={email:'skmobileshoppyandelectronics@gmail.com',email_verified:true};
+ const key='customers/u/notifications/SERVER_REP_'+repairInput.bookingId+'_COMPLETED';
+ await assert.rejects(updateRepairStatus(db,'u',input,{}));
+ await assert.rejects(updateRepairStatus(db,'owner',input,{...owner,email_verified:false}));
+ await assert.rejects(updateRepairStatus(db,'owner',{...input,status:'Invalid'},owner));
+ assert.equal(db.data.has(key),false);
+ assert.equal(db.data.get('repairBookings/'+repairInput.bookingId).repairStatus,'Requested');
+ await updateRepairStatus(db,'owner',input,owner);
+ assert.equal(db.data.get(key).customerId,'u');
+ assert.equal(db.data.get(key).status,'Completed');
+ db.data.get(key).isRead=true;
+ await updateRepairStatus(db,'owner',input,owner);
+ assert.equal(db.data.get(key).isRead,true);
+});
