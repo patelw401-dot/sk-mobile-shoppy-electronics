@@ -500,6 +500,12 @@ fun ProductFormDialog(
     var selectedCategory by remember(initialProduct?.id) { mutableStateOf(initialProduct?.category ?: ProductCategory.MOBILE_PHONES) }
     var selectedCategorySlug by remember(initialProduct?.id) { mutableStateOf(initialProduct?.categorySlug ?: "smartphones") }
     var imageUrl by remember(initialProduct?.id) { mutableStateOf(initialProduct?.primaryImage ?: "") }
+    var galleryUrls by remember(initialProduct?.id) {
+        mutableStateOf(initialProduct?.images?.joinToString("\n") ?: "")
+    }
+    var spinUrls by remember(initialProduct?.id) {
+        mutableStateOf(initialProduct?.spinImages?.joinToString("\n") ?: "")
+    }
     var hasWarranty by remember(initialProduct?.id) { mutableStateOf(initialProduct?.hasWarranty ?: true) }
     var warrantyDuration by remember(initialProduct?.id) {
         mutableStateOf(
@@ -816,6 +822,24 @@ fun ProductFormDialog(
                 }
 
                 OutlinedTextField(
+                    value = galleryUrls,
+                    onValueChange = { galleryUrls = it },
+                    label = { Text("Gallery photo URLs (one per line, up to 20)") },
+                    minLines = 4,
+                    maxLines = 6,
+                    colors = lightOutlinedTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = spinUrls,
+                    onValueChange = { spinUrls = it },
+                    label = { Text("360° photo URLs (one per line, 12+ angles)") },
+                    minLines = 3,
+                    maxLines = 5,
+                    colors = lightOutlinedTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
                     value = if (isDataUri) "" else imageUrl,
                     onValueChange = {
                         imagePickError = null
@@ -912,11 +936,10 @@ fun ProductFormDialog(
                     val resolvedSpecs = initialProduct?.specifications ?: emptyMap()
 
                     val finalImageUrl = imageUrl.trim()
-                    val imagesList = if (finalImageUrl.isNotBlank()) {
-                        listOf(finalImageUrl)
-                    } else {
-                        emptyList()
-                    }
+                    val imagesList = (listOf(finalImageUrl) + galleryUrls.lines())
+                        .map { it.trim() }.filter { it.isNotBlank() }.distinct().take(20)
+                    val spinImages = spinUrls.lines().map { it.trim() }
+                        .filter { it.startsWith("https://") }.distinct().take(36)
 
                     val newProduct = Product(
                         id = initialProduct?.id ?: "prod-${System.currentTimeMillis()}",
@@ -934,6 +957,7 @@ fun ProductFormDialog(
                         sku = sku,
                         imageUrl = finalImageUrl,
                         images = imagesList,
+                        spinImages = spinImages,
                         hasWarranty = hasWarranty,
                         warrantyDuration = if (hasWarranty) warrantyDuration.trim() else "",
                         warrantyDescription = if (hasWarranty) "Official warranty backed with GST invoice" else "",
