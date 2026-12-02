@@ -47,6 +47,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +83,8 @@ fun AdminOrdersScreen(
     onUpdateOrderStatus: (orderId: String, newStatus: String, note: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var searchQuery by remember { mutableStateOf("") }
     var selectedOrderToView by remember { mutableStateOf<ShopOrder?>(null) }
     var orderToUpdateStatus by remember { mutableStateOf<ShopOrder?>(null) }
@@ -233,7 +239,10 @@ fun AdminOrdersScreen(
 
     // Order Details Modal
     if (selectedOrderToView != null) {
-        val o = selectedOrderToView!!
+        val selected = selectedOrderToView!!
+        val o = orders.firstOrNull { it.orderId == selected.orderId } ?: selected
+        var savingSchedule by remember(o.orderId) { mutableStateOf(false) }
+        var scheduleError by remember(o.orderId) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { selectedOrderToView = null },
             containerColor = Color.White,
@@ -245,6 +254,48 @@ fun AdminOrdersScreen(
                     Text(text = "Customer: ${o.customerName} (+91 ${o.mobileNumber})", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = LightTextPrimary)
                     Text(text = "Delivery Address: ${o.address}, ${o.city} - ${o.pinCode}", fontSize = 12.sp, color = LightTextSecondary)
                     Text(text = "Option: ${o.deliveryOption}", fontSize = 12.sp, color = LightTextSecondary)
+                    Text("Expected delivery: ${o.estimatedDeliveryDate ?: "Awaiting schedule"}", color = LightTextPrimary)
+                    if (!o.isCancelled && !o.isDelivered) {
+                        OutlinedButton(enabled = !savingSchedule, onClick = {
+                            val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Kolkata"))
+                            val picker = android.app.DatePickerDialog(context, { _, year, month, day ->
+                                android.app.TimePickerDialog(context, { _, hour, minute ->
+                                    cal.set(year, month, day, hour, minute, 0)
+                                    cal.set(java.util.Calendar.MILLISECOND, 0)
+                                    if (cal.timeInMillis <= System.currentTimeMillis()) {
+                                        scheduleError = "Choose a future delivery time"
+                                    } else {
+                                        val formatter = SimpleDateFormat("dd MMM yyyy, hh:mm a 'IST'", Locale.ENGLISH)
+                                        formatter.timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+                                        val schedule = formatter.format(cal.time)
+                                        android.app.AlertDialog.Builder(context)
+                                            .setMessage("Save expected delivery: $schedule?")
+                                            .setNegativeButton("Cancel", null)
+                                            .setPositiveButton("Save") { _, _ ->
+                                                savingSchedule = true
+                                                scheduleError = ""
+                                                scope.launch {
+                                                    try {
+                                                        com.example.data.firebase.FirebaseConfig.getFirestore(context)
+                                                            .collection("orders").document(o.id)
+                                                            .update("estimatedDeliveryDate", schedule).await()
+                                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                                        throw e
+                                                    } catch (e: Exception) {
+                                                        scheduleError = "Unable to save delivery schedule"
+                                                    } finally {
+                                                        savingSchedule = false
+                                                    }
+                                                }
+                                            }.show()
+                                    }
+                                }, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), false).show()
+                            }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH))
+                            picker.datePicker.minDate = System.currentTimeMillis()
+                            picker.show()
+                        }) { Text(if (savingSchedule) "Saving..." else "Edit delivery date & time") }
+                        if (scheduleError.isNotBlank()) Text(scheduleError, color = Color(0xFFDC2626))
+                    }
                     Text(text = "Payment: ${o.paymentMethod} (${o.paymentStatus})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = LightTextPrimary)
                     Text(text = "Current Status: ${o.status}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ShopPrimaryBlue)
 
