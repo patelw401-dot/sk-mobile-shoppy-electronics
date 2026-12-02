@@ -695,6 +695,18 @@ class AdminViewModel(
         }
     }
 
+    fun rejectReview(reviewId: String) {
+        viewModelScope.launch {
+            val result = dataService.rejectReview(reviewId)
+            result.fold(
+                onSuccess = { _uiState.update { it.copy(toastMessage = "Review rejected") } },
+                onFailure = { error ->
+                    _uiState.update { it.copy(toastMessage = "Review rejection failed: " + error.message) }
+                }
+            )
+        }
+    }
+
     // Report filter
     fun setReportFilter(filter: String) {
         _uiState.update { it.copy(selectedReportFilter = filter) }
