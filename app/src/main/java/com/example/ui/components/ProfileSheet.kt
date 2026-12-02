@@ -315,6 +315,17 @@ fun ProfileSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            androidx.compose.material3.OutlinedButton(
+                onClick = {
+                    val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_TEXT, "Download SK Mobile Shoppy & Electronics: https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/latest/download/sk-mobile-release.apk")
+                    }
+                    context.startActivity(android.content.Intent.createChooser(shareIntent, "Share SK Mobile App"))
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Share App", color = GoldPrimary) }
+
             // Error Banner
             if (uiState.customerAuthError != null) {
                 Surface(
