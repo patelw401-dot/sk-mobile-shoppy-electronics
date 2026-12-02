@@ -71,6 +71,7 @@ import com.example.ui.components.ProductVisualBox
 import com.example.ui.components.formatInr
 import java.util.Locale
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import androidx.compose.foundation.BorderStroke
 import com.example.ui.theme.LightBlueBg
 import com.example.ui.theme.LightBlueText
@@ -321,7 +322,7 @@ fun ProductDetailScreen(
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = approvedReviews.size.toString() + " verified-published ratings",
+                                    text = approvedReviews.size.toString() + " approved customer ratings",
                                     fontSize = 12.sp,
                                     color = LightTextSecondary
                                 )
