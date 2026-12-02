@@ -71,89 +71,11 @@ service cloud.firestore {
     // The order functions create orders and release stock on cancellation.
     match /orders/{orderId} {
       allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
-      // Owner-only delivery scheduling; no status, stock or payment changes.
       allow update: if isAdmin() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estimatedDeliveryDate']) &&
         !(resource.data.get('orderStatus', resource.data.get('status', '')) in ['Cancelled', 'Delivered']) &&
         request.resource.data.estimatedDeliveryDate is string &&
         request.resource.data.estimatedDeliveryDate.matches('^[0-9]{2} [A-Za-z]{3} [0-9]{4}, [0-9]{2}:[0-9]{2} (AM|PM) IST$');
-      allow write: if false;
-    }
-
-    // Repair Bookings:
-    // 1. Only authenticated customers can create repair bookings associated with their own Firebase UID.
-    // 2. Strict validation of customerId == request.auth.uid, required fields, and permitted initial statuses.
-    // 3. Customers can read only their own bookings.
-    // 4. Customers CANNOT update or delete bookings (repairStatus, estimatedCost, notes are protected).
-    // 5. Admins have full access.
-    match /repairBookings/{repairBookingId} {
-      allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
-      allow write: if false;
-    }
-
-    // Old Phone Requests:
-    // 1. Only authenticated customers can create valuation requests associated with their own Firebase UID.
-    // 2. Strict validation of customerId == request.auth.uid, required fields, and permitted initial statuses.
-    // 3. Customers can read only their own requests.
-    // 4. Customers CANNOT update or delete requests (status, admin valuations, and quotes are protected).
-    // 5. Admins have full access.
-    match /oldPhoneRequests/{oldPhoneRequestId} {
-      allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
-      allow create: if false;
-      allow update, delete: if isAdmin();
-    }
-
-    // Customers:
-    // 1. User can read and update their own profile only.
-    // 2. Customers cannot modify another customer's document or set themselves as admin.
-    // 3. Customer documents can only be deleted by admins.
-    match /customers/{customerId} {
-      allow read: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId);
-      allow create, update: if isAdmin() || (
-        isAuthenticated() &&
-        request.auth.uid == customerId &&
-        (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false) &&
-        (!('role' in request.resource.data) || request.resource.data.role != 'admin')
-      );
-      allow delete: if isAdmin();
-
-      // Notifications Subcollection:
-      // Customers can read, update (mark as read), and delete their own notifications.
-      // Admins have full access.
-      match /notifications/{notificationId} {
-        allow read, delete: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId);
-        allow create: if false;
-        allow update: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) && request.resource.data.isRead == true);
-      }
-    }
-
-    // Root notifications collection (fallback matching)
-    match /notifications/{notificationId} {
-      allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
-      allow create: if false;
-      allow delete: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
-      allow update: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) && request.resource.data.isRead == true);
-    }
-
-    // Store Settings (including shop_info, store_config, and repair_pricing): Public read; Only admins can modify store configurations
-    match /settings/{settingId} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    // Repair Services Pricing: Public read; Only admins can modify prices
-    match /repair_services/{serviceId} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    // Default deny for everything else
-    match /{document=**} {
-      allow read, write: if false;
-    }
-  }
-}
-);
       allow write: if false;
     }
 
