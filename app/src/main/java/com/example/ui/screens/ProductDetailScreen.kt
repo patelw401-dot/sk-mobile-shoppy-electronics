@@ -40,9 +40,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -57,12 +62,15 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.admin.model.ShopSettings
+import com.example.data.service.DataServiceLocator
+import com.example.model.CustomerReview
 import com.example.model.Product
 import com.example.model.ProductCategory
 import com.example.ui.components.ProductCard
 import com.example.ui.components.ProductVisualBox
 import com.example.ui.components.formatInr
 import java.util.Locale
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import com.example.ui.theme.LightBlueBg
 import com.example.ui.theme.LightBlueText
@@ -84,13 +92,31 @@ fun ProductDetailScreen(
     onBuyNow: (Product) -> Unit,
     onSelectRelatedProduct: (Product) -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCustomerAuthenticated: Boolean = false,
+    onLoginClick: () -> Unit = {}
 ) {
     var selectedImageIndex by remember(product.id) { mutableIntStateOf(0) }
     var spinFrame by remember(product.id) { mutableIntStateOf(0) }
     var spinDrag by remember(product.id) { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var showSpin by remember(product.id) { androidx.compose.runtime.mutableStateOf(false) }
     val galleryAngles = listOf("Front View", "Back View", "Side Angle", "Package Box")
+
+    // Reviews are never populated from demo data; listen only to published Firestore records.
+    val reviewService = remember { runCatching { DataServiceLocator.getDataService() }.getOrNull() }
+    var approvedReviews by remember(product.id) { mutableStateOf<List<CustomerReview>>(emptyList()) }
+    var reviewRating by remember(product.id) { mutableIntStateOf(5) }
+    var reviewComment by remember(product.id) { mutableStateOf("") }
+    var reviewSubmitting by remember(product.id) { mutableStateOf(false) }
+    var reviewMessage by remember(product.id) { mutableStateOf<String?>(null) }
+    val reviewScope = rememberCoroutineScope()
+    LaunchedEffect(product.id, reviewService) {
+        reviewService?.observeProductReviews(product.id)?.collect { approvedReviews = it }
+    }
+    val approvedAverage = if (approvedReviews.isNotEmpty()) {
+        String.format(Locale.US, "%.1f", approvedReviews.map { it.rating }.average())
+    } else null
+
     // Never present seed/demo phone specifications as real specifications for a catalog item.
     // Keep genuine merchant-entered fields; this affects display, not stored product data.
     val validSpecifications = remember(product.id, product.specifications) {
@@ -281,39 +307,27 @@ fun ProductDetailScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Rating row
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                color = ShopSuccessGreen,
-                                shape = RoundedCornerShape(4.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
+                        // Show ratings only when real, approved customer reviews exist.
+                        if (approvedAverage != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(color = ShopSuccessGreen, shape = RoundedCornerShape(4.dp)) {
                                     Text(
-                                        text = "${product.rating}",
+                                        text = approvedAverage + " ★",
                                         color = Color.White,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Icon(
-                                        imageVector = Icons.Default.Star,
-                                        contentDescription = "Star",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(11.dp)
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = approvedReviews.size.toString() + " verified-published ratings",
+                                    fontSize = 12.sp,
+                                    color = LightTextSecondary
+                                )
                             }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            Text(
-                                text = "${product.reviewCount} Ratings & Reviews",
-                                fontSize = 12.sp,
-                                color = LightTextSecondary
-                            )
+                        } else {
+                            Text("No customer ratings yet", fontSize = 12.sp, color = LightTextSecondary)
                         }
 
                         // Category & Quality Badges
@@ -700,11 +714,11 @@ fun ProductDetailScreen(
                 }
             }
 
-            // Customer Reviews Card
+            // Customer Reviews: real reviews only, with owner approval before publishing.
             item {
                 Spacer(modifier = Modifier.height(14.dp))
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("product_reviews_card"),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
@@ -716,59 +730,127 @@ fun ProductDetailScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Customer Reviews & Ratings",
-                                fontSize = 15.sp,
+                                "Customer Reviews & Ratings",
                                 fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
                                 color = LightTextPrimary
                             )
-                            Surface(
-                                color = Color(0xFFFEF3C7),
-                                shape = RoundedCornerShape(4.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Star,
-                                        contentDescription = "Star",
-                                        tint = Color(0xFFD97706),
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        text = "${product.rating} ★",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp,
-                                        color = Color(0xFF92400E)
-                                    )
-                                }
+                            if (approvedAverage != null) {
+                                Text(
+                                    approvedAverage + " ★",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF92400E)
+                                )
                             }
                         }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        listOf(
-                            Triple("Rahul K. (Udgir)", "5.0 ★", "100% genuine product. Bought directly from Udgir shop, verified bill and warranty!"),
-                            Triple("Sachin Patil", "5.0 ★", "Best pricing in town. Original seal packed with courteous service."),
-                            Triple("Pooja Deshmukh", "4.5 ★", "Works great! Exactly as described with same day delivery in Udgir.")
-                        ).forEach { (author, stars, comment) ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp)
-                                    .background(Color(0xFFF8FAFC), RoundedCornerShape(8.dp))
-                                    .padding(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(text = author, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = LightTextPrimary)
-                                    Text(text = stars, fontSize = 10.sp, color = Color(0xFFD97706), fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        if (!isCustomerAuthenticated) {
+                            Text("Log in to write a review", fontSize = 12.sp, color = LightTextSecondary)
+                            TextButton(onClick = onLoginClick) {
+                                Text("Login to Review")
+                            }
+                        } else {
+                            Text("Your rating", fontSize = 12.sp, color = LightTextPrimary)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                (1..5).forEach { star ->
+                                    IconButton(
+                                        onClick = { reviewRating = star },
+                                        modifier = Modifier.size(42.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Star,
+                                            contentDescription = "Rate " + star.toString() + " stars",
+                                            tint = if (star <= reviewRating) Color(0xFFD97706) else LightOutline,
+                                            modifier = Modifier.size(25.dp)
+                                        )
+                                    }
                                 }
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(text = comment, fontSize = 11.sp, color = LightTextSecondary)
+                            }
+                            OutlinedTextField(
+                                value = reviewComment,
+                                onValueChange = { reviewComment = it.take(1000); reviewMessage = null },
+                                label = { Text("Write your review") },
+                                minLines = 2,
+                                maxLines = 5,
+                                modifier = Modifier.fillMaxWidth().testTag("product_review_comment")
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    val service = reviewService
+                                    if (service == null) {
+                                        reviewMessage = "Reviews are unavailable. Please try again later."
+                                    } else {
+                                        reviewSubmitting = true
+                                        reviewScope.launch {
+                                            val result = service.submitProductReview(
+                                                product.id, reviewRating, reviewComment.trim()
+                                            )
+                                            reviewSubmitting = false
+                                            result.fold(
+                                                onSuccess = {
+                                                    reviewMessage = "Review submitted for admin approval."
+                                                    reviewComment = ""
+                                                },
+                                                onFailure = { error ->
+                                                    reviewMessage = "Review could not be submitted: " +
+                                                        (error.message ?: "Please try again.")
+                                                }
+                                            )
+                                        }
+                                    }
+                                },
+                                enabled = !reviewSubmitting && reviewComment.isNotBlank(),
+                                modifier = Modifier.testTag("submit_product_review")
+                            ) {
+                                Text(if (reviewSubmitting) "Submitting..." else "Submit Review")
+                            }
+                        }
+                        reviewMessage?.let {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(it, fontSize = 12.sp, color = LightTextSecondary)
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        if (approvedReviews.isEmpty()) {
+                            Text(
+                                "No approved reviews yet. Be the first to review this product.",
+                                fontSize = 12.sp,
+                                color = LightTextSecondary
+                            )
+                        } else {
+                            approvedReviews.take(20).forEach { review ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp)
+                                        .background(Color(0xFFF8FAFC), RoundedCornerShape(8.dp))
+                                        .padding(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            review.customerName,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp,
+                                            color = LightTextPrimary
+                                        )
+                                        Text(
+                                            review.rating.toString() + " ★",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFD97706)
+                                        )
+                                    }
+                                    if (review.date.isNotBlank()) {
+                                        Text(review.date, fontSize = 10.sp, color = LightTextMuted)
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(review.comment, fontSize = 12.sp, color = LightTextSecondary)
+                                }
                             }
                         }
                     }
