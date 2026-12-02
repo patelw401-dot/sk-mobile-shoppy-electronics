@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -83,7 +85,10 @@ fun ProductDetailScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedImageIndex by remember { mutableIntStateOf(0) }
+    var selectedImageIndex by remember(product.id) { mutableIntStateOf(0) }
+    var spinFrame by remember(product.id) { mutableIntStateOf(0) }
+    var spinDrag by remember(product.id) { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var showSpin by remember(product.id) { androidx.compose.runtime.mutableStateOf(false) }
     val galleryAngles = listOf("Front View", "Back View", "Side Angle", "Package Box")
     val validSpecifications = remember(product.specifications) {
         product.specifications.filter { (key, value) -> key.isNotBlank() && value.isNotBlank() }
@@ -148,12 +153,33 @@ fun ProductDetailScreen(
                         } else {
                             product
                         }
+                        val spinFrames = product.spinImages
                         ProductVisualBox(
-                            product = currentProductView,
+                            product = if (showSpin && spinFrames.size >= 12)
+                                product.copy(imageUrl = spinFrames[spinFrame % spinFrames.size])
+                            else currentProductView,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(220.dp)
+                                .pointerInput(spinFrames, showSpin) {
+                                    if (showSpin && spinFrames.size >= 12) {
+                                        detectHorizontalDragGestures { change, delta ->
+                                            change.consume()
+                                            spinDrag += delta
+                                            if (kotlin.math.abs(spinDrag) >= 12f) {
+                                                val steps = (spinDrag / 12f).toInt()
+                                                spinFrame = ((spinFrame - steps) % spinFrames.size + spinFrames.size) % spinFrames.size
+                                                spinDrag -= steps * 12f
+                                            }
+                                        }
+                                    }
+                                }
                         )
+                        if (spinFrames.size >= 12) {
+                            androidx.compose.material3.TextButton(onClick = { showSpin = !showSpin }) {
+                                Text(if (showSpin) "360° ON • Swipe to rotate" else "View product in 360°")
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -162,11 +188,12 @@ fun ProductDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            galleryAngles.forEachIndexed { index, angle ->
+                            (product.images.ifEmpty { listOf(product.primaryImage) }).take(4).forEachIndexed { index, _ ->
+                                val angle = galleryAngles.getOrElse(index) { "Photo ${index + 1}" }
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clickable { selectedImageIndex = index }
+                                        .clickable { selectedImageIndex = index; showSpin = false }
                                         .border(
                                             width = if (selectedImageIndex == index) 2.dp else 1.dp,
                                             color = if (selectedImageIndex == index) ShopPrimaryBlue else LightOutline,

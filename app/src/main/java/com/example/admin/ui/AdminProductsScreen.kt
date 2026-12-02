@@ -500,6 +500,12 @@ fun ProductFormDialog(
     var selectedCategory by remember(initialProduct?.id) { mutableStateOf(initialProduct?.category ?: ProductCategory.MOBILE_PHONES) }
     var selectedCategorySlug by remember(initialProduct?.id) { mutableStateOf(initialProduct?.categorySlug ?: "smartphones") }
     var imageUrl by remember(initialProduct?.id) { mutableStateOf(initialProduct?.primaryImage ?: "") }
+    var galleryUrls by remember(initialProduct?.id) {
+        mutableStateOf(initialProduct?.images?.joinToString("\n") ?: "")
+    }
+    var spinUrls by remember(initialProduct?.id) {
+        mutableStateOf(initialProduct?.spinImages?.joinToString("\n") ?: "")
+    }
     var hasWarranty by remember(initialProduct?.id) { mutableStateOf(initialProduct?.hasWarranty ?: true) }
     var warrantyDuration by remember(initialProduct?.id) {
         mutableStateOf(
@@ -539,6 +545,28 @@ fun ProductFormDialog(
                     imagePickError = "Unable to read the selected photo. Try another image."
                 }
                 isCompressingImage = false
+            }
+        }
+    }
+
+    val multiGalleryPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(20)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            isCompressingImage = true
+            coroutineScope.launch {
+                try {
+                    val added = mutableListOf<String>()
+                    for (uri in uris.take(20)) {
+                        val compressed = compressUriToDataUri(context, uri, maxDimension = 320, jpegQuality = 55)
+                        if (compressed != null) added.add(compressed)
+                    }
+                    galleryUrls = (galleryUrls.lines() + added).filter { it.isNotBlank() }
+                        .distinct().take(20).joinToString("\n")
+                    if (added.size != uris.size) imagePickError = "Some images could not be compressed"
+                } finally {
+                    isCompressingImage = false
+                }
             }
         }
     }
@@ -815,6 +843,30 @@ fun ProductFormDialog(
                     }
                 }
 
+                OutlinedButton(
+                    enabled = !isCompressingImage,
+                    onClick = { multiGalleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Select multiple gallery photos (up to 20)") }
+                Text("For 500+ products, prefer hosted HTTPS image links to avoid Firestore document size limits.", fontSize = 11.sp, color = LightTextSecondary)
+                OutlinedTextField(
+                    value = galleryUrls,
+                    onValueChange = { galleryUrls = it },
+                    label = { Text("Gallery photo URLs (one per line, up to 20)") },
+                    minLines = 4,
+                    maxLines = 6,
+                    colors = lightOutlinedTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = spinUrls,
+                    onValueChange = { spinUrls = it },
+                    label = { Text("360° photo URLs (one per line, 12+ angles)") },
+                    minLines = 3,
+                    maxLines = 5,
+                    colors = lightOutlinedTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(
                     value = if (isDataUri) "" else imageUrl,
                     onValueChange = {
@@ -912,11 +964,10 @@ fun ProductFormDialog(
                     val resolvedSpecs = initialProduct?.specifications ?: emptyMap()
 
                     val finalImageUrl = imageUrl.trim()
-                    val imagesList = if (finalImageUrl.isNotBlank()) {
-                        listOf(finalImageUrl)
-                    } else {
-                        emptyList()
-                    }
+                    val imagesList = (listOf(finalImageUrl) + galleryUrls.lines())
+                        .map { it.trim() }.filter { it.isNotBlank() }.distinct().take(20)
+                    val spinImages = spinUrls.lines().map { it.trim() }
+                        .filter { it.startsWith("https://") }.distinct().take(36)
 
                     val newProduct = Product(
                         id = initialProduct?.id ?: "prod-${System.currentTimeMillis()}",
@@ -934,6 +985,7 @@ fun ProductFormDialog(
                         sku = sku,
                         imageUrl = finalImageUrl,
                         images = imagesList,
+                        spinImages = spinImages,
                         hasWarranty = hasWarranty,
                         warrantyDuration = if (hasWarranty) warrantyDuration.trim() else "",
                         warrantyDescription = if (hasWarranty) "Official warranty backed with GST invoice" else "",

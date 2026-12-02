@@ -443,6 +443,10 @@ fun OrderDetailScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
+                        if (!order.isCancelled && !order.isDelivered) {
+                            Text("Expected delivery: ${order.estimatedDeliveryDate?.takeIf { it.isNotBlank() } ?: "Awaiting schedule"}", color = GoldPrimary, fontSize = 13.sp)
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                         Text(
                             text = order.customerName,
                             fontSize = 13.sp,

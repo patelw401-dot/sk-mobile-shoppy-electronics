@@ -83,6 +83,7 @@ data class Product(
     val sku: String = "SKM-${id.uppercase()}",
     val imageUrl: String = "",
     val images: List<String> = emptyList(),
+    val spinImages: List<String> = emptyList(),
     val featured: Boolean = isFeatured,
     val active: Boolean = true,
     val createdAt: Long = System.currentTimeMillis()

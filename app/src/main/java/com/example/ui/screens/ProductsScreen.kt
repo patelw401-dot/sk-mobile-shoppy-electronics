@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -165,13 +166,13 @@ fun ProductsScreen(
             shadowElevation = 2.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onBack) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -182,9 +183,11 @@ fun ProductsScreen(
 
                         Spacer(modifier = Modifier.width(4.dp))
 
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = currentTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = TextMain
@@ -211,17 +214,11 @@ fun ProductsScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Sort,
-                                    contentDescription = "Sort",
+                                    contentDescription = "Sort: ${sortOption.label}",
                                     tint = GoldHighlight,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = sortOption.label,
-                                    fontSize = 11.sp,
-                                    color = GoldHighlight,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                
                             }
                         }
 
@@ -251,7 +248,7 @@ fun ProductsScreen(
 
                 // Active Search Pill if searching
                 if (searchQuery.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Surface(
                         color = Color(0xFFE2E8F0),
                         shape = RoundedCornerShape(16.dp)
@@ -278,12 +275,12 @@ fun ProductsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 // Horizontal Category Filter Chips
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp)
+                    contentPadding = PaddingValues(vertical = 0.dp)
                 ) {
                     if (activeCategories.isNotEmpty()) {
                         // "All" Chip

@@ -387,6 +387,7 @@ class FirestoreDataService(
                 sku = sku,
                 imageUrl = finalImageUrl,
                 images = finalImages,
+                spinImages = extractStringList(doc, "spinImages"),
                 featured = featured,
                 active = active,
                 createdAt = createdAt
@@ -514,6 +515,7 @@ class FirestoreDataService(
                 "isFeatured" to product.isFeatured,
                 "imageUrl" to product.primaryImage,
                 "images" to imageList,
+                "spinImages" to product.spinImages,
                 "hasWarranty" to product.hasWarranty,
                 "warrantyDuration" to product.warrantyDuration,
                 "warrantyDescription" to product.warrantyDescription,
@@ -561,6 +563,7 @@ class FirestoreDataService(
                 "isFeatured" to product.isFeatured,
                 "imageUrl" to product.primaryImage,
                 "images" to imageList,
+                "spinImages" to product.spinImages,
                 "hasWarranty" to product.hasWarranty,
                 "warrantyDuration" to product.warrantyDuration,
                 "warrantyDescription" to product.warrantyDescription,
