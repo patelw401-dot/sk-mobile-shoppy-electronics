@@ -119,7 +119,9 @@ fun AdminOrdersScreen(
                 )
             },
             text = {
-                Column {
+                Column(
+                    modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())
+                ) {
                     Text(
                         text = "Current Status: ${targetOrder.status}",
                         fontWeight = FontWeight.SemiBold,
