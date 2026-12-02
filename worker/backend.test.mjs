@@ -192,3 +192,13 @@ test('repair status requires verified owner and preserves notification read stat
  await updateRepairStatus(db,'owner',input,owner);
  assert.equal(db.data.get(key).isRead,true);
 });
+
+test('production write switch gates all five operations', async () => {
+  const production = {BACKEND_ENV: 'production', ENABLE_PRODUCTION_ORDERS: 'false'};
+  for (const route of ['/orders', '/orders/cancel', '/orders/status', '/repairs', '/repairs/status']) {
+    const request = new Request('https://example.com' + route, {method: 'POST'});
+    const response = await worker.fetch(request, production);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {error: 'Backend not enabled'});
+  }
+});

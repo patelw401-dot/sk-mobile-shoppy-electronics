@@ -499,3 +499,12 @@ test("Legacy admin record and custom claim cannot grant admin privileges", async
     await assertFails(db.collection("orders").doc("order_alice").get());
   }
 });
+
+test("Legacy customer notifications and server-generated IDs remain distinct", async () => {
+  const db = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const data = { customerId: ALICE_UID, isRead: false };
+  for (const path of ["notifications", "customers/" + ALICE_UID + "/notifications"]) {
+    await assertSucceeds(db.collection(path).doc("legacy_client_id").set(data));
+    await assertFails(db.collection(path).doc("SERVER_ORD_example_CONFIRMED").set(data));
+  }
+});
