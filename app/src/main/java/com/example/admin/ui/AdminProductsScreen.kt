@@ -549,6 +549,28 @@ fun ProductFormDialog(
         }
     }
 
+    val multiGalleryPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(20)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            isCompressingImage = true
+            coroutineScope.launch {
+                try {
+                    val added = mutableListOf<String>()
+                    for (uri in uris.take(20)) {
+                        val compressed = compressUriToDataUri(context, uri, maxDimension = 320, jpegQuality = 55)
+                        if (compressed != null) added.add(compressed)
+                    }
+                    galleryUrls = (galleryUrls.lines() + added).filter { it.isNotBlank() }
+                        .distinct().take(20).joinToString("\n")
+                    if (added.size != uris.size) imagePickError = "Some images could not be compressed"
+                } finally {
+                    isCompressingImage = false
+                }
+            }
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color.White,
@@ -821,6 +843,12 @@ fun ProductFormDialog(
                     }
                 }
 
+                OutlinedButton(
+                    enabled = !isCompressingImage,
+                    onClick = { multiGalleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Select multiple gallery photos (up to 20)") }
+                Text("For 500+ products, prefer hosted HTTPS image links to avoid Firestore document size limits.", fontSize = 11.sp, color = LightTextSecondary)
                 OutlinedTextField(
                     value = galleryUrls,
                     onValueChange = { galleryUrls = it },
