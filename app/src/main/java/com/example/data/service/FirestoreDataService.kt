@@ -1369,8 +1369,109 @@ class FirestoreDataService(
     // -------------------------------------------------------------
     // REVIEWS, CATEGORIES & SETTINGS
     // -------------------------------------------------------------
-    override suspend fun getReviews(): List<CustomerReview> {
-        return MockData.customerReviews
+    private fun reviewFromDocument(doc: DocumentSnapshot): CustomerReview? {
+        val author = doc.getString("author")?.trim().orEmpty()
+        val comment = doc.getString("comment")?.trim().orEmpty()
+        val productId = doc.getString("productId")?.trim().orEmpty()
+        if (author.isEmpty() || comment.isEmpty() || productId.isEmpty()) return null
+        val rawRating = (doc.getLong("rating") ?: return null).toInt()
+        if (rawRating !in 1..5) return null
+        val date = doc.getTimestamp("createdAt")?.toDate()?.let {
+            java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.ENGLISH).format(it)
+        } ?: ""
+        return CustomerReview(
+            id = doc.id,
+            customerName = author,
+            location = "Online",
+            rating = rawRating,
+            date = date,
+            comment = comment,
+            verifiedPurchase = false,
+            serviceOrProduct = productId
+        )
+    }
+
+    override suspend fun getReviews(): List<CustomerReview> =
+        firestore.collection(COLLECTION_REVIEWS)
+            .whereEqualTo("isApproved", true).get().await().documents.mapNotNull(::reviewFromDocument)
+
+    override fun observeProductReviews(productId: String): Flow<List<CustomerReview>> = callbackFlow {
+        if (productId.isBlank()) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val registration = firestore.collection(COLLECTION_REVIEWS)
+            .whereEqualTo("productId", productId)
+            .whereEqualTo("isApproved", true)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w(TAG, "Product reviews listener failed", error)
+                } else {
+                    trySend(snapshot?.documents?.mapNotNull(::reviewFromDocument) ?: emptyList())
+                }
+            }
+        awaitClose { registration.remove() }
+    }
+
+    override fun observeAdminReviews(): Flow<List<com.example.admin.model.AdminReviewRecord>> = callbackFlow {
+        val registration = firestore.collection(COLLECTION_REVIEWS)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w(TAG, "Admin review moderation listener failed", error)
+                } else {
+                    val records = snapshot?.documents?.mapNotNull { doc ->
+                        reviewFromDocument(doc)?.let { review ->
+                            com.example.admin.model.AdminReviewRecord(
+                                review, isApproved = doc.getBoolean("isApproved") == true
+                            )
+                        }
+                    } ?: emptyList()
+                    trySend(records)
+                }
+            }
+        awaitClose { registration.remove() }
+    }
+
+    override suspend fun submitProductReview(productId: String, rating: Int, comment: String): Result<Unit> {
+        return try {
+            val user = FirebaseConfig.getAuth().currentUser ?: error("Please log in before reviewing")
+            check(user.isEmailVerified) { "Please verify your email before reviewing" }
+            require(productId.isNotBlank() && productId.length <= 128 && !productId.contains("/"))
+            require(rating in 1..5) { "Select 1 to 5 stars" }
+            val clean = comment.trim()
+            require(clean.isNotBlank() && clean.length <= 1000) { "Write a review up to 1000 characters" }
+            val author = (user.displayName ?: user.email?.substringBefore("@") ?: "Customer").trim().take(100)
+                .ifBlank { "Customer" }
+            val reviewId = productId + "_" + user.uid
+            firestore.collection(COLLECTION_REVIEWS).document(reviewId).set(
+                mapOf(
+                    "productId" to productId,
+                    "customerId" to user.uid,
+                    "author" to author,
+                    "rating" to rating,
+                    "comment" to clean,
+                    "isApproved" to false,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun setReviewApproval(reviewId: String, approved: Boolean): Result<Unit> {
+        return try {
+            require(reviewId.isNotBlank() && !reviewId.contains("/"))
+            firestore.collection(COLLECTION_REVIEWS).document(reviewId)
+                .update("isApproved", approved).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Result.failure(e)
+        }
     }
 
     override fun observeCategories(): Flow<List<CategoryRecord>> = _categoriesFlow.asStateFlow()
