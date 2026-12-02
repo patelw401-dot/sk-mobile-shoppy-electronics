@@ -1474,6 +1474,17 @@ class FirestoreDataService(
         }
     }
 
+    override suspend fun rejectReview(reviewId: String): Result<Unit> {
+        return try {
+            require(reviewId.isNotBlank() && !reviewId.contains("/"))
+            firestore.collection(COLLECTION_REVIEWS).document(reviewId).delete().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
     override fun observeCategories(): Flow<List<CategoryRecord>> = _categoriesFlow.asStateFlow()
 
     override suspend fun getCategories(): List<CategoryRecord> {
