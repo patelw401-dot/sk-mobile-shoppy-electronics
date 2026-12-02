@@ -107,12 +107,12 @@ jobs:
 
       - name: Restore app/google-services.json
         env:
-          GOOGLE_SERVICES_JSON_RAW: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_RAW: ${{ secrets.PRODUCTION_GOOGLE_SERVICES_JSON }}
         run: |
           set -euo pipefail
 
           if [ -z "${GOOGLE_SERVICES_JSON_RAW}" ]; then
-            echo "::error::Secret GOOGLE_SERVICES_JSON is missing or empty."
+            echo "::error::Secret PRODUCTION_GOOGLE_SERVICES_JSON is missing or empty."
             exit 1
           fi
 
