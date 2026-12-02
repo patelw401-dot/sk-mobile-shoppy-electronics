@@ -82,6 +82,8 @@ interface DataService {
         Result.failure(UnsupportedOperationException("Product reviews require Firebase"))
     suspend fun setReviewApproval(reviewId: String, approved: Boolean): Result<Unit> =
         Result.failure(UnsupportedOperationException("Review moderation requires Firebase"))
+    suspend fun rejectReview(reviewId: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Review moderation requires Firebase"))
     fun observeCategories(): Flow<List<CategoryRecord>>
     suspend fun getCategories(): List<CategoryRecord>
     suspend fun saveCategory(category: CategoryRecord): Result<CategoryRecord>
