@@ -90,8 +90,10 @@ export async function updateOrderStatus(db, uid, input, claims) {
   if (!doc) throw new StatusError("Order does not exist.");
   const order = unpack(doc);
   const current = stages.findIndex(group => group.includes(order.orderStatus || order.status));
-  if (current < 0 || (target !== current && target !== current + 1))
-   throw new StatusError("Invalid status transition. Refresh orders and select the next stage.");
+  // Allow an owner to advance to any later stage (e.g. Processing -> Delivered),
+  // never move backwards, and never skip straight from a new order to Delivered.
+  if (current < 0 || target < current || (current === 0 && target === 4))
+   throw new StatusError("Invalid status transition. Refresh orders and select a valid forward stage.");
   const result = { orderId, status: input.status, orderStatus: input.status };
   if (order.status === input.status && order.orderStatus === input.status) return { writes: [], result };
   const now = Date.now();
