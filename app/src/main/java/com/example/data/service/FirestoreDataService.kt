@@ -1374,11 +1374,13 @@ class FirestoreDataService(
         val comment = doc.getString("comment")?.trim().orEmpty()
         val productId = doc.getString("productId")?.trim().orEmpty()
         if (author.isEmpty() || comment.isEmpty() || productId.isEmpty()) return null
-        val rawRating = (doc.getLong("rating") ?: return null).toInt()
+        val rawRating = extractInt(doc, "rating", 0)
         if (rawRating !in 1..5) return null
-        val date = doc.getTimestamp("createdAt")?.toDate()?.let {
-            java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.ENGLISH).format(it)
-        } ?: ""
+        val date = runCatching {
+            (doc.get("createdAt") as? com.google.firebase.Timestamp)?.toDate()?.let {
+                java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.ENGLISH).format(it)
+            }
+        }.getOrNull().orEmpty()
         return CustomerReview(
             id = doc.id,
             customerName = author,
