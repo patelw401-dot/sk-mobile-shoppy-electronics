@@ -139,6 +139,21 @@ fun ProfileSheet(
     var authPasswordInput by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var resetSuccessMessage by remember { mutableStateOf<String?>(null) }
+    var verificationPending by remember { mutableStateOf(false) }
+    var verificationMessage by remember { mutableStateOf("") }
+
+    fun handleEmailResult(success: Boolean, error: String?) {
+        isEmailAuthLoading = false
+        if (!success && (error?.startsWith("Verification email sent.") == true || error?.startsWith("Check your inbox or wait 60 seconds") == true)) {
+            verificationPending = true
+            verificationMessage = error.orEmpty()
+            passwordVisible = false
+            onClearAuthError()
+        } else if (success) {
+            authPasswordInput = ""
+            verificationPending = false
+        }
+    }
 
     fun handleGoogleSignIn() {
         val webClientId = try {
@@ -336,7 +351,50 @@ fun ProfileSheet(
             // ==========================================
             // CASE 1: UNLOGGED CUSTOMER -> GOOGLE + EMAIL/PASSWORD SIGN-IN
             // ==========================================
-            if (!uiState.isCustomerAuthenticated) {
+            if (!uiState.isCustomerAuthenticated && verificationPending) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = BlackSurfaceSecondary),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, BlackBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Default.Email, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(48.dp))
+                        Text("Verify Your Email", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text(authEmailInput, color = GoldPrimary, textAlign = TextAlign.Center)
+                        Text(verificationMessage, color = TextSecondary, textAlign = TextAlign.Center)
+                        Button(
+                            onClick = {
+                                onClearAuthError()
+                                isEmailAuthLoading = true
+                                onEmailSignIn(authEmailInput, authPasswordInput, ::handleEmailResult)
+                            },
+                            enabled = !isEmailAuthLoading && !uiState.isLoading,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = Color.Black)
+                        ) { Text("I've Verified My Email") }
+                        TextButton(
+                            onClick = {
+                                onClearAuthError()
+                                isEmailAuthLoading = true
+                                onEmailSignIn(authEmailInput, authPasswordInput, ::handleEmailResult)
+                            },
+                            enabled = !isEmailAuthLoading && !uiState.isLoading
+                        ) { Text("Resend Verification Email", color = GoldPrimary) }
+                        Text("Please wait 60 seconds between resend requests.", color = TextSecondary, fontSize = 12.sp)
+                        TextButton(onClick = {
+                            verificationPending = false
+                            isSignUpMode = false
+                            authPasswordInput = ""
+                            onClearAuthError()
+                        }, enabled = !isEmailAuthLoading) { Text("Back to Sign In", color = TextMain) }
+                    }
+                }
+            } else if (!uiState.isCustomerAuthenticated) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
@@ -627,13 +685,9 @@ fun ProfileSheet(
                                 onClearAuthError()
                                 isEmailAuthLoading = true
                                 if (isSignUpMode) {
-                                    onEmailSignUp(authNameInput, authEmailInput, authPasswordInput) { _, _ ->
-                                        isEmailAuthLoading = false
-                                    }
+                                    onEmailSignUp(authNameInput, authEmailInput, authPasswordInput, ::handleEmailResult)
                                 } else {
-                                    onEmailSignIn(authEmailInput, authPasswordInput) { _, _ ->
-                                        isEmailAuthLoading = false
-                                    }
+                                    onEmailSignIn(authEmailInput, authPasswordInput, ::handleEmailResult)
                                 }
                             },
                             enabled = !isEmailAuthLoading && !isGoogleLoading && !uiState.isLoading,
@@ -881,169 +935,52 @@ fun ProfileSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Active Repair Trackers (Requirement 4: Private records)
-            Text(
-                text = "Active Repair Trackers (${uiState.activeRepairBookings.size})",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMain
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (uiState.activeRepairBookings.isEmpty()) {
-                Text(
-                    text = "No active repairs. Book online anytime for fast doorstep pickup in Udgir!",
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
-            } else {
-                uiState.activeRepairBookings.forEach { booking ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        colors = CardDefaults.cardColors(containerColor = BlackSurfaceSecondary),
-                        border = BorderStroke(1.dp, BlackBorder),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp).fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Build,
-                                    contentDescription = "Repair",
-                                    tint = GoldPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = "${booking.bookingId} • ${booking.brand} ${booking.model}",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = TextMain
-                                    )
-                                    Text(
-                                        text = booking.problem,
-                                        fontSize = 11.sp,
-                                        color = TextSecondary
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                color = BlackSurface,
-                                border = BorderStroke(1.dp, GoldPrimary),
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Text(
-                                    text = booking.status,
-                                    color = GoldPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
+            if (uiState.isCustomerAuthenticated) {
+                Text("Your activity", color = GoldPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf("Orders" to uiState.pastOrders.size, "Repairs" to uiState.activeRepairBookings.size).forEach { (label, count) ->
+                        Card(modifier = Modifier.weight(1f).clickable { onViewOrders(); onDismiss() },
+                            colors = CardDefaults.cardColors(containerColor = BlackSurfaceSecondary),
+                            border = BorderStroke(1.dp, BlackBorder)) {
+                            Column(Modifier.padding(14.dp)) {
+                                Icon(if (label == "Orders") Icons.Default.ShoppingBag else Icons.Default.Build, null, tint = GoldPrimary)
+                                Text(count.toString(), color = TextMain, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                                Text(label + " →", color = TextSecondary, fontSize = 12.sp)
                             }
                         }
                     }
                 }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Recent Orders Quick Status (Requirement 4: Private customer records)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Recent Orders (${uiState.pastOrders.size})",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextMain
-                )
-
-                if (uiState.pastOrders.isNotEmpty()) {
-                    Text(
-                        text = "View All & Track →",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = GoldPrimary,
-                        modifier = Modifier
-                            .clickable {
-                                onViewOrders()
-                                onDismiss()
-                            }
-                            .padding(4.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (uiState.pastOrders.isEmpty()) {
-                Text(
-                    text = "No previous orders yet. Browse our store for great discounts!",
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
-            } else {
-                uiState.pastOrders.take(3).forEach { order ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                            .clickable {
-                                onTrackOrder(order)
-                                onDismiss()
-                            },
+                Spacer(Modifier.height(16.dp))
+                Text("Recent repairs", color = TextMain, fontWeight = FontWeight.Bold)
+                uiState.activeRepairBookings.take(2).forEach { booking ->
+                    Card(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clickable { onViewOrders(); onDismiss() },
                         colors = CardDefaults.cardColors(containerColor = BlackSurfaceSecondary),
-                        border = BorderStroke(1.dp, BlackBorder),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp).fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${order.orderId} • ₹${order.totalAmount}",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextMain
-                                )
-                                Text(
-                                    text = "${order.items.size} item(s) • ${order.orderDate}",
-                                    fontSize = 11.sp,
-                                    color = TextSecondary
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                color = BlackSurface,
-                                border = BorderStroke(1.dp, GoldPrimary),
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Text(
-                                    text = order.status,
-                                    color = GoldPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
+                        border = BorderStroke(1.dp, BlackBorder)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("${booking.brand} ${booking.model}", color = TextMain, fontWeight = FontWeight.Bold)
+                            Text(booking.problem, color = TextSecondary, fontSize = 12.sp)
+                            Text(booking.status, color = GoldPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
+                Spacer(Modifier.height(16.dp))
+                Text("Recent orders", color = TextMain, fontWeight = FontWeight.Bold)
+                uiState.pastOrders.take(2).forEach { order ->
+                    Card(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clickable { onTrackOrder(order); onDismiss() },
+                        colors = CardDefaults.cardColors(containerColor = BlackSurfaceSecondary),
+                        border = BorderStroke(1.dp, BlackBorder)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("₹${order.totalAmount} • ${order.items.size} item(s)", color = TextMain, fontWeight = FontWeight.Bold)
+                            Text(order.orderDate, color = TextSecondary, fontSize = 12.sp)
+                            Text(order.status, color = GoldPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                TextButton(onClick = { onViewOrders(); onDismiss() }) { Text("View all activity →", color = GoldPrimary) }
             }
-
-            Spacer(modifier = Modifier.height(20.dp))
             HorizontalDivider(color = BlackBorder)
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(Modifier.height(14.dp))
 
             // Admin Portal Link
             OutlinedButton(

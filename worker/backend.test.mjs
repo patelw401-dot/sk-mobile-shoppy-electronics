@@ -1,0 +1,204 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from './index.js';
+import {fields,unpack,encode} from './firestore.js';
+import {googleAccessToken} from './auth.js';
+const env={FIREBASE_PROJECT_ID:'test'};
+test('health is explicitly not ready',async()=>{const r=await worker.fetch(new Request('https://example.com/health'),env);assert.equal(r.status,200);assert.equal((await r.json()).ready,false)});
+test('missing token rejected',async()=>{assert.equal((await worker.fetch(new Request('https://example.com/auth-check'),env)).status,401)});
+test('malformed token rejected',async()=>{assert.equal((await worker.fetch(new Request('https://example.com/auth-check',{headers:{Authorization:'Bearer invalid'}}),env)).status,401)});
+test('unfinished order endpoint fails closed',async()=>{assert.equal((await worker.fetch(new Request('https://example.com/orders',{method:'POST'}),env)).status,503)});
+test('Firestore field round trip',()=>{const v={stock:5,active:true,items:[{id:'a',quantity:2}],name:'test',empty:null};assert.deepEqual(unpack({fields:fields(v)}),v)});
+test('unsupported numeric input rejected',()=>assert.throws(()=>encode(Infinity)));
+test('missing server credentials rejected',async()=>assert.rejects(googleAccessToken({})));
+
+import {createOrder,cancelOrder,updateOrderStatus} from './orders.js';
+function fakeDb(){
+ const data=new Map([['products/p',{stock:5,price:100,inStock:true,category:'Chargers'}]]);
+ return {data,name:(c,i)=>c+'/'+i,async transaction(fn){
+  const {writes,result}=await fn(async(c,i)=>data.has(c+'/'+i)?{fields:fields(data.get(c+'/'+i))}:null);
+  for(const w of writes){const k=w.update.name;const v=unpack(w.update);data.set(k,w.updateMask?{...data.get(k),...v}:v)}
+  return result;
+ }};
+}
+const input={orderId:'o',customerName:'Test',phone:'1234567890',address:'Test address',items:[{id:'p',quantity:2,price:1}]};
+test('server price and stock, idempotent order and cancellation',async()=>{
+ const db=fakeDb();const o=await createOrder(db,'u',input);assert.equal(o.total,200);assert.equal(db.data.get('products/p').stock,3);
+ await createOrder(db,'u',input);assert.equal(db.data.get('products/p').stock,3);
+ await assert.rejects(cancelOrder(db,'other',{orderId:'o'}));
+ await cancelOrder(db,'u',{orderId:'o'});assert.equal(db.data.get('products/p').stock,5);
+ await cancelOrder(db,'u',{orderId:'o'});assert.equal(db.data.get('products/p').stock,5);
+});
+test('insufficient stock rejected without mutation',async()=>{const db=fakeDb();await assert.rejects(createOrder(db,'u',{...input,items:[{id:'p',quantity:6}]}));assert.equal(db.data.get('products/p').stock,5);assert.equal(db.data.has('orders/o'),false)});
+
+test('only the verified store owner can cancel another customer order',async()=>{
+ const db=fakeDb();await createOrder(db,'u',input);db.data.set('admins/a',{active:true,role:'admin'});
+ await assert.rejects(cancelOrder(db,'a',{orderId:'o'},{email_verified:false}));
+ const email='skmobileshoppyandelectronics@gmail.com';
+ await assert.rejects(cancelOrder(db,'a',{orderId:'o'},{email_verified:true,admin:true,email:'other@example.org'}));
+ await assert.rejects(cancelOrder(db,'owner',{orderId:'o'},{email_verified:false,email}));
+ await cancelOrder(db,'owner',{orderId:'o'},{email_verified:true,email});assert.equal(db.data.get('products/p').stock,5);assert.equal(db.data.get('orders/o').statusHistory.at(-1).updatedBy,'Admin');
+});
+test('CORS allows configured origin only',async()=>{
+ const env={STAGING_WEB_ORIGIN:'https://test.example'};
+ const req=origin=>new Request('https://api.example/orders',{method:'OPTIONS',headers:{Origin:origin}});
+ assert.equal((await worker.fetch(req('https://evil.example'),env)).status,403);
+ const r=await worker.fetch(req('https://test.example'),env);assert.equal(r.status,204);assert.equal(r.headers.get('Access-Control-Allow-Origin'),'https://test.example');
+});
+
+test('only the verified owner can advance status, atomically and once per stage', async () => {
+ const db = fakeDb();
+ await createOrder(db, 'customer', input);
+ const claims = {email: 'skmobileshoppyandelectronics@gmail.com', email_verified: true};
+ const advance = (status, identity = claims) =>
+  updateOrderStatus(db, 'admin', {orderId: 'o', status}, identity);
+ await assert.rejects(advance('Confirmed', {...claims, email_verified: false}), /owner/);
+ await assert.rejects(advance('Confirmed', {...claims, email: 'other@example.com', admin: true}), /owner/);
+ await assert.rejects(advance('Cancelled'), /Unsupported/);
+ await assert.rejects(advance('Delivered'), /transition/);
+ for (const stage of ['Confirmed', 'Processing', 'Shipped', 'Delivered']) {
+  await advance(stage);
+  await advance(stage);
+  const order = db.data.get('orders/o');
+  assert.equal(order.status, stage);
+  assert.equal(order.orderStatus, stage);
+  assert.equal(order.statusHistory.at(-1).status, stage);
+  assert.equal(order.statusHistory.filter(entry => entry.status === stage).length, 1);
+ }
+ await assert.rejects(advance('Processing'), /transition/);
+ await assert.rejects(cancelOrder(db, 'customer', {orderId: 'o'}), /Delivered/);
+ assert.equal(db.data.get('products/p').stock, 3);
+});
+
+test('legacy pending order can be confirmed and then cancelled only once', async () => {
+ const db = fakeDb();
+ await createOrder(db, 'customer', input);
+ const order = db.data.get('orders/o');
+ delete order.orderStatus;
+ order.status = 'Pending';
+ const confirm = () => updateOrderStatus(db, 'owner', {orderId:'o',status:'Confirmed'},
+  {email:'skmobileshoppyandelectronics@gmail.com',email_verified:true});
+ await confirm();
+ await cancelOrder(db, 'customer', {orderId:'o'});
+ await assert.rejects(confirm(), /transition/);
+ await cancelOrder(db, 'customer', {orderId:'o'});
+ assert.equal(db.data.get('products/p').stock, 5);
+});
+
+test('phone categories and missing category rejected without stock mutation',async()=>{
+ for(const category of ['Mobile Phones','old-phones','smartphones','pre-owned',undefined]){
+  const db=fakeDb(); const product=db.data.get('products/p');
+  if(category===undefined) delete product.category; else product.category=category;
+  await assert.rejects(createOrder(db,'u',input),/Coming Soon/);
+  assert.equal(product.stock,5); assert.equal(db.data.has('orders/o'),false);
+ }
+});
+
+test('enabled order endpoints reject missing and malformed credentials',async()=>{
+ const config={...env,ENABLE_STAGING_ORDERS:'true'};
+ for(const path of ['/orders','/orders/cancel','/orders/status']){
+  for(const headers of [{},{Authorization:'Bearer invalid'}]){
+   const response=await worker.fetch(new Request('https://example.com'+path,{method:'POST',headers,body:'{}'}),config);
+   assert.equal(response.status,401);
+  }
+ }
+});
+test('invalid quantities and duplicate item stock overflow leave data unchanged',async()=>{
+ for(const items of [[{id:'p',quantity:-1}],[{id:'p',quantity:0}],[{id:'p',quantity:1.5}],[{id:'p',quantity:'2'}],[{id:'p',quantity:3},{id:'p',quantity:3}]]){
+  const db=fakeDb();await assert.rejects(createOrder(db,'u',{...input,items}));
+  assert.equal(db.data.get('products/p').stock,5);assert.equal(db.data.has('orders/o'),false);
+ }
+});
+test('forged order fields ignored and another customer cannot reuse order ID',async()=>{
+ const db=fakeDb();
+ const order=await createOrder(db,'u',{...input,customerId:'victim',total:1,paymentStatus:'Paid',status:'Delivered',stockDeducted:false});
+ assert.equal(order.customerId,'u');assert.equal(order.total,200);assert.equal(order.paymentStatus,'Pending');assert.equal(order.status,'Order Placed');assert.equal(order.stockDeducted,true);
+ await assert.rejects(createOrder(db,'other',input),/unavailable/);
+ assert.equal(db.data.get('products/p').stock,3);
+});
+
+test('trusted order notifications follow committed events and preserve read state on retries',async()=>{
+ const db=fakeDb();
+ const owner={email:'skmobileshoppyandelectronics@gmail.com',email_verified:true};
+ await createOrder(db,'u',{...input,customerId:'victim'});
+ const key=status=>'customers/u/notifications/SERVER_ORD_o_'+status;
+ const placed=db.data.get(key('ORDER_PLACED'));
+ assert.equal(placed.customerId,'u');
+ assert.equal(placed.referenceId,'o');
+ assert.equal(placed.type,'ORDER');
+ placed.isRead=true;
+ await createOrder(db,'u',input);
+ assert.equal(db.data.get(key('ORDER_PLACED')).isRead,true);
+ await assert.rejects(updateOrderStatus(db,'u',{orderId:'o',status:'Confirmed'},{}));
+ assert.equal(db.data.has(key('CONFIRMED')),false);
+ await updateOrderStatus(db,'owner',{orderId:'o',status:'Confirmed'},owner);
+ assert.equal(db.data.get(key('CONFIRMED')).status,'Confirmed');
+ db.data.get(key('CONFIRMED')).isRead=true;
+ await updateOrderStatus(db,'owner',{orderId:'o',status:'Confirmed'},owner);
+ assert.equal(db.data.get(key('CONFIRMED')).isRead,true);
+ await assert.rejects(cancelOrder(db,'other',{orderId:'o'}));
+ assert.equal(db.data.has(key('CANCELLED')),false);
+ await cancelOrder(db,'u',{orderId:'o'});
+ assert.equal(db.data.get(key('CANCELLED')).status,'Cancelled');
+ assert.equal([...db.data.keys()].filter(k=>k.includes('/notifications/')).length,3);
+});
+
+import {createRepair} from './repairs.js';
+const repairInput={bookingId:'SKM-REP-12345678-1234-1234-1234-123456789abc',customerName:'Test',phone:'1234567890',brand:'Samsung',model:'Test',problem:'Display',pickupRequired:true,address:'Test address'};
+test('repair booking derives identity and status on server and deduplicates retries',async()=>{
+ const db=fakeDb();
+ const booking=await createRepair(db,'u',{...repairInput,customerId:'victim',repairStatus:'Completed',estimatedCost:'1'});
+ assert.equal(booking.customerId,'u');
+ assert.equal(booking.repairStatus,'Requested');
+ assert.equal(booking.estimatedCost,'');
+ const key='customers/u/notifications/SERVER_REP_'+repairInput.bookingId+'_REQUESTED';
+ assert.equal(db.data.get(key).referenceId,repairInput.bookingId);
+ db.data.get(key).isRead=true;
+ await createRepair(db,'u',repairInput);
+ assert.equal(db.data.get(key).isRead,true);
+ await assert.rejects(createRepair(db,'other',repairInput));
+ assert.equal([...db.data.keys()].filter(k=>k.includes('/notifications/')).length,1);
+});
+test('invalid repair requests do not write data',async()=>{
+ for(const change of [{bookingId:'../bad'},{phone:'1'},{brand:''},{problem:''},{address:''}]){
+  const db=fakeDb();
+  await assert.rejects(createRepair(db,'u',{...repairInput,...change}));
+  assert.equal(db.data.size,1);
+ }
+});
+test('repair endpoint rejects missing and malformed credentials',async()=>{
+ for(const headers of [{},{Authorization:'Bearer invalid'}]){
+  const response=await worker.fetch(new Request('https://example.com/repairs',{method:'POST',headers,body:'{}'}),{...env,ENABLE_STAGING_ORDERS:'true'});
+  assert.equal(response.status,401);
+ }
+});
+
+import {updateRepairStatus} from './repairs.js';
+test('repair status requires verified owner and preserves notification read state',async()=>{
+ const db=fakeDb();
+ await createRepair(db,'u',repairInput);
+ const input={bookingId:repairInput.bookingId,status:'Completed'};
+ const owner={email:'skmobileshoppyandelectronics@gmail.com',email_verified:true};
+ const key='customers/u/notifications/SERVER_REP_'+repairInput.bookingId+'_COMPLETED';
+ await assert.rejects(updateRepairStatus(db,'u',input,{}));
+ await assert.rejects(updateRepairStatus(db,'owner',input,{...owner,email_verified:false}));
+ await assert.rejects(updateRepairStatus(db,'owner',{...input,status:'Invalid'},owner));
+ assert.equal(db.data.has(key),false);
+ assert.equal(db.data.get('repairBookings/'+repairInput.bookingId).repairStatus,'Requested');
+ await updateRepairStatus(db,'owner',input,owner);
+ assert.equal(db.data.get(key).customerId,'u');
+ assert.equal(db.data.get(key).status,'Completed');
+ db.data.get(key).isRead=true;
+ await updateRepairStatus(db,'owner',input,owner);
+ assert.equal(db.data.get(key).isRead,true);
+});
+
+test('production write switch gates all five operations', async () => {
+  const production = {BACKEND_ENV: 'production', ENABLE_PRODUCTION_ORDERS: 'false'};
+  for (const route of ['/orders', '/orders/cancel', '/orders/status', '/repairs', '/repairs/status']) {
+    const request = new Request('https://example.com' + route, {method: 'POST'});
+    const response = await worker.fetch(request, production);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {error: 'Backend not enabled'});
+  }
+});

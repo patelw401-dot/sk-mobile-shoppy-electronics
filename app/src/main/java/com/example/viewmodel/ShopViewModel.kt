@@ -209,6 +209,19 @@ class ShopViewModel(
             _uiState.update { it.copy(isOrdersLoading = true, ordersErrorMessage = null) }
             try {
                 dataService.observeCustomerOrders(uid).collect { orders ->
+                    if (_uiState.value.customerUid != uid) return@collect
+                    for (order in orders) {
+                        if (order.customerUid.ifBlank { order.customerId } != uid || order.status.isBlank()) continue
+                        val transitionKey = "ORD_${order.orderId}_${order.status.uppercase()}"
+                        if (com.example.BuildConfig.ORDER_API.isBlank() && notifiedTransitions.add(transitionKey)) {
+                            dataService.createNotification(AppNotification.createOrderNotification(
+                                orderId = order.orderId,
+                                customerId = uid,
+                                status = order.status,
+                                orderDate = order.orderDate
+                            ))
+                        }
+                    }
                     _uiState.update { current ->
                         current.copy(
                             customerOrders = orders,
@@ -278,7 +291,7 @@ class ShopViewModel(
                         val orderCust = order.customerUid.ifBlank { order.customerId }
                         if (orderCust == currentUid && order.status.isNotBlank()) {
                             val transitionKey = "ORD_${order.orderId}_${order.status.uppercase()}"
-                            if (notifiedTransitions.add(transitionKey)) {
+                            if (com.example.BuildConfig.ORDER_API.isBlank() && notifiedTransitions.add(transitionKey)) {
                                 val notif = AppNotification.createOrderNotification(
                                     orderId = order.orderId,
                                     customerId = currentUid,
@@ -306,7 +319,7 @@ class ShopViewModel(
                         val repairCust = repair.customerUid.ifBlank { repair.customerId }
                         if (repairCust == currentUid && repair.status.isNotBlank()) {
                             val transitionKey = "REP_${repair.bookingId}_${repair.status.uppercase()}"
-                            if (notifiedTransitions.add(transitionKey)) {
+                            if (com.example.BuildConfig.ORDER_API.isBlank() && notifiedTransitions.add(transitionKey)) {
                                 val notif = AppNotification.createRepairNotification(
                                     bookingId = repair.bookingId,
                                     customerId = currentUid,
@@ -525,7 +538,10 @@ class ShopViewModel(
         _uiState.update { it.copy(sortOption = sortOption) }
     }
 
+    private fun phoneComingSoon(product: Product): Boolean = product.category in listOf(ProductCategory.MOBILE_PHONES, ProductCategory.OLD_PHONES)
+
     fun addToCart(product: Product, quantity: Int = 1) {
+        if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon"); return }
         _uiState.update { state ->
             val existingIndex = state.cartItems.indexOfFirst { it.product.id == product.id }
             val newItems = if (existingIndex != -1) {
@@ -584,6 +600,7 @@ class ShopViewModel(
     }
 
     fun buyNow(product: Product) {
+        if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon"); return }
         addToCart(product, 1)
         navigateTo(AppScreen.CHECKOUT)
     }
@@ -634,7 +651,7 @@ class ShopViewModel(
         return viewModelScope.launch {
             try {
                 val nextNumber = 1000 + _uiState.value.activeRepairBookings.size + repairCounter.getAndIncrement()
-                val bookingId = "SKM-REP-$nextNumber"
+                val bookingId = if (com.example.BuildConfig.ORDER_API.isNotBlank()) "SKM-REP-${java.util.UUID.randomUUID()}" else "SKM-REP-$nextNumber"
                 val currentUid = try {
                     FirebaseConfig.getAuth().currentUser?.uid
                 } catch (e: Exception) {
@@ -783,6 +800,7 @@ class ShopViewModel(
     ) {
         val currentUiState = _uiState.value
         if (currentUiState.isSubmittingOrder || currentUiState.cartItems.isEmpty()) return
+        if (currentUiState.cartItems.any { phoneComingSoon(it.product) }) { showToast("Phone sales — Coming Soon. Remove phones from cart."); return }
         if (paymentMethod != "Cash on Delivery") return
 
         _uiState.update { it.copy(isSubmittingOrder = true) }

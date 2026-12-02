@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.sp
 import com.example.model.OrderTrackingStage
 import com.example.model.Product
 import com.example.model.ShopOrder
+import com.example.model.RepairBooking
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.OrderItemThumbnail
 import com.example.ui.components.formatInr
@@ -103,12 +105,25 @@ fun MyOrdersScreen(
     onBrowseShop: () -> Unit,
     onBack: () -> Unit,
     products: List<Product> = emptyList(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    repairs: List<RepairBooking> = emptyList(),
+    onTrackRepair: () -> Unit = onBrowseShop
 ) {
     BackHandler(onBack = onBack)
 
     var selectedFilter by remember { mutableStateOf(OrderFilter.ALL) }
     var searchQuery by remember { mutableStateOf("") }
+    val filteredRepairs = repairs.filter { repair ->
+        val completed = repair.status.equals("Completed", true) || repair.status.equals("Delivered", true)
+        val cancelled = repair.status.equals("Cancelled", true)
+        val matches = when (selectedFilter) {
+            OrderFilter.ALL -> true
+            OrderFilter.ACTIVE -> !completed && !cancelled
+            OrderFilter.DELIVERED -> completed
+            OrderFilter.CANCELLED -> cancelled
+        }
+        matches && (searchQuery.isBlank() || listOf(repair.bookingId, repair.brand, repair.model, repair.problem).any { it.contains(searchQuery, true) })
+    }
 
     val filteredOrders = orders.filter { order ->
         val matchesFilter = when (selectedFilter) {
@@ -126,6 +141,13 @@ fun MyOrdersScreen(
         matchesFilter && matchesSearch
     }
 
+    val history = (filteredOrders.map { order ->
+        HistoryEntry("order_${order.orderId}", order.statusHistory.minOfOrNull { it.timestamp }
+            ?: runCatching { SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).parse(order.orderDate)?.time }.getOrNull() ?: 0L, order = order)
+    } + filteredRepairs.map { repair ->
+        HistoryEntry("repair_${repair.bookingId}", repair.bookingTimestamp, repair = repair)
+    }).sortedWith(compareByDescending<HistoryEntry> { it.timestamp }.thenBy { it.key })
+
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -142,7 +164,7 @@ fun MyOrdersScreen(
                             color = TextMain
                         )
                         Text(
-                            text = "${orders.size} order${if (orders.size != 1) "s" else ""} in your history",
+                            text = "${orders.size + repairs.size} orders & repairs",
                             fontSize = 12.sp,
                             color = TextSecondary
                         )
@@ -233,10 +255,10 @@ fun MyOrdersScreen(
                         onClick = { selectedFilter = filter },
                         label = {
                             val count = when (filter) {
-                                OrderFilter.ALL -> orders.size
-                                OrderFilter.ACTIVE -> orders.count { !it.isDelivered && !it.isCancelled }
-                                OrderFilter.DELIVERED -> orders.count { it.isDelivered }
-                                OrderFilter.CANCELLED -> orders.count { it.isCancelled }
+                                OrderFilter.ALL -> orders.size + repairs.size
+                                OrderFilter.ACTIVE -> orders.count { !it.isDelivered && !it.isCancelled } + repairs.count { it.status.lowercase() !in listOf("completed", "delivered", "cancelled") }
+                                OrderFilter.DELIVERED -> orders.count { it.isDelivered } + repairs.count { it.status.lowercase() in listOf("completed", "delivered") }
+                                OrderFilter.CANCELLED -> orders.count { it.isCancelled } + repairs.count { it.status.equals("Cancelled", true) }
                             }
                             Text(
                                 text = "${filter.label} ($count)",
@@ -264,7 +286,7 @@ fun MyOrdersScreen(
 
             // Body Content based on state
             when {
-                isLoading && orders.isEmpty() -> {
+                isLoading && orders.isEmpty() && repairs.isEmpty() -> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -277,7 +299,7 @@ fun MyOrdersScreen(
                     }
                 }
 
-                errorMessage != null && orders.isEmpty() -> {
+                errorMessage != null && orders.isEmpty() && repairs.isEmpty() -> {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -297,7 +319,7 @@ fun MyOrdersScreen(
                     }
                 }
 
-                filteredOrders.isEmpty() -> {
+                filteredOrders.isEmpty() && filteredRepairs.isEmpty() -> {
                     EmptyStateView(
                         icon = Icons.Default.LocalShipping,
                         title = if (searchQuery.isNotBlank()) "No Matching Orders" else "No Orders Yet",
@@ -323,12 +345,18 @@ fun MyOrdersScreen(
                         contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(filteredOrders, key = { it.orderId }) { order ->
+                        items(history, key = { it.key }) { entry ->
+                            val repair = entry.repair
+                            val order = entry.order
+                            if (repair != null) {
+                            CustomerRepairCard(repair, onTrackRepair)
+                            } else if (order != null) {
                             CustomerOrderCard(
                                 order = order,
                                 products = products,
                                 onClick = { onSelectOrder(order) }
                             )
+                            }
                         }
                     }
                 }
@@ -336,6 +364,13 @@ fun MyOrdersScreen(
         }
     }
 }
+
+private data class HistoryEntry(
+    val key: String,
+    val timestamp: Long,
+    val order: ShopOrder? = null,
+    val repair: RepairBooking? = null
+)
 
 @Composable
 private fun CustomerOrderCard(
@@ -369,152 +404,24 @@ private fun CustomerOrderCard(
         border = BorderStroke(1.dp, if (order.isDelivered) BlackBorder else GoldBorder.copy(alpha = 0.6f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            // Header Row: Order ID, Date & Status Pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = order.orderId,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = GoldPrimary
-                    )
-                    Text(
-                        text = "Placed on ${order.orderDate}",
-                        fontSize = 11.sp,
-                        color = TextSecondary
-                    )
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(order.status, color = statusColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            val first = order.items.firstOrNull()
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OrderItemThumbnail(imageSrc = first?.let { resolveOrderItemImageUrl(it, products) }.orEmpty(),
+                    contentDescription = first?.product?.name ?: "Order item", size = 52.dp,
+                    cornerRadius = 8.dp, containerColor = BlackSurfaceSecondary, fallbackIconTint = GoldPrimary)
+                Column(Modifier.weight(1f)) {
+                    Text(first?.product?.name ?: "Order", color = TextMain, fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("${order.items.sumOf { it.quantity }} item(s) • ${formatInr(order.totalAmount)}", color = TextSecondary, fontSize = 12.sp)
+                    Text(order.orderDate, color = TextMuted, fontSize = 11.sp)
                 }
-
-                Surface(
-                    color = statusBg,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, statusColor.copy(alpha = 0.5f))
-                ) {
-                    Text(
-                        text = order.status,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = statusColor,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Track Order", tint = GoldPrimary, modifier = Modifier.size(18.dp))
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Mini Progress Bar (5 stages)
-            if (!order.isCancelled) {
-                OrderMiniProgressBar(currentStage = stage)
-                Spacer(modifier = Modifier.height(12.dp))
-            } else {
-                Surface(
-                    color = ColorError.copy(alpha = 0.1f),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = if (!order.cancellationReason.isNullOrBlank()) {
-                            "Order Cancelled: ${order.cancellationReason}"
-                        } else {
-                            "Order has been cancelled."
-                        },
-                        color = ColorError,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(8.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            HorizontalDivider(color = BlackBorder)
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Items Summary
-            val itemsCount = order.items.sumOf { it.quantity }
-            val firstItem = order.items.firstOrNull()
-            val firstImageUrl = firstItem?.let { resolveOrderItemImageUrl(it, products) }.orEmpty()
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OrderItemThumbnail(
-                    imageSrc = firstImageUrl,
-                    contentDescription = firstItem?.product?.name ?: "Order item",
-                    size = 42.dp,
-                    cornerRadius = 8.dp,
-                    containerColor = BlackSurfaceSecondary,
-                    fallbackIconTint = GoldPrimary
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (firstItem != null) {
-                            if (order.items.size > 1) {
-                                "${firstItem.product.name} +${order.items.size - 1} more item(s)"
-                            } else {
-                                "${firstItem.quantity}x ${firstItem.product.name}"
-                            }
-                        } else {
-                            "$itemsCount Item(s)"
-                        },
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextMain,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "Payment: ${order.paymentMethod} (${order.paymentStatus})",
-                        fontSize = 11.sp,
-                        color = TextSecondary
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = BlackBorder)
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Bottom Row: Total Amount & Track Details Button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Total Amount",
-                        fontSize = 11.sp,
-                        color = TextSecondary
-                    )
-                    Text(
-                        text = formatInr(order.totalAmount),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = TextMain
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Track Order",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = GoldPrimary
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "Details",
-                        tint = GoldPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+            Text(order.orderId, color = TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (order.isCancelled && !order.cancellationReason.isNullOrBlank()) {
+                Text(order.cancellationReason.orEmpty(), color = ColorError, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -570,6 +477,50 @@ private fun OrderMiniProgressBar(
                         .background(barColor)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun CustomerRepairCard(repair: RepairBooking, onTrackRepair: () -> Unit) {
+    val rawCost = repair.estimatedCost.trim()
+    val cost = rawCost.toLongOrNull()?.let { "₹" + java.text.NumberFormat.getIntegerInstance(Locale("en", "IN")).format(it) } ?: rawCost.ifBlank { "Estimate Pending" }
+    val stage = when (repair.status.lowercase(Locale.ROOT)) {
+        "requested" -> 0
+        "pickup scheduled", "appointment booked" -> 1
+        "received", "diagnosing", "estimate sent", "repairing", "in progress" -> 2
+        "ready" -> 3
+        "completed", "delivered" -> 4
+        else -> -1
+    }
+    val statusColor = when {
+        repair.status.equals("Cancelled", true) -> ColorError
+        stage == 4 -> ColorSuccess
+        else -> GoldPrimary
+    }
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = BlackSurface), border = BorderStroke(1.dp, GoldBorder)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("REPAIR SERVICE", color = GoldPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("${repair.brand} ${repair.model}", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(repair.problem, color = TextSecondary, fontSize = 13.sp)
+            Text(repair.status, color = statusColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            HorizontalDivider(color = BlackBorder)
+            Text("Estimated Repair Cost", color = TextSecondary, fontSize = 12.sp)
+            Text(cost, color = GoldPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            if (stage >= 0) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("Request", "Pickup", "Repair", "Ready", "Done").forEachIndexed { index, label ->
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.fillMaxWidth().height(4.dp).background(if (index <= stage) GoldPrimary else BlackBorder, RoundedCornerShape(3.dp)))
+                            Text(label, color = if (index <= stage) GoldPrimary else TextSecondary, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+            Button(onClick = onTrackRepair, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = Color.Black)) {
+                Text("Track My Repair →", fontWeight = FontWeight.Bold)
+            }
+            Text("Repair ID: ${repair.bookingId}", color = TextSecondary, fontSize = 10.sp)
         }
     }
 }

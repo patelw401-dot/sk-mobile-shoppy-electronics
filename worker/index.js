@@ -1,0 +1,64 @@
+import {verifyFirebaseToken} from "./auth.js";
+import {createRepair,updateRepairStatus} from "./repairs.js";
+import {firestore} from "./firestore.js";
+import {createOrder,cancelOrder,isStoreOwner,updateOrderStatus,StatusError} from "./orders.js";
+export default {
+ async fetch(request,env) {
+  const url=new URL(request.url);
+  const headers={"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
+  const origin=request.headers.get("Origin");
+  const production=env.BACKEND_ENV==="production";
+  const productionConfig=production && env.FIREBASE_PROJECT_ID==="gen-lang-client-0232823199" && env.FIRESTORE_DATABASE==="ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87";
+  const allowed=production?undefined:env.STAGING_WEB_ORIGIN;
+  if(origin && origin!==allowed)return new Response(null,{status:403});
+  if(origin){headers["Access-Control-Allow-Origin"]=origin;headers["Vary"]="Origin";}
+  if(request.method==="OPTIONS"){
+   if(!origin || !["/orders","/orders/cancel","/orders/status","/repairs","/repairs/status","/auth-check"].includes(url.pathname))return new Response(null,{status:403});
+   return new Response(null,{status:204,headers:{...headers,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Max-Age":"600"}});
+  }
+  const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
+  if(request.method==="GET" && url.pathname==="/health")return reply({status:"development",ready:false});
+  if(request.method==="GET" && url.pathname==="/firebase-check"){
+   const secret=production?env.PRODUCTION_DIAGNOSTIC_TOKEN:env.STAGING_DIAGNOSTIC_TOKEN;
+   if(!secret || secret.length<32 || request.headers.get("Authorization")!=="Bearer "+secret)return reply({error:"Unauthorized"},401);
+   if(production?!productionConfig:(env.FIREBASE_PROJECT_ID!=="sk-mobile-staging" || env.STAGING_FIREBASE_PROJECT_ID!==env.FIREBASE_PROJECT_ID || env.FIRESTORE_DATABASE!=="(default)"))return reply({error:"Staging configuration required"},503);
+   try {
+    const db=await firestore(env);
+    await db.checkReadable();
+    return reply({firebaseConnected:true,firestoreReadable:true});
+   }catch(error){
+    const stages={"Server credentials unavailable":"service_account_bindings","Invalid service account key format":"private_key_format","Server authentication unavailable":"google_oauth","Unexpected Firestore read response":"firestore_response"};
+    const status=/^Firestore request failed: (\d{3})$/.exec(error.message);
+    return reply({firebaseConnected:false,stage:status?"firestore_read":stages[error.message]||"connection",...(status?{upstreamStatus:Number(status[1])}:{})},503);
+   }
+  }
+  const orderRoute=request.method==="POST" && ["/orders","/orders/cancel","/orders/status","/repairs","/repairs/status"].includes(url.pathname);
+  if(orderRoute && (production?env.ENABLE_PRODUCTION_ORDERS:env.ENABLE_STAGING_ORDERS)!=="true")return reply({error:"Backend not enabled"},503);
+  if(orderRoute || (request.method==="GET" && url.pathname==="/auth-check")){
+   let claims;
+   try {claims=await verifyFirebaseToken(request,env);}catch{return reply({error:"Authentication failed"},401);}
+   if(!orderRoute)return reply({authenticated:true});
+   if(production?!productionConfig:(!env.STAGING_FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID!==env.STAGING_FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID==="gen-lang-client-0232823199"))return reply({error:"Staging configuration required"},503);
+   const statusRoute=["/orders/status","/repairs/status"].includes(url.pathname);
+   if(statusRoute && !production && (env.FIREBASE_PROJECT_ID!=="sk-mobile-staging" || env.FIRESTORE_DATABASE!=="(default)"))return reply({error:"Staging configuration required"},503);
+   if(statusRoute && !isStoreOwner(claims))return reply({error:"Verified store owner required."},403);
+   try {
+    const raw=await request.text();
+    if(raw.length>65536)return reply({error:"Request too large"},413);
+    const input=JSON.parse(raw);
+    const db=await firestore(env);
+    const operation=url.pathname==="/repairs/status"?updateRepairStatus:url.pathname==="/repairs"?createRepair:statusRoute?updateOrderStatus:(url.pathname==="/orders"?createOrder:cancelOrder);
+    const result=await operation(db,claims.sub,input,claims);
+    return reply({data:result});
+   }catch(error){
+    if(statusRoute){
+     if(error instanceof StatusError || error.message==="Invalid identifier")return reply({error:error.message},400);
+     if(error instanceof SyntaxError)return reply({error:"Invalid request body."},400);
+     return reply({error:"Could not commit the status update. Refresh orders and retry."},503);
+    }
+    return reply({error:"Order operation failed"},400);
+   }
+  }
+  return reply({error:"Backend not enabled"},503);
+ }
+};

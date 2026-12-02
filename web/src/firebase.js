@@ -1,3 +1,4 @@
+import { stagingConfig, sendStagingOrder } from './stagingOrders';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getFirestore, collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, query, orderBy, where, serverTimestamp, onSnapshot, runTransaction } from 'firebase/firestore';
@@ -16,7 +17,8 @@ import {
 
 // Approved Web Client Configuration for SK Mobile Shoppy and Electronics
 // Public client configuration derived from app/google-services.json
-const firebaseConfig = {
+const staging = stagingConfig({ ...import.meta.env, STAGING_BRANCH_PREVIEW: import.meta.env.STAGING_BRANCH_PREVIEW });
+const firebaseConfig = staging || {
   apiKey: "AIzaSyAtyJz_sSW1NXQuy5vUtQRUsrfgZsG9A1I",
   authDomain: "gen-lang-client-0232823199.firebaseapp.com",
   projectId: "gen-lang-client-0232823199",
@@ -27,13 +29,14 @@ const firebaseConfig = {
 
 // Initialize Firebase App singleton
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+if (staging && app.options.projectId !== staging.projectId) throw new Error('Staging Firebase project mismatch.');
 
 // Target database ID as defined in firebase_applet_config.xml and firebase.json
 const CUSTOM_DB_ID = "ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87";
 
 let dbInstance = null;
 try {
-  dbInstance = getFirestore(app, CUSTOM_DB_ID);
+  dbInstance = staging ? getFirestore(app) : getFirestore(app, CUSTOM_DB_ID);
 } catch (err) {
   console.warn("Could not bind to custom database ID, falling back to default:", err);
   dbInstance = getFirestore(app);
@@ -339,6 +342,20 @@ export async function saveRepairBookingToFirestore(bookingData, currentUser) {
     throw new Error('Authentication required: You must be logged in with a verified customer account to book a repair.');
   }
 
+  if (staging) {
+    if (auth.currentUser?.uid !== currentUser.uid) throw new Error('Customer account changed. Sign in again.');
+    const bookingId = 'SKM-REP-' + crypto.randomUUID();
+    const result = await sendStagingOrder('createRepair', {
+      bookingId, customerName: bookingData.customerName,
+      phone: bookingData.mobileNumber || bookingData.phone,
+      brand: bookingData.brand, model: bookingData.model, problem: bookingData.problem,
+      pickupRequired: bookingData.pickupRequired, address: bookingData.address,
+      preferredDate: bookingData.preferredSlot, notes: bookingData.additionalDetails
+    }, auth);
+    if (result.data.id !== bookingId || result.data.customerId !== currentUser.uid) throw new Error('Invalid repair confirmation.');
+    return { success: true, bookingId, booking: result.data };
+  }
+
   // Permitted initial statuses in firestore.rules:
   // ['Requested', 'Submitted Successfully', 'Appointment Booked', 'Pickup Scheduled', 'Pending']
   const validStatus = bookingData.pickupRequired ? 'Pickup Scheduled' : 'Appointment Booked';
@@ -444,8 +461,9 @@ export async function saveOldPhoneRequestToFirestore(requestData, currentUser) {
  * Store Admin Authorization Allowlist
  * Used to recognize verified email-based administrators in the storefront.
  */
-export const AUTHORIZED_ADMIN_EMAILS = [
-  'skmobileshoppyandelectronics@gmail.com',
+const STORE_OWNER_EMAIL = 'skmobileshoppyandelectronics@gmail.com';
+export const AUTHORIZED_ADMIN_EMAILS = staging ? [STORE_OWNER_EMAIL] : [
+  STORE_OWNER_EMAIL,
   'patelw401@gmail.com',
   'admin@skmobile.com',
   'admin.skmobile@gmail.com'
@@ -457,6 +475,7 @@ export const AUTHORIZED_ADMIN_EMAILS = [
 const adminUsers = new WeakSet();
 
 async function refreshAdminAccess(user) {
+  if (staging) return;
   adminUsers.delete(user);
   try {
     const { claims } = await user.getIdTokenResult();
@@ -479,6 +498,7 @@ async function refreshAdminAccess(user) {
 }
 
 export function isUserAdmin(user) {
+  if (staging) return user?.emailVerified === true && user.email === STORE_OWNER_EMAIL;
   return Boolean(user && (adminUsers.has(user) ||
     (user.emailVerified && AUTHORIZED_ADMIN_EMAILS.includes(user.email))));
 }
@@ -533,6 +553,10 @@ export async function fetchAdminOldPhoneRequests() {
  * ['Requested', 'Submitted Successfully', 'Appointment Booked', 'Pickup Scheduled', 'Pending', 'In Progress', 'Completed']
  */
 export async function updateAdminRepairBookingStatus(bookingId, newStatus, adminEmail) {
+  if (staging) {
+    await sendStagingOrder('updateRepairStatus', { bookingId, status: newStatus }, auth);
+    return true;
+  }
   const docRef = doc(db, 'repairBookings', bookingId);
   await updateDoc(docRef, {
     repairStatus: newStatus,
@@ -779,10 +803,14 @@ export async function seedDefaultProductsToFirestore(currentUser, initialItems =
 }
 
 const orderFunctions = getFunctions(app);
+async function callCustomerOrder(name, payload) {
+  if (staging) return sendStagingOrder(name, payload, auth);
+  return httpsCallable(orderFunctions, name)(payload);
+}
 
 export async function createCustomerOrderInFirestore(orderData, currentUser) {
   if (!currentUser?.uid) throw new Error('Sign in to place an order.');
-  const { data: order } = await httpsCallable(orderFunctions, 'createStoreOrder')({
+  const { data: order } = await callCustomerOrder('createStoreOrder', {
     ...orderData,
     deliveryMethod: orderData.deliveryType,
     pinCode: orderData.pincode,
@@ -821,30 +849,19 @@ export async function cancelCustomerOrder(orderId, currentUser, reason = 'Cancel
   if (!currentUser || !currentUser.uid) {
     throw new Error('Authentication required.');
   }
-  await httpsCallable(orderFunctions, 'cancelStoreOrder')({ orderId, reason });
+  await callCustomerOrder('cancelStoreOrder', { orderId, reason });
   return true;
 }
 
 /**
  * Fetch all customer orders for Store Admin review.
  */
-export async function fetchAdminOrders() {
-  try {
-    const ordersRef = collection(db, 'orders');
-    const snap = await getDocs(ordersRef);
-    const list = [];
-    snap.forEach(d => {
-      list.push({ id: d.id, ...d.data() });
-    });
-    return list.sort((a, b) => {
-      const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (a.createdAt || a.timestamp || 0);
-      const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (b.createdAt || b.timestamp || 0);
-      return timeB - timeA;
-    });
-  } catch (err) {
-    console.error("fetchAdminOrders error:", err);
-    throw err;
-  }
+export function subscribeAdminOrders(onOrders, onError) {
+  return onSnapshot(collection(db, 'orders'), snapshot => {
+    const orders = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+    const created = order => order.createdAt?.toMillis?.() ?? order.createdAt ?? order.timestamp ?? 0;
+    onOrders(orders.sort((a, b) => created(b) - created(a)));
+  }, onError);
 }
 
 /**
@@ -853,7 +870,14 @@ export async function fetchAdminOrders() {
  */
 export async function updateAdminOrderStatus(orderId, newStatus, adminEmail, adminNote = '') {
   if (newStatus === 'Cancelled') {
-    await httpsCallable(orderFunctions, 'cancelStoreOrder')({ orderId, reason: adminNote });
+    await callCustomerOrder('cancelStoreOrder', { orderId, reason: adminNote });
+    return true;
+  }
+  if (staging) {
+    const { data } = await callCustomerOrder('updateStoreOrderStatus', { orderId, status: newStatus });
+    if (data.orderId !== orderId || data.orderStatus !== newStatus || data.status !== newStatus) {
+      throw new Error('Status update was not confirmed. Refresh orders.');
+    }
     return true;
   }
   const orderRef = doc(db, 'orders', orderId);

@@ -1,14 +1,12 @@
 package com.example.data.firebase
 
 import android.content.Context
-import android.util.Log
 import com.example.R
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 
 object FirebaseConfig {
-    private const val TAG = "FirebaseConfig"
 
     @Volatile
     private var firestoreInstance: FirebaseFirestore? = null
@@ -26,20 +24,18 @@ object FirebaseConfig {
         }
     }
 
+    fun databaseFor(app: FirebaseApp, productionDatabase: String): FirebaseFirestore {
+        return if (com.example.BuildConfig.STAGING_ORDER_API.isNotEmpty()) {
+            check(app.options.projectId == "sk-mobile-staging")
+            FirebaseFirestore.getInstance(app)
+        } else FirebaseFirestore.getInstance(app, productionDatabase)
+    }
+
     fun getFirestore(context: Context): FirebaseFirestore {
         return firestoreInstance ?: synchronized(this) {
-            firestoreInstance ?: try {
-                val dbId = context.getString(R.string.firestore_database_id)
-                val app = FirebaseApp.getInstance()
-                FirebaseFirestore.getInstance(app, dbId).also {
-                    firestoreInstance = it
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to initialize custom Firestore instance, falling back to default", e)
-                FirebaseFirestore.getInstance().also {
-                    firestoreInstance = it
-                }
-            }
+            firestoreInstance ?: databaseFor(
+                FirebaseApp.getInstance(), context.getString(R.string.firestore_database_id)
+            ).also { firestoreInstance = it }
         }
     }
 

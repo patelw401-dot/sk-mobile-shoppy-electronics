@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
-  fetchAdminOrders, 
+  subscribeAdminOrders,
   updateAdminOrderStatus,
   recordOrderPayment,
   isUserAdmin 
@@ -46,6 +46,8 @@ function OrderProductThumbnail({ src, alt }) {
 
 export default function OrdersManagementTab({ currentUser, onShowToast, products = [] }) {
   const [orders, setOrders] = useState([]);
+  const [refresh, setRefresh] = useState(0);
+  const [loadError, setLoadError] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -68,22 +70,23 @@ export default function OrdersManagementTab({ currentUser, onShowToast, products
     return (match.imageUrl || match.primaryImage || match.image || (Array.isArray(match.images) && match.images[0]) || '').trim();
   };
 
-  const loadOrders = async () => {
-    setIsLoading(true);
-    try {
-      const list = await fetchAdminOrders();
-      setOrders(list);
-    } catch (err) {
-      console.error('Failed to load admin orders:', err);
-      onShowToast?.('Failed to load orders from Firestore.', 'error');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
-    loadOrders();
-  }, []);
+    setOrders([]);
+    setLoadError(false);
+    if (!currentUser || !isUserAdmin(currentUser)) {
+      setIsLoading(false);
+      return;
+    }
+    setIsLoading(true);
+    return subscribeAdminOrders(list => {
+      setOrders(list);
+      setIsLoading(false);
+    }, () => {
+      setOrders([]);
+      setLoadError(true);
+      setIsLoading(false);
+    });
+  }, [currentUser, refresh]);
 
   const handleStatusUpdate = async (orderId, newStatus) => {
     if (!isUserAdmin(currentUser)) {
@@ -94,7 +97,6 @@ export default function OrdersManagementTab({ currentUser, onShowToast, products
     setIsUpdating(true);
     try {
       await updateAdminOrderStatus(orderId, newStatus, currentUser?.email);
-      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, orderStatus: newStatus, status: newStatus } : o));
       onShowToast?.(`Order #${orderId} marked as ${newStatus}`, 'success');
     } catch (err) {
       console.error('Status update failed:', err);
@@ -239,7 +241,7 @@ export default function OrdersManagementTab({ currentUser, onShowToast, products
           </select>
 
           <button
-            onClick={loadOrders}
+            onClick={() => setRefresh(value => value + 1)}
             disabled={isLoading}
             className="p-2 rounded-lg bg-[#1C1C1C] hover:bg-[#262626] border border-[#2E2E2E] text-gray-300 hover:text-white transition"
             title="Refresh orders"
@@ -249,6 +251,7 @@ export default function OrdersManagementTab({ currentUser, onShowToast, products
         </div>
       </div>
 
+      {loadError && <p role="alert">Could not load orders. Use Refresh orders to retry.</p>}
       {/* Orders List */}
       {isLoading ? (
         <div className="text-center py-16 text-xs text-gray-400 flex items-center justify-center gap-2">

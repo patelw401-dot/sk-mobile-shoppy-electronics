@@ -88,6 +88,8 @@ fun AdminRepairsScreen(
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    var showPrices by remember { mutableStateOf(false) }
+    var statusFilter by remember { mutableStateOf("All") }
     var repairToEditCost by remember { mutableStateOf<RepairBooking?>(null) }
     var newCostInput by remember { mutableStateOf("") }
     var isPriceManagerExpanded by remember { mutableStateOf(true) }
@@ -119,12 +121,19 @@ fun AdminRepairsScreen(
         "Cancelled"
     )
 
-    val filteredRepairs = repairs.filter {
-        searchQuery.isBlank() ||
+    val filteredRepairs = repairs.sortedByDescending { it.bookingTimestamp }.filter {
+        val matchesStatus = when (statusFilter) {
+            "Requested" -> it.status == "Requested"
+            "Completed" -> it.status in setOf("Completed", "Delivered")
+            "In Progress" -> it.status !in setOf("Requested", "Cancelled", "Completed", "Delivered")
+            "Cancelled" -> it.status == "Cancelled"
+            else -> true
+        }
+        matchesStatus && (searchQuery.isBlank() ||
                 it.bookingId.contains(searchQuery, ignoreCase = true) ||
                 it.customerName.contains(searchQuery, ignoreCase = true) ||
                 it.brand.contains(searchQuery, ignoreCase = true) ||
-                it.problem.contains(searchQuery, ignoreCase = true)
+                it.problem.contains(searchQuery, ignoreCase = true))
     }
 
     // Add / Edit Repair Category Dialog
@@ -247,13 +256,25 @@ fun AdminRepairsScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFFF1F5F9))
+            .background(Color(0xFF111111))
             .testTag("admin_repairs_screen"),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item(key = "repair_dashboard") {
+            Column(modifier = Modifier.fillMaxWidth().background(Color(0xFF191919), RoundedCornerShape(14.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Repair Management", color = Color(0xFFD4AF37), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text("Total: ${repairs.size}  •  New: ${repairs.count { it.status == "Requested" }}", color = Color.White)
+                Text("In progress: ${repairs.count { it.status !in setOf("Requested", "Cancelled", "Completed", "Delivered") }}  •  Completed: ${repairs.count { it.status in setOf("Completed", "Delivered") }}", color = Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(false to "Repair Orders", true to "Price Management").forEach { (prices, label) ->
+                        Button(onClick = { showPrices = prices }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = if (showPrices == prices) Color(0xFFD4AF37) else Color(0xFF333333), contentColor = if (showPrices == prices) Color.Black else Color.White), contentPadding = PaddingValues(8.dp)) { Text(label, fontSize = 12.sp) }
+                    }
+                }
+            }
+        }
         // Scrollable Search Header
-        item(key = "repair_search_header") {
+        if (!showPrices) item(key = "repair_search_header") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -288,8 +309,16 @@ fun AdminRepairsScreen(
             }
         }
 
+        if (!showPrices) item(key = "status_filters") {
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(listOf("All", "Requested", "In Progress", "Completed", "Cancelled")) { label ->
+                    FilterChip(selected = statusFilter == label, onClick = { statusFilter = label }, label = { Text(label) }, colors = FilterChipDefaults.filterChipColors(labelColor = Color.White, selectedContainerColor = Color(0xFFD4AF37), selectedLabelColor = Color.Black))
+                }
+            }
+        }
+
         // Dynamic Repair Price Management Card
-        item(key = "repair_price_manager") {
+        if (showPrices) item(key = "repair_price_manager") {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -522,7 +551,7 @@ fun AdminRepairsScreen(
         }
 
         // Repairs List
-        if (filteredRepairs.isEmpty()) {
+        if (showPrices) { /* Price management only */ } else if (filteredRepairs.isEmpty()) {
             item {
                 com.example.ui.components.EmptyStateView(
                     icon = Icons.Default.Build,
@@ -535,15 +564,17 @@ fun AdminRepairsScreen(
                 )
             }
         } else {
-            items(filteredRepairs) { repair ->
+            items(filteredRepairs, key = { it.bookingId }) { repair ->
                 var showStatusMenu by remember { mutableStateOf(false) }
+                var expanded by remember { mutableStateOf(false) }
+                val cost = repair.estimatedCost.trim().toLongOrNull()?.let { "₹" + java.text.NumberFormat.getIntegerInstance(java.util.Locale("en", "IN")).format(it) } ?: repair.estimatedCost.ifBlank { "Estimate Pending" }
 
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("admin_repair_card_${repair.bookingId}"),
                     shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF202020)),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
@@ -556,7 +587,7 @@ fun AdminRepairsScreen(
                                 text = repair.bookingId,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = ShopPrimaryBlue,
+                                color = Color(0xFFD4AF37),
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
@@ -622,30 +653,33 @@ fun AdminRepairsScreen(
                             text = "Customer: ${repair.customerName} • +91 ${repair.mobileNumber}",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF0F172A)
+                            color = Color.White
                         )
                         Text(
                             text = "Device: ${repair.brand} ${repair.model} • Fault: ${repair.problem}",
                             fontSize = 12.sp,
-                            color = Color(0xFF334155),
+                            color = Color(0xFFE5E7EB),
                             fontWeight = FontWeight.Medium
                         )
+                        Text(if (expanded) "Hide booking details ↑" else "View booking details ↓", color = Color(0xFFD4AF37), modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 8.dp), fontSize = 13.sp)
+                        if (expanded) {
                         Text(
                             text = "Pickup Required: ${if (repair.pickupRequired) "Yes (Doorstep Udgir)" else "No (Drop at Store)"} • Date: ${repair.preferredDate}",
                             fontSize = 11.sp,
-                            color = Color(0xFF64748B)
+                            color = Color(0xFFBDBDBD)
                         )
 
                         if (repair.address.isNotBlank()) {
                             Text(
                                 text = "Address: ${repair.address}",
                                 fontSize = 11.sp,
-                                color = Color(0xFF64748B)
+                                color = Color(0xFFBDBDBD)
                             )
                         }
 
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
-                        HorizontalDivider(color = Color(0xFFF1F5F9))
+                        HorizontalDivider(color = Color(0xFF444444))
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Row(
@@ -654,10 +688,10 @@ fun AdminRepairsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Cost: ${repair.estimatedCost}",
+                                text = "Estimate: $cost",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF166534),
+                                color = Color(0xFFD4AF37),
                                 modifier = Modifier.weight(1f)
                             )
 
@@ -669,12 +703,12 @@ fun AdminRepairsScreen(
                                 modifier = Modifier.height(32.dp),
                                 shape = RoundedCornerShape(6.dp),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, LightInputBorder),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = LightTextPrimary),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD4AF37)),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                             ) {
-                                Icon(imageVector = Icons.Default.Edit, contentDescription = "Edit Cost", tint = LightTextPrimary, modifier = Modifier.size(13.dp))
+                                Icon(imageVector = Icons.Default.Edit, contentDescription = "Edit Cost", tint = Color(0xFFD4AF37), modifier = Modifier.size(13.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Edit Cost", fontSize = 11.sp, color = LightTextPrimary, maxLines = 1, softWrap = false)
+                                Text("Edit Cost", fontSize = 11.sp, color = Color(0xFFD4AF37), maxLines = 1, softWrap = false)
                             }
                         }
                     }

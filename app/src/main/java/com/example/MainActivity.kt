@@ -7,7 +7,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -113,6 +115,7 @@ private fun SKMobileMainContent(
     val shopUiState by shopViewModel.uiState.collectAsState()
     val adminUiState by adminViewModel.uiState.collectAsState()
     val currentScreen = shopUiState.currentScreen
+    var notificationDetail by remember(shopUiState.customerUid) { mutableStateOf<com.example.model.AppNotification?>(null) }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
@@ -210,7 +213,7 @@ private fun SKMobileMainContent(
                 .background(BlackBackground),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                if (currentScreen != AppScreen.REELS) {
+                if (currentScreen == AppScreen.HOME || currentScreen == AppScreen.PRODUCTS) {
                     AppHeader(
                         cartCount = shopUiState.cartItemCount,
                         searchQuery = shopUiState.searchQuery,
@@ -238,6 +241,7 @@ private fun SKMobileMainContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
             ) {
                 when (currentScreen) {
                     AppScreen.HOME -> {
@@ -254,7 +258,6 @@ private fun SKMobileMainContent(
                             onAddToCart = { prod -> shopViewModel.addToCart(prod) },
                             onBuyNow = { prod ->
                                 shopViewModel.buyNow(prod)
-                                shopViewModel.navigateTo(AppScreen.CHECKOUT)
                             },
                             onCategoryClick = { cat ->
                                 shopViewModel.filterByCategory(cat)
@@ -290,7 +293,6 @@ private fun SKMobileMainContent(
                             onAddToCart = { prod -> shopViewModel.addToCart(prod) },
                             onBuyNow = { prod ->
                                 shopViewModel.buyNow(prod)
-                                shopViewModel.navigateTo(AppScreen.CHECKOUT)
                             },
                             onBack = { shopViewModel.navigateBack() }
                         )
@@ -317,7 +319,6 @@ private fun SKMobileMainContent(
                                 onAddToCart = { prod -> shopViewModel.addToCart(prod) },
                                 onBuyNow = { prod ->
                                     shopViewModel.buyNow(prod)
-                                    shopViewModel.navigateTo(AppScreen.CHECKOUT)
                                 },
                                 onSelectRelatedProduct = { prod ->
                                     shopViewModel.selectProduct(prod)
@@ -388,7 +389,9 @@ private fun SKMobileMainContent(
                             onRefresh = { shopViewModel.refreshCustomerOrders() },
                             onBrowseShop = { shopViewModel.navigateTo(AppScreen.PRODUCTS) },
                             onBack = { shopViewModel.navigateBack() },
-                            products = shopUiState.products
+                            products = shopUiState.products,
+                            repairs = shopUiState.activeRepairBookings.filter { shopUiState.customerUid != null && it.customerUid == shopUiState.customerUid },
+                            onTrackRepair = { shopViewModel.navigateTo(AppScreen.REPAIR_BOOKING) }
                         )
                     }
 
@@ -413,7 +416,7 @@ private fun SKMobileMainContent(
                             defaultAddress = shopUiState.userAddress,
                             shopInfo = shopUiState.shopInfo,
                             repairServices = shopUiState.repairServices,
-                            activeBookings = shopUiState.activeRepairBookings,
+                            activeBookings = shopUiState.activeRepairBookings.filter { shopUiState.customerUid != null && it.customerUid == shopUiState.customerUid },
                             lastConfirmedBooking = shopUiState.lastConfirmedBooking,
                             isCustomerAuthenticated = shopUiState.isCustomerAuthenticated,
                             isSubmitting = shopUiState.isSubmittingRepair,
@@ -426,30 +429,9 @@ private fun SKMobileMainContent(
                     }
 
                     AppScreen.OLD_PHONE_BUY, AppScreen.SELL_OLD_PHONE -> {
-                        val initialTab = if (currentScreen == AppScreen.SELL_OLD_PHONE) 1 else 0
-                        OldPhoneScreen(
-                            initialTab = initialTab,
-                            preOwnedProducts = shopUiState.products.filter { it.category == ProductCategory.OLD_PHONES },
-                            defaultName = shopUiState.userName,
-                            defaultPhone = shopUiState.userPhone,
-                            defaultAddress = shopUiState.userAddress,
-                            activeSellRequests = shopUiState.activeSellRequests,
-                            lastConfirmedSellRequest = shopUiState.lastConfirmedSellRequest,
-                            onSelectProduct = { prod ->
-                                shopViewModel.selectProduct(prod)
-                                shopViewModel.navigateTo(AppScreen.PRODUCT_DETAIL)
-                            },
-                            onAddToCart = { prod -> shopViewModel.addToCart(prod) },
-                            onBuyNow = { prod ->
-                                shopViewModel.buyNow(prod)
-                                shopViewModel.navigateTo(AppScreen.CHECKOUT)
-                            },
-                            onSubmitSellRequest = { name, phone, brand, model, storage, cond, price, addr ->
-                                shopViewModel.submitSellRequest(name, phone, brand, model, storage, cond, price, addr)
-                            },
-                            onDismissSellDialog = { shopViewModel.clearConfirmedSellRequest() },
-                            onBack = { shopViewModel.navigateBack() }
-                        )
+                        Box(Modifier.fillMaxSize().background(BlackBackground), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            androidx.compose.material3.Text("Old Phone Sales & Exchange — Coming Soon", color = com.example.ui.theme.GoldPrimary, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(24.dp))
+                        }
                     }
 
                     AppScreen.NOTIFICATIONS -> {
@@ -461,9 +443,13 @@ private fun SKMobileMainContent(
                             onClearAll = { shopViewModel.clearNotifications() },
                             onNotificationClick = { notif ->
                                 when (notif.type) {
-                                    com.example.model.NotificationType.ORDER -> shopViewModel.navigateTo(AppScreen.HOME)
-                                    com.example.model.NotificationType.REPAIR -> shopViewModel.navigateTo(AppScreen.REPAIR_BOOKING)
-                                    com.example.model.NotificationType.SYSTEM -> shopViewModel.navigateTo(AppScreen.HOME)
+                                    com.example.model.NotificationType.ORDER -> {
+                                        val order = shopUiState.customerOrders.find { it.orderId == notif.referenceId }
+                                        if (order != null) shopViewModel.selectOrderForDetail(order)
+                                        else notificationDetail = notif
+                                    }
+                                    com.example.model.NotificationType.REPAIR,
+                                    com.example.model.NotificationType.SYSTEM -> notificationDetail = notif
                                 }
                             },
                             onBack = { shopViewModel.navigateBack() }
@@ -491,7 +477,6 @@ private fun SKMobileMainContent(
                             onAddToCart = { prod -> shopViewModel.addToCart(prod) },
                             onBuyNow = { prod ->
                                 shopViewModel.buyNow(prod)
-                                shopViewModel.navigateTo(AppScreen.CHECKOUT)
                             },
                             onCategoryClick = { cat ->
                                 shopViewModel.filterByCategory(cat)
@@ -574,15 +559,46 @@ private fun SKMobileMainContent(
         )
     }
 
+    notificationDetail?.let { notif ->
+        val repair = shopUiState.activeRepairBookings.find {
+            it.bookingId == notif.referenceId && it.customerUid == shopUiState.customerUid && shopUiState.customerUid != null
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { notificationDetail = null },
+            title = { androidx.compose.material3.Text(notif.title) },
+            text = {
+                androidx.compose.material3.Text(
+                    if (notif.type == com.example.model.NotificationType.REPAIR && repair != null)
+                        "${notif.message}\n\nRepair ID: ${repair.bookingId}\nDevice: ${repair.brand} ${repair.model}"
+                    else notif.message
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    notificationDetail = null
+                    if (notif.type == com.example.model.NotificationType.REPAIR || notif.type == com.example.model.NotificationType.ORDER) {
+                        shopViewModel.navigateTo(AppScreen.MY_ORDERS)
+                    }
+                }) {
+                    androidx.compose.material3.Text(if (notif.type == com.example.model.NotificationType.SYSTEM) "Close" else "My Orders")
+                }
+            }
+        )
+    }
+
     val pendingUpdate = availableUpdate
     if (pendingUpdate != null && !updateDismissed) {
         UpdateAvailableDialog(
             updateInfo = pendingUpdate,
             onUpdateNow = {
                 updateDismissed = true
-                val opened = AppUpdateChecker.openApkDownload(context, pendingUpdate.apkUrl)
-                if (!opened) {
-                    shopViewModel.showToast("Unable to open download link. Please visit ${AppUpdateChecker.getConfiguredBaseUrl(context)}")
+                coroutineScope.launch {
+                    shopViewModel.showToast("Preparing update...")
+                    val result = AppUpdateChecker.downloadVerifiedUpdate(context, pendingUpdate)
+                    shopViewModel.showToast(result)
+                    if (result != "Verified update ready to install" && result != "Download opened") {
+                        updateDismissed = false
+                    }
                 }
             },
             onLater = {

@@ -123,8 +123,10 @@ export default function App() {
     setToast({ message, type });
   };
 
+  const phoneComingSoon = product => /^(smartphones?|mobile[-_ ]?phones?|old[-_ ]?phones?|pre[-_ ]?owned|phones?)$/i.test(product?.categorySlug || product?.category || "smartphones");
   const handleAddToCart = (product, qty = 1) => {
     if (!product) return;
+    if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon", "info"); return; }
     if (product.inStock === false || (product.stock !== undefined && product.stock <= 0)) {
       showToast(`${product.name} is currently out of stock.`, 'error');
       return;
@@ -184,6 +186,7 @@ export default function App() {
 
   const handleBuyNow = (product, qty = 1) => {
     if (!product) return;
+    if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon", "info"); return; }
     if (product.inStock === false || (product.stock !== undefined && product.stock <= 0)) {
       showToast(`${product.name} is currently out of stock.`, 'error');
       return;
@@ -272,6 +275,7 @@ export default function App() {
           />
         );
       case 'checkout':
+        if (cart.some(phoneComingSoon)) return <section className="p-8 text-center">Phone sales — Coming Soon. Remove phones from your cart. <button onClick={() => setActivePage('cart')}>Return to cart</button></section>;
         return (
           <CheckoutPage 
             cart={cart}
@@ -285,6 +289,7 @@ export default function App() {
       case 'my-orders':
         return (
           <MyOrdersPage 
+            key={currentUser?.uid}
             currentUser={currentUser} 
             setActivePage={setActivePage} 
             onShowToast={showToast} 
@@ -311,17 +316,7 @@ export default function App() {
           />
         );
       case 'old-phones':
-        return (
-          <OldPhonePage 
-            currentUser={currentUser} 
-            setActivePage={setActivePage} 
-            onShowToast={showToast} 
-            onSelectProduct={setSelectedProductForDetails}
-            onAddToCart={handleAddToCart}
-            onBuyNow={handleBuyNow}
-            shopInfo={shopInfo}
-          />
-        );
+        return <section className="py-24 px-6 text-center"><h2 className="text-2xl font-bold text-[#D4AF37]">Old Phone Sales &amp; Exchange</h2><p className="mt-4">Coming Soon</p></section>;
       case 'login':
         return (
           <LoginPage 

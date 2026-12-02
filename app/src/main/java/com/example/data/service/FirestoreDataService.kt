@@ -1,5 +1,7 @@
 package com.example.data.service
 
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import android.content.Context
 import android.util.Log
 import com.example.admin.auth.AdminAuthService
@@ -77,7 +79,7 @@ class FirestoreDataService(
     // In-memory state flows for real-time reactivity
     private val _productsFlow = MutableStateFlow<List<Product>>(localStorage.loadProducts().ifEmpty { MockData.products })
     private val _ordersFlow = MutableStateFlow<List<ShopOrder>>(localStorage.loadOrders())
-    private val _repairsFlow = MutableStateFlow<List<RepairBooking>>(localStorage.loadRepairBookings())
+    private val _repairsFlow = MutableStateFlow<List<RepairBooking>>(emptyList())
     private val _oldPhonesFlow = MutableStateFlow<List<SellRequest>>(localStorage.loadSellRequests())
     private val _reelsFlow = MutableStateFlow<List<ReelItem>>(localStorage.loadReels().ifEmpty { MockData.defaultReels })
     private val _categoriesFlow = MutableStateFlow<List<CategoryRecord>>(localStorage.loadCategories())
@@ -111,6 +113,7 @@ class FirestoreDataService(
                 if (user != null) {
                     serviceScope.launch {
                         val isAuthorized = AdminAuthService.verifyAdminAuthorization(user)
+                        if (auth.currentUser?.uid != user.uid) return@launch
                         if (isAuthorized) {
                             // Authenticated as verified admin: attach admin listeners & seed products/categories if empty
                             setupOrdersListener()
@@ -121,6 +124,7 @@ class FirestoreDataService(
                         } else {
                             // Normal customer: detach admin listeners to prevent PERMISSION_DENIED
                             detachAdminListeners()
+                            setupRepairsListener(user.uid)
                         }
                     }
                 } else {
@@ -138,6 +142,7 @@ class FirestoreDataService(
         ordersListener = null
         repairsListener?.remove()
         repairsListener = null
+        _repairsFlow.value = emptyList()
         oldPhonesListener?.remove()
         oldPhonesListener = null
     }
@@ -628,7 +633,7 @@ class FirestoreDataService(
             val totalAmount = doc.getLong("total")?.toInt() ?: (subtotal + deliveryFee)
             val deliveryOption = doc.getString("deliveryMethod") ?: doc.getString("deliveryType") ?: "Standard Delivery"
             val paymentMethod = doc.getString("paymentMethod") ?: "Cash on Delivery"
-            val status = doc.getString("orderStatus") ?: "Pending"
+            val status = doc.getString("orderStatus") ?: doc.getString("status") ?: "Pending"
             val orderDate = doc.getString("orderDate") ?: "Today"
 
             // Reconstruct cart items if available
@@ -780,6 +785,29 @@ class FirestoreDataService(
     override suspend fun getOrderById(id: String): ShopOrder? = _ordersFlow.value.find { it.id == id }
 
     private val orderFunctions by lazy { com.google.firebase.functions.FirebaseFunctions.getInstance() }
+    private val stagingHttp by lazy { okhttp3.OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build() }
+
+    private suspend fun callCustomerOrder(name: String, payload: Map<String, Any?>): Any? {
+        val endpoint = com.example.BuildConfig.ORDER_API
+        if (endpoint.isBlank()) return orderFunctions.getHttpsCallable(name).call(payload).await().data
+        val uri = java.net.URI(endpoint)
+        require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null)
+        val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: error("Sign in first.")
+        val token = user.getIdToken(false).await().token ?: error("Authentication unavailable.")
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val path = when (name) { "createStoreOrder" -> "/orders"; "cancelStoreOrder" -> "/orders/cancel"; "updateOrderStatus" -> "/orders/status"; "createRepair" -> "/repairs"; "updateRepairStatus" -> "/repairs/status"; else -> error("Unsupported operation") }
+            val url = java.net.URI("https", null, uri.host, uri.port, path, null, null).toString()
+            val moshi = com.squareup.moshi.Moshi.Builder().build()
+            val adapter = moshi.adapter(Any::class.java)
+            val body = adapter.toJson(payload).toRequestBody("application/json".toMediaType())
+            val request = okhttp3.Request.Builder().url(url).header("Authorization", "Bearer " + token).post(body).build()
+            stagingHttp.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) error("Order service unavailable or request rejected.")
+                val parsed = adapter.fromJson(response.body?.string() ?: error("Missing response")) as? Map<*, *>
+                parsed?.get("data") ?: error("Missing confirmation")
+            }
+        }
+    }
 
     override suspend fun createOrder(order: ShopOrder): Result<ShopOrder> {
         return try {
@@ -792,7 +820,7 @@ class FirestoreDataService(
                 "state" to order.state, "pinCode" to order.pinCode, "deliveryMethod" to order.deliveryOption,
                 "paymentMethod" to order.paymentMethod, "items" to items
             )
-            val response = orderFunctions.getHttpsCallable("createStoreOrder").call(payload).await().data as? Map<*, *>
+            val response = callCustomerOrder("createStoreOrder", payload) as? Map<*, *>
                 ?: error("Order confirmation is missing.")
             val total = (response["total"] as? Number)?.toInt() ?: error("Order total is missing.")
             val lines = response["items"] as? List<*> ?: error("Order items are missing.")
@@ -832,14 +860,27 @@ class FirestoreDataService(
         )
 
         return try {
-            val docRef = firestore.collection(COLLECTION_ORDERS).document(id)
-            docRef.update(
-                mapOf(
-                    "orderStatus" to status,
-                    "updatedAt" to System.currentTimeMillis(),
-                    "statusHistory" to FieldValue.arrayUnion(newEntry.toMap())
-                )
-            ).await()
+            if (com.example.BuildConfig.ORDER_API.isNotBlank()) {
+                val stage = when (OrderTrackingStage.fromStatus(status)) {
+                    OrderTrackingStage.ORDER_CONFIRMED -> "Confirmed"
+                    OrderTrackingStage.PREPARING -> "Processing"
+                    OrderTrackingStage.OUT_FOR_DELIVERY -> "Shipped"
+                    OrderTrackingStage.DELIVERED -> "Delivered"
+                    else -> error("Unsupported order status")
+                }
+                val result = callCustomerOrder("updateOrderStatus",
+                    mapOf("orderId" to id, "status" to stage, "note" to note)) as? Map<*, *>
+                check(result?.get("orderId") == id && result?.get("orderStatus") == stage) { "Missing status confirmation" }
+            } else {
+                val docRef = firestore.collection(COLLECTION_ORDERS).document(id)
+                docRef.update(
+                    mapOf(
+                        "orderStatus" to status,
+                        "updatedAt" to System.currentTimeMillis(),
+                        "statusHistory" to FieldValue.arrayUnion(newEntry.toMap())
+                    )
+                ).await()
+            }
 
             val existing = _ordersFlow.value.find { it.id == id }
             val updated = existing?.copy(
@@ -869,7 +910,7 @@ class FirestoreDataService(
             localStorage.saveOrders(list)
 
             val custId = updated.customerUid.ifBlank { updated.customerId }
-            if (custId.isNotBlank()) {
+            if (custId.isNotBlank() && com.example.BuildConfig.ORDER_API.isBlank()) {
                 val notif = AppNotification.createOrderNotification(updated.orderId, custId, status, updated.orderDate)
                 serviceScope.launch { createNotification(notif) }
             }
@@ -883,8 +924,7 @@ class FirestoreDataService(
 
     override suspend fun cancelOrder(id: String, reason: String, customerId: String): Result<ShopOrder> {
         return try {
-            orderFunctions.getHttpsCallable("cancelStoreOrder")
-                .call(mapOf("orderId" to id, "reason" to reason)).await()
+            callCustomerOrder("cancelStoreOrder", mapOf("orderId" to id, "reason" to reason))
             val doc = firestore.collection(COLLECTION_ORDERS).document(id)
                 .get(com.google.firebase.firestore.Source.SERVER).await()
             Result.success(parseShopOrder(doc) ?: error("Order confirmation is unavailable."))
@@ -898,16 +938,15 @@ class FirestoreDataService(
     // -------------------------------------------------------------
     // REPAIRS
     // -------------------------------------------------------------
-    private fun setupRepairsListener() {
+    private fun setupRepairsListener(customerUid: String? = null) {
         if (FirebaseConfig.getAuth().currentUser == null) return
         repairsListener?.remove()
-        repairsListener = firestore.collection(COLLECTION_REPAIRS)
-            .addSnapshotListener { snapshot, error ->
+        val collection = firestore.collection(COLLECTION_REPAIRS)
+        val query = if (customerUid == null) collection else collection.whereEqualTo("customerId", customerUid)
+        repairsListener = query.addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     Log.w(TAG, "Repairs listener error", error)
-                    if (_repairsFlow.value.isEmpty()) {
-                        _repairsFlow.value = localStorage.loadRepairBookings()
-                    }
+                    _repairsFlow.value = emptyList()
                     return@addSnapshotListener
                 }
 
@@ -922,11 +961,15 @@ class FirestoreDataService(
                             val problem = doc.getString("problem") ?: ""
                             val pickupRequired = doc.getBoolean("pickupRequired") ?: false
                             val address = doc.getString("address") ?: ""
-                            val preferredDate = doc.getString("preferredDate") ?: ""
+                            val preferredDate = doc.getString("preferredDate")?.takeIf { it.isNotBlank() } ?: doc.getString("preferredSlot").orEmpty()
                             val additionalDetails = doc.getString("notes") ?: ""
                             val status = doc.getString("repairStatus") ?: "Requested"
                             val estimatedCost = doc.getString("estimatedCost") ?: "₹499 - ₹1,499"
-                            val timestamp = doc.getLong("createdAt") ?: System.currentTimeMillis()
+                            val timestamp = when (val createdAt = doc.get("createdAt")) {
+                                is com.google.firebase.Timestamp -> createdAt.toDate().time
+                                is Number -> createdAt.toLong()
+                                else -> 0L
+                            }
 
                             RepairBooking(
                                 bookingId = bookingId,
@@ -941,7 +984,8 @@ class FirestoreDataService(
                                 additionalDetails = additionalDetails,
                                 status = status,
                                 estimatedCost = estimatedCost,
-                                bookingTimestamp = timestamp
+                                bookingTimestamp = timestamp,
+                                customerUid = doc.getString("customerId").orEmpty()
                             )
                         } catch (e: Exception) {
                             null
@@ -986,7 +1030,13 @@ class FirestoreDataService(
                 "notes" to normalizedBooking.additionalDetails,
                 "createdAt" to normalizedBooking.bookingTimestamp
             )
-            docRef.set(data).await()
+            val confirmedBooking = if (com.example.BuildConfig.ORDER_API.isNotBlank()) {
+                val response = callCustomerOrder("createRepair", data + mapOf("bookingId" to normalizedBooking.bookingId)) as? Map<*, *> ?: error("Missing repair confirmation")
+                normalizedBooking.copy(status = response["repairStatus"] as? String ?: error("Missing repair status"), estimatedCost = (response["estimatedCost"] as? String).orEmpty().ifBlank { "Estimate Pending" })
+            } else {
+                docRef.set(data).await()
+                normalizedBooking
+            }
 
             updateCustomerStats(
                 customerName = normalizedBooking.customerName,
@@ -996,12 +1046,13 @@ class FirestoreDataService(
                 isOrder = false
             )
 
-            val updated = listOf(normalizedBooking) + _repairsFlow.value.filterNot { it.bookingId == normalizedBooking.bookingId }
+            val updated = listOf(confirmedBooking) + _repairsFlow.value.filterNot { it.bookingId == normalizedBooking.bookingId }
             _repairsFlow.value = updated
             localStorage.saveRepairBookings(updated)
 
-            Result.success(normalizedBooking)
+            Result.success(confirmedBooking)
         } catch (e: Exception) {
+            if (com.example.BuildConfig.ORDER_API.isNotBlank()) return Result.failure(e)
             Log.e(TAG, "createRepairBooking failed in Firestore, saving locally", e)
             val updated = listOf(normalizedBooking) + _repairsFlow.value.filterNot { it.bookingId == normalizedBooking.bookingId }
             _repairsFlow.value = updated
@@ -1018,13 +1069,19 @@ class FirestoreDataService(
                 "updatedAt" to System.currentTimeMillis()
             )
             if (cost != null) updates["estimatedCost"] = cost
-            docRef.update(updates).await()
+            if (com.example.BuildConfig.ORDER_API.isNotBlank()) {
+                val payload = mutableMapOf<String, Any?>("bookingId" to id, "status" to status)
+                if (cost != null) payload["estimatedCost"] = cost
+                callCustomerOrder("updateRepairStatus", payload)
+            } else {
+                docRef.update(updates).await()
+            }
 
             val existing = _repairsFlow.value.find { it.id == id }
             if (existing != null) {
                 val updated = existing.copy(status = status, estimatedCost = cost ?: existing.estimatedCost)
                 val custId = updated.customerUid.ifBlank { updated.customerId }
-                if (custId.isNotBlank()) {
+                if (custId.isNotBlank() && com.example.BuildConfig.ORDER_API.isBlank()) {
                     val notif = AppNotification.createRepairNotification(
                         updated.bookingId, custId, status, updated.brand, updated.model, cost ?: updated.estimatedCost
                     )
@@ -1035,6 +1092,7 @@ class FirestoreDataService(
                 Result.failure(NoSuchElementException("Repair booking $id not found"))
             }
         } catch (e: Exception) {
+            if (com.example.BuildConfig.ORDER_API.isNotBlank()) return Result.failure(e)
             Log.e(TAG, "updateRepairStatus failed", e)
             val existing = _repairsFlow.value.find { it.id == id }
             if (existing != null) {
@@ -1043,7 +1101,7 @@ class FirestoreDataService(
                 _repairsFlow.value = list
                 localStorage.saveRepairBookings(list)
                 val custId = updated.customerUid.ifBlank { updated.customerId }
-                if (custId.isNotBlank()) {
+                if (custId.isNotBlank() && com.example.BuildConfig.ORDER_API.isBlank()) {
                     val notif = AppNotification.createRepairNotification(
                         updated.bookingId, custId, status, updated.brand, updated.model, cost ?: updated.estimatedCost
                     )

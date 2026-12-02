@@ -234,12 +234,8 @@ object AdminAuthService {
             val firestore = if (context != null) {
                 FirebaseConfig.getFirestore(context)
             } else {
-                try {
-                    val app = com.google.firebase.FirebaseApp.getInstance()
-                    com.google.firebase.firestore.FirebaseFirestore.getInstance(app, "ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87")
-                } catch (e: Exception) {
-                    com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                }
+                val app = com.google.firebase.FirebaseApp.getInstance()
+                FirebaseConfig.databaseFor(app, "ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87")
             }
 
             // Check document /admins/{userUid}

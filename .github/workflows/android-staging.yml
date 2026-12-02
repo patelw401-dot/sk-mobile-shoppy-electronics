@@ -1,0 +1,129 @@
+name: Android Staging APK
+
+# Trigger a new staging version for end-to-end update testing.
+
+on:
+  push:
+    branches:
+      - feature/cloudflare-backend
+    paths:
+      - '.github/workflows/android-staging.yml'
+      - 'app/**'
+
+concurrency:
+  group: staging-apk-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-staging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+
+      # Anchor the build while its workflow revision is still at the branch tip.
+      # Publishing later uses this tag even if another push advances the branch.
+      - name: Tag staging source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="staging-$GITHUB_RUN_NUMBER"
+          refs="repos/$GITHUB_REPOSITORY/git"
+          if ! gh api "$refs/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" --silent; then
+            # A retry may reuse the tag only for the exact same source.
+            test "$(gh api "$refs/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          fi
+
+      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platforms;android-36 build-tools;36.0.0
+
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Use test-only Firebase configuration
+        run: |
+          cat > app/google-services.json <<'JSON'
+          {
+            "project_info": {"project_number": "1234567890", "project_id": "demo-no-project"},
+            "client": [{
+              "client_info": {
+                "mobilesdk_app_id": "1:1234567890:android:0000000000000000",
+                "android_client_info": {"package_name": "com.aistudio.skmobile.udgirs"}
+              },
+              "api_key": [{"current_key": "test-only"}]
+            }],
+            "configuration_version": "1"
+          }
+          JSON
+      - run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Restore staging configuration
+        env:
+          FIREBASE_CONFIG: ${{ secrets.STAGING_GOOGLE_SERVICES_JSON }}
+          KEYSTORE_DATA: ${{ secrets.STAGING_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -e
+          printf '%s' "$FIREBASE_CONFIG" | base64 -d > app/google-services.json
+          printf '%s' "$KEYSTORE_DATA" | base64 -d > debug.keystore
+          chmod 600 debug.keystore
+          python3 -c 'import json; d=json.load(open("app/google-services.json")); assert d["project_info"]["project_id"] == "sk-mobile-staging"'
+
+      - name: Build staging APK
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: 1.0.${{ github.run_number }}-staging
+          STAGING_ORDER_API: https://sk-mobile-shoppy-electronics.patelw401.workers.dev
+          ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.STAGING_ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.STAGING_ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_ALIAS: androiddebugkey
+        run: |
+          ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Verify staging APK signing certificate
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK" > apk-signing.txt
+          grep -Fxi 'Signer #1 certificate SHA-256 digest: 4e2ff91240b92a90842e3b415ea614744da379766dad6da444c654f00740e23d' apk-signing.txt
+
+      - name: Upload staging APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SK-Mobile-Staging-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Publish staging update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          cp app/build/outputs/apk/debug/app-debug.apk staging.apk
+          python3 -c 'import json,os,hashlib; n=int(os.environ["VERSION_CODE"]); print(json.dumps({"sha256":hashlib.sha256(open("staging.apk","rb").read()).hexdigest(),"versionCode":n,"versionName":f"1.0.{n}-staging","apkPath":f"https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/staging-{n}/staging.apk","releaseNotes":"Staging test update"}))' > app-version.json
+          echo "Checking release API access (no credentials printed)"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq "length"
+          echo "Checking existing staging update manifest"
+          if gh release view staging-update >/dev/null 2>&1; then
+            gh release download staging-update --pattern app-version.json --output previous-version.json
+            python3 -c 'import json,os; assert int(json.load(open("previous-version.json"))["versionCode"]) < int(os.environ["VERSION_CODE"]), "Refusing non-increasing update version"'
+          fi
+          echo "Creating staging prerelease for existing commit $GITHUB_SHA"
+          gh release create "staging-$VERSION_CODE" staging.apk app-version.json --verify-tag --prerelease --latest=false --title "Staging $VERSION_CODE" --notes "Testing only; not a production release."
+          gh release view staging-update >/dev/null 2>&1 || gh release create staging-update --target "$GITHUB_SHA" --prerelease --latest=false --title "Staging update channel" --notes "Testing only"
+          echo "Updating staging manifest"
+          gh release upload staging-update app-version.json --clobber
+
+# Smoke test: verified in-app update from staging 27.

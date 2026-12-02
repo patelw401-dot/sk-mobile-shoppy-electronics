@@ -3,15 +3,9 @@ service firebase.storage {
   match /b/{bucket}/o {
     // Helper function to verify admin access
     function isAdmin() {
-      return request.auth != null && (
-        request.auth.token.get('admin', false) == true ||
-        (request.auth.token.get('email_verified', false) == true && request.auth.token.get('email', '') in [
-          'skmobileshoppyandelectronics@gmail.com',
-          'patelw401@gmail.com',
-          'admin@skmobile.com',
-          'admin.skmobile@gmail.com'
-        ])
-      );
+      return request.auth != null &&
+        request.auth.token.get('email_verified', false) == true &&
+        request.auth.token.get('email', '') == 'skmobileshoppyandelectronics@gmail.com';
     }
 
     // Reels videos: Public read so customers can stream videos smoothly

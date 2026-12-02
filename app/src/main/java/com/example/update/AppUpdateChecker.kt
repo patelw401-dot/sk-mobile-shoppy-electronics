@@ -4,6 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import android.os.Build
+import android.content.pm.PackageManager
+import androidx.core.content.FileProvider
+import java.io.File
+import java.security.MessageDigest
+import android.provider.Settings
 import com.example.BuildConfig
 import com.example.R
 import kotlinx.coroutines.CancellationException
@@ -19,7 +25,8 @@ data class AppUpdateInfo(
     val versionCode: Int,
     val versionName: String,
     val apkUrl: String,
-    val releaseNotes: String
+    val releaseNotes: String,
+    val sha256: String = ""
 )
 
 object AppUpdateChecker {
@@ -31,7 +38,8 @@ object AppUpdateChecker {
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .followSslRedirects(false)
             .build()
     }
 
@@ -42,17 +50,24 @@ object AppUpdateChecker {
             DEFAULT_VERCEL_URL
         }.trim().trimEnd('/')
 
-        return if (raw.startsWith("https://", ignoreCase = true)) {
+        return if (raw == DEFAULT_VERCEL_URL) {
             raw
         } else {
             DEFAULT_VERCEL_URL
         }
     }
 
+    internal fun trustedApkUrl(staging: Boolean, versionCode: Int, url: String): Boolean {
+        if (versionCode <= 0) return false
+        val root = "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/"
+        return url == if (staging) "${root}staging-$versionCode/staging.apk" else "${root}v1.0.$versionCode/sk-mobile-release.apk"
+    }
+
     suspend fun checkForUpdate(context: Context): AppUpdateInfo? = withContext(Dispatchers.IO) {
         try {
             val baseUrl = getConfiguredBaseUrl(context)
-            val manifestUrl = "$baseUrl$VERSION_MANIFEST_PATH?ts=${System.currentTimeMillis()}"
+            val staging = BuildConfig.STAGING_ORDER_API.isNotBlank()
+            val manifestUrl = if (staging) "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/staging-update/app-version.json?ts=${System.currentTimeMillis()}" else "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/production-update/app-version.json?ts=${System.currentTimeMillis()}"
             val request = Request.Builder()
                 .url(manifestUrl)
                 .cacheControl(CacheControl.FORCE_NETWORK)
@@ -88,15 +103,16 @@ object AppUpdateChecker {
                     else -> "$baseUrl/$rawApkPath"
                 }
 
-                if (!resolvedApkUrl.startsWith("https://", ignoreCase = true)) {
-                    return@withContext null
-                }
+                if (!trustedApkUrl(staging, remoteVersionCode, resolvedApkUrl)) return@withContext null
 
+                val sha256 = json.optString("sha256", "").lowercase()
+                if (!validChecksum(sha256)) return@withContext null
                 AppUpdateInfo(
                     versionCode = remoteVersionCode,
                     versionName = normalizedVersionName,
                     apkUrl = resolvedApkUrl,
-                    releaseNotes = releaseNotes
+                    releaseNotes = releaseNotes,
+                    sha256 = sha256
                 )
             }
         } catch (e: CancellationException) {
@@ -107,8 +123,78 @@ object AppUpdateChecker {
         }
     }
 
+    internal fun validChecksum(value: String): Boolean = value.matches(Regex("[0-9a-f]{64}"))
+
+    internal fun checksumMatches(expected: String, actual: ByteArray): Boolean =
+        validChecksum(expected) && expected == actual.joinToString("") { "%02x".format(it.toInt() and 255) }
+
+    @Suppress("DEPRECATION")
+    suspend fun downloadVerifiedUpdate(context: Context, info: AppUpdateInfo): String {
+        val staging = BuildConfig.STAGING_ORDER_API.isNotBlank()
+        if (!trustedApkUrl(staging, info.versionCode, info.apkUrl) ||
+            info.versionCode <= BuildConfig.VERSION_CODE || !validChecksum(info.sha256)) return "Invalid update"
+        if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+            context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return "Allow installation for this app, then tap Update Now again."
+        }
+        val dir = File(context.cacheDir, "verified-updates")
+        var file: File? = null
+        try {
+            val verified = withContext(Dispatchers.IO) {
+                dir.mkdirs()
+                val apk = File.createTempFile("update-", ".apk", dir)
+                file = apk
+                val digest = MessageDigest.getInstance("SHA-256")
+                httpClient.newCall(Request.Builder().url(info.apkUrl).build()).execute().use { response ->
+                    check(response.isSuccessful)
+                    val body = response.body ?: error("Empty APK")
+                    var total = 0L
+                    body.byteStream().use { input ->
+                        apk.outputStream().use { output ->
+                            val buffer = ByteArray(65536)
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                total += n
+                                check(total <= 150L * 1024 * 1024)
+                                digest.update(buffer, 0, n)
+                                output.write(buffer, 0, n)
+                            }
+                        }
+                    }
+                }
+                check(checksumMatches(info.sha256, digest.digest()))
+                val pm = context.packageManager
+                val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+                val archive = pm.getPackageArchiveInfo(apk.absolutePath, flags) ?: error("Invalid APK")
+                val installed = pm.getPackageInfo(context.packageName, flags)
+                check(archive.packageName == context.packageName)
+                val version = if (Build.VERSION.SDK_INT >= 28) archive.longVersionCode else archive.versionCode.toLong()
+                check(version == info.versionCode.toLong())
+                val incoming = if (Build.VERSION.SDK_INT >= 28) archive.signingInfo?.apkContentsSigners else archive.signatures
+                val current = if (Build.VERSION.SDK_INT >= 28) installed.signingInfo?.apkContentsSigners else installed.signatures
+                check(!incoming.isNullOrEmpty() && !current.isNullOrEmpty() &&
+                    incoming.map { it.toCharsString() }.toSet() == current.map { it.toCharsString() }.toSet())
+                apk
+            }
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".updates", verified)
+            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+            return "Verified update ready to install"
+        } catch (e: CancellationException) {
+            file?.delete()
+            throw e
+        } catch (e: Exception) {
+            file?.delete()
+            return "Update verification or download failed. Installation blocked."
+        }
+    }
+
     fun openApkDownload(context: Context, apkUrl: String): Boolean {
-        if (!apkUrl.startsWith("https://", ignoreCase = true)) return false
+        val staging = BuildConfig.STAGING_ORDER_API.isNotBlank()
+        val pattern = if (staging) Regex("staging-([0-9]+)/staging\\.apk$") else Regex("v1\\.0\\.([0-9]+)/sk-mobile-release\\.apk$")
+        val version = pattern.find(apkUrl)?.groupValues?.get(1)?.toIntOrNull() ?: return false
+        if (version <= BuildConfig.VERSION_CODE || !trustedApkUrl(staging, version, apkUrl)) return false
         return try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -9,24 +9,10 @@ service cloud.firestore {
           request.auth.token.get('email_verified', false) == true);
     }
 
-    function activeAdminRecord(id) {
-      let path = /databases/$(database)/documents/admins/$(id);
-      return exists(path) && get(path).data.get('active', true) == true &&
-        get(path).data.get('isAdmin', get(path).data.get('role', '') in ['admin', 'superadmin']) == true;
-    }
-
     function isAdmin() {
-      return isAuthenticated() && (
-        request.auth.token.get('admin', false) == true ||
-        (request.auth.token.get('email_verified', false) == true && request.auth.token.get('email', '') in [
-          'skmobileshoppyandelectronics@gmail.com',
-          'patelw401@gmail.com',
-          'admin@skmobile.com',
-          'admin.skmobile@gmail.com'
-        ]) ||
-        activeAdminRecord(request.auth.uid) ||
-        (request.auth.token.get('email_verified', false) == true && 'email' in request.auth.token && activeAdminRecord(request.auth.token.email))
-      );
+      return request.auth != null &&
+        request.auth.token.get('email_verified', false) == true &&
+        request.auth.token.get('email', '') == 'skmobileshoppyandelectronics@gmail.com';
     }
 
     // Admins Collection: Server-side authorization records
@@ -115,6 +101,11 @@ service cloud.firestore {
       allow create: if isAdmin() || (
         isAuthenticated() &&
         request.resource.data.customerId == request.auth.uid &&
+        request.resource.data.keys().hasOnly([
+          'id', 'customerId', 'customerName', 'phone', 'brand', 'model', 'problem',
+          'pickupRequired', 'address', 'preferredDate', 'preferredSlot', 'estimatedCost',
+          'repairStatus', 'notes', 'createdAt'
+        ]) &&
         request.resource.data.customerName is string && request.resource.data.customerName.size() > 0 &&
         request.resource.data.phone is string && request.resource.data.phone.size() >= 10 &&
         request.resource.data.brand is string && request.resource.data.brand.size() > 0 &&
@@ -125,23 +116,10 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
-    // Old Phone Requests:
-    // 1. Only authenticated customers can create valuation requests associated with their own Firebase UID.
-    // 2. Strict validation of customerId == request.auth.uid, required fields, and permitted initial statuses.
-    // 3. Customers can read only their own requests.
-    // 4. Customers CANNOT update or delete requests (status, admin valuations, and quotes are protected).
-    // 5. Admins have full access.
+    // Old Phone Exchange is Coming Soon. Preserve existing records and admin access.
     match /oldPhoneRequests/{oldPhoneRequestId} {
       allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
-      allow create: if isAdmin() || (
-        isAuthenticated() &&
-        request.resource.data.customerId == request.auth.uid &&
-        request.resource.data.customerName is string && request.resource.data.customerName.size() > 0 &&
-        request.resource.data.phone is string && request.resource.data.phone.size() >= 10 &&
-        request.resource.data.brand is string && request.resource.data.brand.size() > 0 &&
-        request.resource.data.model is string && request.resource.data.model.size() > 0 &&
-        request.resource.data.status in ['Valuation Generated', 'Pending', 'Submitted']
-      );
+      allow create: if false;
       allow update, delete: if isAdmin();
     }
 
@@ -163,15 +141,22 @@ service cloud.firestore {
       // Customers can read, update (mark as read), and delete their own notifications.
       // Admins have full access.
       match /notifications/{notificationId} {
-        allow read, write: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId);
+        allow read, delete: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId);
+        allow create: if isAdmin() || (!notificationId.matches("SERVER_.*") && isAuthenticated() && request.auth.uid == customerId && request.resource.data.customerId == customerId);
+        allow update: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) &&
+          request.resource.data.isRead == true);
       }
     }
 
     // Root notifications collection (fallback matching)
     match /notifications/{notificationId} {
       allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
-      allow create: if isAdmin() || (isAuthenticated() && request.resource.data.customerId == request.auth.uid);
-      allow update, delete: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
+      allow create: if isAdmin() || (!notificationId.matches("SERVER_.*") && isAuthenticated() && request.resource.data.customerId == request.auth.uid);
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) &&
+        request.resource.data.isRead == true);
     }
 
     // Store Settings (including shop_info, store_config, and repair_pricing): Public read; Only admins can modify store configurations

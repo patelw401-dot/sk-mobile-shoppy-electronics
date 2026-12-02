@@ -154,6 +154,8 @@ fun RepairBookingScreen(
         "Weekend Slot"
     )
 
+    val trackedBookings = if (isCustomerAuthenticated) activeBookings.distinctBy { it.bookingId }.sortedByDescending { it.bookingTimestamp } else emptyList()
+
     // Confirmation Dialog
     if (lastConfirmedBooking != null) {
         AlertDialog(
@@ -759,7 +761,7 @@ fun RepairBookingScreen(
             item {
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
-                    text = "Track Your Repair Bookings (${activeBookings.size})",
+                    text = "Track Your Repair Bookings (${trackedBookings.size})",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextMain
@@ -767,7 +769,7 @@ fun RepairBookingScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                if (activeBookings.isEmpty()) {
+                if (trackedBookings.isEmpty()) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = BlackSurface),
@@ -781,7 +783,7 @@ fun RepairBookingScreen(
                         )
                     }
                 } else {
-                    activeBookings.forEach { booking ->
+                    trackedBookings.forEach { booking ->
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -800,17 +802,25 @@ fun RepairBookingScreen(
                                 ) {
                                     Text(
                                         text = booking.bookingId,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = LightBlueAccentOnDark
+                                        color = GoldHighlight
                                     )
 
                                     Surface(
-                                        color = ShopSuccessGreen,
+                                        color = when (booking.status) {
+                                            "Completed", "Delivered" -> ShopSuccessGreen
+                                            "Cancelled" -> Color(0xFF991B1B)
+                                            else -> Color(0xFF80651C)
+                                        },
                                         shape = RoundedCornerShape(6.dp)
                                     ) {
                                         Text(
-                                            text = booking.status,
+                                            text = booking.status.ifBlank { "Requested" },
+                                            maxLines = 1,
                                             color = Color.White,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
@@ -829,11 +839,15 @@ fun RepairBookingScreen(
                                 )
 
                                 Text(
-                                    text = "Estimated: ${booking.estimatedCost} • Slot: ${booking.preferredDate}",
+                                    text = "Estimated Repair Cost",
                                     fontSize = 11.sp,
                                     color = TextSecondary
                                 )
 
+                                val rawCost = booking.estimatedCost.trim()
+                                val cost = rawCost.toLongOrNull()?.let { "₹" + java.text.NumberFormat.getIntegerInstance(java.util.Locale("en", "IN")).format(it) } ?: rawCost.ifBlank { "Estimate Pending" }
+                                Text(cost, color = GoldHighlight, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text("Slot: ${booking.preferredDate}", color = TextSecondary, fontSize = 11.sp)
                                 if (booking.address.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
