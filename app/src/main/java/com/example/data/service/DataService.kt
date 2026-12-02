@@ -1,5 +1,6 @@
 package com.example.data.service
 
+import com.example.admin.model.AdminReviewRecord
 import com.example.admin.model.CategoryRecord
 import com.example.admin.model.CustomerRecord
 import com.example.admin.model.ShopSettings
@@ -12,6 +13,7 @@ import com.example.model.RepairService
 import com.example.model.SellRequest
 import com.example.model.ShopOrder
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Clean data service contract separating UI components and ViewModels
@@ -72,6 +74,14 @@ interface DataService {
 
     // --- REVIEWS, CATEGORIES & SETTINGS ---
     suspend fun getReviews(): List<CustomerReview>
+    /** Only approved reviews are readable by customers. */
+    fun observeProductReviews(productId: String): Flow<List<CustomerReview>> = flowOf(emptyList())
+    /** Store owner moderation queue (not customer-visible). */
+    fun observeAdminReviews(): Flow<List<AdminReviewRecord>> = flowOf(emptyList())
+    suspend fun submitProductReview(productId: String, rating: Int, comment: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Product reviews require Firebase"))
+    suspend fun setReviewApproval(reviewId: String, approved: Boolean): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Review moderation requires Firebase"))
     fun observeCategories(): Flow<List<CategoryRecord>>
     suspend fun getCategories(): List<CategoryRecord>
     suspend fun saveCategory(category: CategoryRecord): Result<CategoryRecord>
