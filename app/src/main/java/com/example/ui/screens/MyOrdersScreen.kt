@@ -419,6 +419,9 @@ private fun CustomerOrderCard(
                 }
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Track Order", tint = GoldPrimary, modifier = Modifier.size(18.dp))
             }
+            if (!order.isCancelled && !order.isDelivered) {
+                Text("Expected delivery: ${order.estimatedDeliveryDate?.takeIf { it.isNotBlank() } ?: "Awaiting schedule"}", color = GoldPrimary, fontSize = 12.sp)
+            }
             Text(order.orderId, color = TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (order.isCancelled && !order.cancellationReason.isNullOrBlank()) {
                 Text(order.cancellationReason.orEmpty(), color = ColorError, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
