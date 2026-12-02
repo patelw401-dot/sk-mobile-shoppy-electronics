@@ -7,6 +7,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -294,6 +300,21 @@ fun AppHeader(
                 }
             }
 
+            val keyboardController = LocalSoftwareKeyboardController.current
+            val focusManager = LocalFocusManager.current
+            var searchHasFocus by remember { mutableStateOf(false) }
+            val keyboardVisible = WindowInsets.isImeVisible
+            fun submitAndDismiss() {
+                keyboardController?.hide()
+                focusManager.clearFocus(force = true)
+                onSearchSubmit()
+            }
+            // Consume Back for a focused search while the IME is visible.
+            // Otherwise the global screen BackHandler can navigate away before the keyboard closes.
+            BackHandler(enabled = searchHasFocus && keyboardVisible) {
+                keyboardController?.hide()
+                focusManager.clearFocus(force = true)
+            }
             key("search_bar") {
                 OutlinedTextField(
                     value = localSearchQuery,
@@ -304,7 +325,8 @@ fun AppHeader(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("main_search_input"),
+                        .testTag("main_search_input")
+                        .onFocusChanged { searchHasFocus = it.isFocused },
                     placeholder = {
                         Text(
                             text = "Search mobiles, accessories, repair services...",
@@ -321,7 +343,7 @@ fun AppHeader(
                             tint = GoldPrimary,
                             modifier = Modifier
                                 .size(20.dp)
-                                .clickable(onClick = onSearchSubmit)
+                                .clickable(onClick = { submitAndDismiss() })
                         )
                     },
                     trailingIcon = {
@@ -345,7 +367,7 @@ fun AppHeader(
                             }
 
                             IconButton(
-                                onClick = onSearchSubmit,
+                                onClick = { submitAndDismiss() },
                                 modifier = Modifier
                                     .size(32.dp)
                                     .testTag("search_submit_btn")
@@ -373,7 +395,7 @@ fun AppHeader(
                     ),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() })
+                    keyboardActions = KeyboardActions(onSearch = { submitAndDismiss() })
                 )
             }
         }
