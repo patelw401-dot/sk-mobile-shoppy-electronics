@@ -128,6 +128,7 @@ jobs:
 
       - name: Build Signed Release APK
         env:
+          PRODUCTION_ORDER_API: https://sk-mobile-production.patelw401.workers.dev
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
