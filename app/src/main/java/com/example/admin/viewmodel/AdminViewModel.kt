@@ -539,14 +539,15 @@ class AdminViewModel(
     // Repair actions
     fun updateRepairStatus(bookingId: String, newStatus: String, newCost: String? = null) {
         viewModelScope.launch {
-            dataService.updateRepairStatus(bookingId, newStatus, newCost)
+            val result = dataService.updateRepairStatus(bookingId, newStatus, newCost)
+            val confirmed = result.getOrElse { error ->
+                _uiState.update { it.copy(toastMessage = "Repair update failed: ${error.message}") }
+                return@launch
+            }
             _uiState.update { state ->
                 val updated = state.repairs.map {
                     if (it.bookingId == bookingId) {
-                        it.copy(
-                            status = newStatus,
-                            estimatedCost = newCost ?: it.estimatedCost
-                        )
+                        confirmed
                     } else it
                 }
                 state.copy(repairs = updated, toastMessage = "Repair $bookingId updated to $newStatus")

@@ -93,7 +93,11 @@ fun AdminOrdersScreen(
     // Status Transition & Audit Note Dialog
     if (orderToUpdateStatus != null) {
         val targetOrder = orderToUpdateStatus!!
-        val permittedStatuses = OrderTrackingStage.getPermittedNextStatuses(targetOrder.status)
+        val current = OrderTrackingStage.fromStatus(targetOrder.status)
+        val permittedStatuses = OrderTrackingStage.getPermittedNextStatuses(targetOrder.status).filter {
+            com.example.BuildConfig.ORDER_API.isBlank() || it == "Cancelled" ||
+                OrderTrackingStage.fromStatus(it).stageIndex == current.stageIndex + 1
+        }
         var selectedNextStatus by remember(targetOrder.orderId, targetOrder.status) {
             mutableStateOf(permittedStatuses.firstOrNull() ?: "")
         }

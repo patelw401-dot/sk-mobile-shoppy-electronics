@@ -633,7 +633,7 @@ class FirestoreDataService(
             val totalAmount = doc.getLong("total")?.toInt() ?: (subtotal + deliveryFee)
             val deliveryOption = doc.getString("deliveryMethod") ?: doc.getString("deliveryType") ?: "Standard Delivery"
             val paymentMethod = doc.getString("paymentMethod") ?: "Cash on Delivery"
-            val status = doc.getString("orderStatus") ?: "Pending"
+            val status = doc.getString("orderStatus") ?: doc.getString("status") ?: "Pending"
             val orderDate = doc.getString("orderDate") ?: "Today"
 
             // Reconstruct cart items if available
@@ -795,7 +795,7 @@ class FirestoreDataService(
         val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: error("Sign in first.")
         val token = user.getIdToken(false).await().token ?: error("Authentication unavailable.")
         return kotlinx.coroutines.withContext(Dispatchers.IO) {
-            val path = when (name) { "createStoreOrder" -> "/orders"; "cancelStoreOrder" -> "/orders/cancel"; "createRepair" -> "/repairs"; "updateRepairStatus" -> "/repairs/status"; else -> error("Unsupported operation") }
+            val path = when (name) { "createStoreOrder" -> "/orders"; "cancelStoreOrder" -> "/orders/cancel"; "updateOrderStatus" -> "/orders/status"; "createRepair" -> "/repairs"; "updateRepairStatus" -> "/repairs/status"; else -> error("Unsupported operation") }
             val url = java.net.URI("https", null, uri.host, uri.port, path, null, null).toString()
             val moshi = com.squareup.moshi.Moshi.Builder().build()
             val adapter = moshi.adapter(Any::class.java)
@@ -860,14 +860,27 @@ class FirestoreDataService(
         )
 
         return try {
-            val docRef = firestore.collection(COLLECTION_ORDERS).document(id)
-            docRef.update(
-                mapOf(
-                    "orderStatus" to status,
-                    "updatedAt" to System.currentTimeMillis(),
-                    "statusHistory" to FieldValue.arrayUnion(newEntry.toMap())
-                )
-            ).await()
+            if (com.example.BuildConfig.ORDER_API.isNotBlank()) {
+                val stage = when (OrderTrackingStage.fromStatus(status)) {
+                    OrderTrackingStage.ORDER_CONFIRMED -> "Confirmed"
+                    OrderTrackingStage.PREPARING -> "Processing"
+                    OrderTrackingStage.OUT_FOR_DELIVERY -> "Shipped"
+                    OrderTrackingStage.DELIVERED -> "Delivered"
+                    else -> error("Unsupported order status")
+                }
+                val result = callCustomerOrder("updateOrderStatus",
+                    mapOf("orderId" to id, "status" to stage, "note" to note)) as? Map<*, *>
+                check(result?.get("orderId") == id && result?.get("orderStatus") == stage) { "Missing status confirmation" }
+            } else {
+                val docRef = firestore.collection(COLLECTION_ORDERS).document(id)
+                docRef.update(
+                    mapOf(
+                        "orderStatus" to status,
+                        "updatedAt" to System.currentTimeMillis(),
+                        "statusHistory" to FieldValue.arrayUnion(newEntry.toMap())
+                    )
+                ).await()
+            }
 
             val existing = _ordersFlow.value.find { it.id == id }
             val updated = existing?.copy(
@@ -897,7 +910,7 @@ class FirestoreDataService(
             localStorage.saveOrders(list)
 
             val custId = updated.customerUid.ifBlank { updated.customerId }
-            if (custId.isNotBlank()) {
+            if (custId.isNotBlank() && com.example.BuildConfig.ORDER_API.isBlank()) {
                 val notif = AppNotification.createOrderNotification(updated.orderId, custId, status, updated.orderDate)
                 serviceScope.launch { createNotification(notif) }
             }

@@ -56,7 +56,10 @@ export async function cancelOrder(db,uid,input,claims={}){
    for(const i of o.items){const k=id(i.id);if(!Number.isSafeInteger(i.quantity)||i.quantity<1)throw new Error("Invalid stored quantity");quantities.set(k,(quantities.get(k)||0)+i.quantity)}
    for(const [k,q] of quantities){const p=await get("products",k);if(!p)throw new Error("Missing product");const stock=unpack(p).stock;if(!Number.isSafeInteger(stock)||stock<0||!Number.isSafeInteger(stock+q))throw new Error("Invalid stock");writes.push(patch(db.name("products",k),{stock:stock+q,inStock:true}))}
   }
-  const now=Date.now();writes.push(patch(db.name("orders",key),{orderStatus:"Cancelled",status:"Cancelled",cancellationReason:reason,updatedAt:now,stockDeducted:false,statusHistory:[...(o.statusHistory||[]),{status:"Cancelled",timestamp:now,note:reason,updatedBy:admin?"Admin":"Customer"}]}));
+  const now = Date.now();
+  const update = patch(db.name("orders", key), {orderStatus:"Cancelled",status:"Cancelled",cancellationReason:reason,updatedAt:now,stockDeducted:false});
+  appendHistory(update, doc, {status:"Cancelled",timestamp:now,note:reason,updatedBy:admin?"Admin":"Customer"});
+  writes.push(update);
   writes.push(orderNotification(db,o.customerId,key,"Cancelled",now,o));
   return {writes,result:{cancelled:true}};
  });
@@ -95,12 +98,13 @@ export async function updateOrderStatus(db, uid, input, claims) {
   const write = patch(db.name("orders", orderId), {
    status: input.status, orderStatus: input.status, updatedAt: now, lastUpdatedBy: claims.email
   });
-  // Preserve existing Firestore value types when appending a history entry.
-  const history = doc.fields.statusHistory?.arrayValue?.values || [];
-  write.update.fields.statusHistory = { arrayValue: { values: [...history,
-   encode({ status: input.status, timestamp: now, updatedBy: "Admin", note: "Status updated" })
-  ] } };
-  write.updateMask.fieldPaths.push("statusHistory");
+  appendHistory(write, doc, {status: input.status, timestamp: now, updatedBy: "Admin", note: text(input.note, 500) || "Status updated"});
   return { writes: [write, orderNotification(db,order.customerId,orderId,input.status,now,order)], result };
  });
+}
+
+function appendHistory(write, doc, entry) {
+ const history = doc.fields.statusHistory?.arrayValue?.values || [];
+ write.update.fields.statusHistory = {arrayValue: {values: [...history, encode(entry)]}};
+ write.updateMask.fieldPaths.push("statusHistory");
 }
