@@ -71,6 +71,119 @@ service cloud.firestore {
     // The order functions create orders and release stock on cancellation.
     match /orders/{orderId} {
       allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
+      // Owner-only delivery scheduling; no status, stock or payment changes.
+      allow update: if isAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estimatedDeliveryDate']) &&
+        !(resource.data.get('orderStatus', resource.data.get('status', '')) in ['Cancelled', 'Delivered']) &&
+        request.resource.data.estimatedDeliveryDate is string &&
+        request.resource.data.estimatedDeliveryDate.matches('^[0-9]{2} [A-Za-z]{3} [0-9]{4}, [0-9]{2}:[0-9]{2} (AM|PM) IST
+      allow create, delete: if false;
+      allow update: if isAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'orderStatus', 'status', 'updatedAt', 'statusHistory', 'adminNote', 'lastUpdatedBy',
+          'paymentStatus', 'paymentCollectedAt', 'paymentCollectedBy'
+        ]) &&
+        (request.resource.data.get('orderStatus', '') == resource.data.get('orderStatus', '') ||
+          (request.resource.data.orderStatus != 'Cancelled' &&
+            !(resource.data.get('orderStatus', '') in ['Cancelled', 'Delivered']))) &&
+        (request.resource.data.get('status', '') == resource.data.get('status', '') ||
+          (request.resource.data.status != 'Cancelled' &&
+            !(resource.data.get('orderStatus', resource.data.get('status', '')) in ['Cancelled', 'Delivered']))) &&
+        (request.resource.data.get('paymentStatus', '') == resource.data.get('paymentStatus', '') ||
+          (request.resource.data.paymentStatus == 'Paid' &&
+            request.resource.data.paymentCollectedBy == request.auth.uid &&
+            request.resource.data.paymentCollectedAt == request.time &&
+            resource.data.get('orderStatus', '') != 'Cancelled'));
+    }
+
+    // Repair Bookings:
+    // 1. Only authenticated customers can create repair bookings associated with their own Firebase UID.
+    // 2. Strict validation of customerId == request.auth.uid, required fields, and permitted initial statuses.
+    // 3. Customers can read only their own bookings.
+    // 4. Customers CANNOT update or delete bookings (repairStatus, estimatedCost, notes are protected).
+    // 5. Admins have full access.
+    match /repairBookings/{repairBookingId} {
+      allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
+      allow create: if isAdmin() || (
+        isAuthenticated() &&
+        request.resource.data.customerId == request.auth.uid &&
+        request.resource.data.keys().hasOnly([
+          'id', 'customerId', 'customerName', 'phone', 'brand', 'model', 'problem',
+          'pickupRequired', 'address', 'preferredDate', 'preferredSlot', 'estimatedCost',
+          'repairStatus', 'notes', 'createdAt'
+        ]) &&
+        request.resource.data.customerName is string && request.resource.data.customerName.size() > 0 &&
+        request.resource.data.phone is string && request.resource.data.phone.size() >= 10 &&
+        request.resource.data.brand is string && request.resource.data.brand.size() > 0 &&
+        request.resource.data.model is string && request.resource.data.model.size() > 0 &&
+        request.resource.data.problem is string && request.resource.data.problem.size() > 0 &&
+        request.resource.data.repairStatus in ['Requested', 'Submitted Successfully', 'Appointment Booked', 'Pickup Scheduled', 'Pending']
+      );
+      allow update, delete: if isAdmin();
+    }
+
+    // Old Phone Exchange is Coming Soon. Preserve existing records and admin access.
+    match /oldPhoneRequests/{oldPhoneRequestId} {
+      allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
+      allow create: if false;
+      allow update, delete: if isAdmin();
+    }
+
+    // Customers:
+    // 1. User can read and update their own profile only.
+    // 2. Customers cannot modify another customer's document or set themselves as admin.
+    // 3. Customer documents can only be deleted by admins.
+    match /customers/{customerId} {
+      allow read: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId);
+      allow create, update: if isAdmin() || (
+        isAuthenticated() &&
+        request.auth.uid == customerId &&
+        (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false) &&
+        (!('role' in request.resource.data) || request.resource.data.role != 'admin')
+      );
+      allow delete: if isAdmin();
+
+      // Notifications Subcollection:
+      // Customers can read, update (mark as read), and delete their own notifications.
+      // Admins have full access.
+      match /notifications/{notificationId} {
+        allow read, delete: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId);
+        allow create: if isAdmin() || (!notificationId.matches("SERVER_.*") && isAuthenticated() && request.auth.uid == customerId && request.resource.data.customerId == customerId);
+        allow update: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) &&
+          request.resource.data.isRead == true);
+      }
+    }
+
+    // Root notifications collection (fallback matching)
+    match /notifications/{notificationId} {
+      allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
+      allow create: if isAdmin() || (!notificationId.matches("SERVER_.*") && isAuthenticated() && request.resource.data.customerId == request.auth.uid);
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) &&
+        request.resource.data.isRead == true);
+    }
+
+    // Store Settings (including shop_info, store_config, and repair_pricing): Public read; Only admins can modify store configurations
+    match /settings/{settingId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Repair Services Pricing: Public read; Only admins can modify prices
+    match /repair_services/{serviceId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Default deny for everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+);
       allow create, delete: if false;
       allow update: if isAdmin() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
