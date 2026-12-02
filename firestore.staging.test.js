@@ -1,6 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const firebase = require("firebase/compat/app");
+require("firebase/compat/firestore");
 const { initializeTestEnvironment, assertFails, assertSucceeds } = require("@firebase/rules-unit-testing");
 
 test("staging Orders Management and customer history permissions", async t => {
@@ -44,6 +46,35 @@ test("staging Orders Management and customer history permissions", async t => {
   assert.equal((await assertSucceeds(customer.where("customerId", "==", "customer").get())).size, 1);
   await assertFails(customer.get());
   await assertFails(orders("stranger").where("customerId", "==", "customer").get());
+});
+
+test("staging review submissions stay pending until verified store owner approves", async t => {
+  const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
+  const env = await initializeTestEnvironment({
+    projectId: "demo-staging-product-reviews",
+    firestore: {host, port:Number(port), rules:fs.readFileSync("firestore.staging.rules", "utf8")},
+  });
+  t.after(() => env.cleanup());
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(ctx => ctx.firestore().doc("products/prod_1").set({name:"Test accessory"}));
+  const alice = env.authenticatedContext("alice",{firebase:{sign_in_provider:"google.com"}}).firestore();
+  const owner = env.authenticatedContext("owner",{
+    email_verified:true,email:"skmobileshoppyandelectronics@gmail.com"
+  }).firestore();
+  const guest = env.unauthenticatedContext().firestore();
+  const path="reviews/prod_1_alice";
+  const payload = {
+    productId:"prod_1", customerId:"alice", author:"Alice",
+    rating:5, comment:"Very good", isApproved:false,
+    createdAt:firebase.firestore.FieldValue.serverTimestamp()
+  };
+  await assertFails(guest.doc(path).set(payload));
+  await assertFails(alice.doc(path).set({...payload,isApproved:true}));
+  await assertSucceeds(alice.doc(path).set(payload));
+  await assertFails(guest.doc(path).get());
+  await assertFails(alice.doc(path).update({isApproved:true}));
+  await assertSucceeds(owner.doc(path).update({isApproved:true}));
+  await assertSucceeds(guest.doc(path).get());
 });
 
 test("staging notification ownership and immutable content", async t => {
