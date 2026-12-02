@@ -25,6 +25,20 @@ jobs:
         with:
           persist-credentials: false
 
+      # Anchor the build while its workflow revision is still at the branch tip.
+      # Publishing later uses this tag even if another push advances the branch.
+      - name: Tag staging source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="staging-$GITHUB_RUN_NUMBER"
+          refs="repos/$GITHUB_REPOSITORY/git"
+          if ! gh api "$refs/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" --silent; then
+            # A retry may reuse the tag only for the exact same source.
+            test "$(gh api "$refs/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          fi
+
       - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9
         with:
           distribution: temurin
@@ -107,7 +121,7 @@ jobs:
             python3 -c 'import json,os; assert int(json.load(open("previous-version.json"))["versionCode"]) < int(os.environ["VERSION_CODE"]), "Refusing non-increasing update version"'
           fi
           echo "Creating staging prerelease for existing commit $GITHUB_SHA"
-          gh release create "staging-$VERSION_CODE" staging.apk app-version.json --target "$GITHUB_SHA" --prerelease --latest=false --title "Staging $VERSION_CODE" --notes "Testing only; not a production release."
+          gh release create "staging-$VERSION_CODE" staging.apk app-version.json --verify-tag --prerelease --latest=false --title "Staging $VERSION_CODE" --notes "Testing only; not a production release."
           gh release view staging-update >/dev/null 2>&1 || gh release create staging-update --target "$GITHUB_SHA" --prerelease --latest=false --title "Staging update channel" --notes "Testing only"
           echo "Updating staging manifest"
           gh release upload staging-update app-version.json --clobber
