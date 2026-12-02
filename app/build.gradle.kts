@@ -22,6 +22,11 @@ android {
     versionName = envVersionName
     val stagingApi = System.getenv("STAGING_ORDER_API")?.trim().orEmpty()
     require(stagingApi.isEmpty() || stagingApi == "https://sk-mobile-shoppy-electronics.patelw401.workers.dev")
+    val productionApi = System.getenv("PRODUCTION_ORDER_API")?.trim().orEmpty()
+    require(productionApi.isEmpty() || productionApi == "https://sk-mobile-production.patelw401.workers.dev")
+    require(stagingApi.isEmpty() || productionApi.isEmpty())
+    buildConfigField("String", "PRODUCTION_ORDER_API", "\"" + productionApi + "\"")
+    buildConfigField("String", "ORDER_API", "\"" + stagingApi.ifBlank { productionApi } + "\"")
     buildConfigField("String", "STAGING_ORDER_API", "\"" + stagingApi + "\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
