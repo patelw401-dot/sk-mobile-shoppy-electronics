@@ -62,6 +62,7 @@ import com.example.model.ProductCategory
 import com.example.ui.components.ProductCard
 import com.example.ui.components.ProductVisualBox
 import com.example.ui.components.formatInr
+import java.util.Locale
 import androidx.compose.foundation.BorderStroke
 import com.example.ui.theme.LightBlueBg
 import com.example.ui.theme.LightBlueText
@@ -90,8 +91,18 @@ fun ProductDetailScreen(
     var spinDrag by remember(product.id) { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var showSpin by remember(product.id) { androidx.compose.runtime.mutableStateOf(false) }
     val galleryAngles = listOf("Front View", "Back View", "Side Angle", "Package Box")
-    val validSpecifications = remember(product.specifications) {
-        product.specifications.filter { (key, value) -> key.isNotBlank() && value.isNotBlank() }
+    // Never present seed/demo phone specifications as real specifications for a catalog item.
+    // Keep genuine merchant-entered fields; this affects display, not stored product data.
+    val validSpecifications = remember(product.id, product.specifications) {
+        val knownDemoValues = listOf(
+            "rapid super fast charge", "high-efficiency multi-core chipset",
+            "5g dual sim", "latest android with official updates",
+            "ultra-clear high-resolution sensor", "120hz fluid amoled"
+        )
+        product.specifications.filter { (key, value) ->
+            key.isNotBlank() && value.isNotBlank() &&
+                knownDemoValues.none { phrase -> value.lowercase(Locale.ROOT).contains(phrase) }
+        }
     }
 
     Column(
