@@ -90,8 +90,31 @@ fun ProductDetailScreen(
     var spinDrag by remember(product.id) { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var showSpin by remember(product.id) { androidx.compose.runtime.mutableStateOf(false) }
     val galleryAngles = listOf("Front View", "Back View", "Side Angle", "Package Box")
-    val validSpecifications = remember(product.specifications) {
-        product.specifications.filter { (key, value) -> key.isNotBlank() && value.isNotBlank() }
+    val validSpecifications = remember(product.id, product.specifications) {
+        val specs = product.specifications.filter { (key, value) ->
+            key.isNotBlank() && value.isNotBlank()
+        }
+        // Some seeded catalog products contain a copied generic dual-port charger
+        // specification sheet (even on unrelated products). Never advertise it
+        // as real product information. Genuine product-specific specs are retained.
+        val chargerTemplateKeys = setOf(
+            "port type", "input", "charging power", "output",
+            "compatibility", "fast charging", "cable included"
+        )
+        val templateMatchCount = specs.keys.count {
+            it.trim().lowercase(java.util.Locale.ROOT) in chargerTemplateKeys
+        }
+        val hasCopiedChargerTemplate = templateMatchCount >= 5 &&
+            specs.values.any { it.contains("GaN III", ignoreCase = true) ||
+                it.contains("65W Max Power Delivery", ignoreCase = true) }
+        val seedPhrases = listOf(
+            "rapid super fast charge", "high-efficiency multi-core chipset",
+            "5g dual sim", "latest android with official updates",
+            "ultra-clear high-resolution sensor", "120hz fluid amoled"
+        )
+        if (hasCopiedChargerTemplate) emptyMap() else specs.filterValues { value ->
+            seedPhrases.none { value.contains(it, ignoreCase = true) }
+        }
     }
 
     Column(
