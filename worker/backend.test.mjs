@@ -70,6 +70,18 @@ test('only the verified owner can advance status, atomically and once per stage'
  assert.equal(db.data.get('products/p').stock, 3);
 });
 
+test('verified owner can skip forward stages but never regress or deliver new orders directly', async () => {
+ const db = fakeDb();
+ await createOrder(db, 'customer', input);
+ const owner = {email:'skmobileshoppyandelectronics@gmail.com',email_verified:true};
+ const update = status => updateOrderStatus(db, 'owner', {orderId:'o',status}, owner);
+ await assert.rejects(update('Delivered'), /transition/);
+ await update('Processing');
+ await update('Delivered');
+ assert.equal(db.data.get('orders/o').orderStatus, 'Delivered');
+ await assert.rejects(update('Confirmed'), /transition/);
+});
+
 test('legacy pending order can be confirmed and then cancelled only once', async () => {
  const db = fakeDb();
  await createOrder(db, 'customer', input);

@@ -61,10 +61,23 @@ service cloud.firestore {
     match /reviews/{reviewId} {
       allow read: if isAdmin() || resource.data.isApproved == true;
       allow create: if isAuthenticated() &&
-        request.resource.data.author is string && request.resource.data.author.size() > 0 &&
-        request.resource.data.comment is string && request.resource.data.comment.size() > 0 &&
-        (!('rating' in request.resource.data) || (request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5)) &&
-        (!('isApproved' in request.resource.data) || request.resource.data.isApproved == false);
+        request.resource.data.keys().hasOnly([
+          'productId', 'customerId', 'author', 'rating', 'comment', 'isApproved', 'createdAt'
+        ]) &&
+        request.resource.data.productId is string &&
+        request.resource.data.productId.size() > 0 &&
+        request.resource.data.productId.size() <= 128 &&
+        request.resource.data.customerId == request.auth.uid &&
+        reviewId == request.resource.data.productId + '_' + request.auth.uid &&
+        exists(/databases/$(database)/documents/products/$(request.resource.data.productId)) &&
+        request.resource.data.author is string &&
+        request.resource.data.author.size() > 0 && request.resource.data.author.size() <= 100 &&
+        request.resource.data.comment is string &&
+        request.resource.data.comment.size() > 0 && request.resource.data.comment.size() <= 1000 &&
+        request.resource.data.rating is int &&
+        request.resource.data.rating >= 1 && request.resource.data.rating <= 5 &&
+        request.resource.data.isApproved == false &&
+        request.resource.data.createdAt == request.time;
       allow update, delete: if isAdmin();
     }
 

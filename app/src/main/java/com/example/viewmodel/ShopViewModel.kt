@@ -71,7 +71,7 @@ data class ShopUiState(
     val products: List<Product> = MockData.products,
     val repairServices: List<RepairService> = MockData.repairServices,
     val shopInfo: ShopSettings = ShopSettings(),
-    val reviews: List<CustomerReview> = MockData.customerReviews,
+    val reviews: List<CustomerReview> = emptyList(),
     val cartItems: List<CartItem> = emptyList(),
     val selectedProduct: Product? = null,
     val selectedCategory: ProductCategory = ProductCategory.ALL,

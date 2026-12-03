@@ -100,7 +100,7 @@ class AdminViewModel(
                 CategoryRecord("CAT-7", "Bluetooth", "bluetooth", ProductCategory.BLUETOOTH, true, 3),
                 CategoryRecord("CAT-8", "Accessories", "accessories", ProductCategory.ACCESSORIES, true, 3)
             ),
-            reviews = MockData.customerReviews.map { AdminReviewRecord(it, isApproved = true) },
+            reviews = emptyList(),
             payments = listOf(
                 PaymentRecord("PAY-1001", "SKM-ORD-1001", "Sachin Patil", 24999, "UPI", "Paid", "Today, 11:32 AM"),
                 PaymentRecord("PAY-1002", "SKM-ORD-1002", "Ganesh Kulkarni", 1998, "Cash on Delivery", "Pending", "Today, 09:15 AM"),
@@ -219,6 +219,19 @@ class AdminViewModel(
                     }
                 } else {
                     _uiState.update { it.copy(reels = emptyList()) }
+                }
+            }
+        }
+
+        // Only an authorized owner may observe unpublished customer reviews.
+        viewModelScope.launch {
+            _uiState.map { it.isAuthenticated }.distinctUntilChanged().collectLatest { authenticated ->
+                if (authenticated) {
+                    dataService.observeAdminReviews().collect { records ->
+                        _uiState.update { it.copy(reviews = records) }
+                    }
+                } else {
+                    _uiState.update { it.copy(reviews = emptyList()) }
                 }
             }
         }
@@ -670,11 +683,27 @@ class AdminViewModel(
 
     // Review actions
     fun toggleReviewApproval(reviewId: String) {
-        _uiState.update { state ->
-            val updated = state.reviews.map {
-                if (it.review.id == reviewId) it.copy(isApproved = !it.isApproved) else it
-            }
-            state.copy(reviews = updated, toastMessage = "Review status updated!")
+        val current = _uiState.value.reviews.find { it.review.id == reviewId } ?: return
+        viewModelScope.launch {
+            val result = dataService.setReviewApproval(reviewId, !current.isApproved)
+            result.fold(
+                onSuccess = { _uiState.update { it.copy(toastMessage = "Review moderation saved") } },
+                onFailure = { error ->
+                    _uiState.update { it.copy(toastMessage = "Review update failed: " + error.message) }
+                }
+            )
+        }
+    }
+
+    fun rejectReview(reviewId: String) {
+        viewModelScope.launch {
+            val result = dataService.rejectReview(reviewId)
+            result.fold(
+                onSuccess = { _uiState.update { it.copy(toastMessage = "Review rejected") } },
+                onFailure = { error ->
+                    _uiState.update { it.copy(toastMessage = "Review rejection failed: " + error.message) }
+                }
+            )
         }
     }
 

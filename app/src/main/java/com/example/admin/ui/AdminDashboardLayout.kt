@@ -313,7 +313,8 @@ fun AdminDashboardLayout(
                     AdminTab.REVIEWS -> {
                         AdminReviewsScreen(
                             reviews = uiState.reviews,
-                            onToggleApproval = { id -> adminViewModel.toggleReviewApproval(id) }
+                            onToggleApproval = { id -> adminViewModel.toggleReviewApproval(id) },
+                            onReject = { id -> adminViewModel.rejectReview(id) }
                         )
                     }
 

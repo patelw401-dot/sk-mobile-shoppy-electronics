@@ -316,6 +316,8 @@ private fun SKMobileMainContent(
                                 product = product,
                                 relatedProducts = shopUiState.products.filter { it.category == product.category && it.id != product.id },
                                 shopInfo = shopUiState.shopInfo,
+                                isCustomerAuthenticated = shopUiState.isCustomerAuthenticated,
+                                onLoginClick = { shopViewModel.setLoginSheetVisible(true) },
                                 onAddToCart = { prod -> shopViewModel.addToCart(prod) },
                                 onBuyNow = { prod ->
                                     shopViewModel.buyNow(prod)

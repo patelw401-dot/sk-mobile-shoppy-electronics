@@ -5,6 +5,8 @@ const {
 } = require("@firebase/rules-unit-testing");
 const { test, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
+const firebase = require("firebase/compat/app");
+require("firebase/compat/firestore");
 
 let testEnv;
 const PROJECT_ID = "demo-no-project";
@@ -481,6 +483,40 @@ test("Only published reels and approved reviews are public", async () => {
   await assertFails(publicDb.collection("reviews").doc("pending").get());
   await assertFails(customerDb.collection("reels").doc("public").update({ likesCount: 50 }));
   await assertSucceeds(customerDb.collection("reels").doc("public").update({ likesCount: 1 }));
+});
+
+test("product reviews must belong to the signer, start pending and require owner approval", async () => {
+  const customer = testEnv.authenticatedContext(ALICE_UID, {
+    firebase: { sign_in_provider: "google.com" },
+  }).firestore();
+  const other = testEnv.authenticatedContext(BOB_UID).firestore();
+  const owner = testEnv.authenticatedContext("owner_uid", {
+    email: "skmobileshoppyandelectronics@gmail.com", email_verified: true,
+  }).firestore();
+  const guest = testEnv.unauthenticatedContext().firestore();
+  const ref = customer.collection("reviews").doc("prod_1_" + ALICE_UID);
+  const payload = {
+    productId: "prod_1", customerId: ALICE_UID, author: "Alice",
+    rating: 4, comment: "A real customer review", isApproved: false,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+  };
+  await assertFails(guest.collection("reviews").doc(ref.id).set(payload));
+  await assertFails(customer.collection("reviews").doc("unbound_id").set(payload));
+  await assertFails(customer.collection("reviews").doc("missing_" + ALICE_UID).set({...payload, productId:"missing"}));
+  await assertFails(ref.set({...payload, customerId: BOB_UID}));
+  await assertFails(ref.set({...payload, rating: 6}));
+  await assertFails(ref.set({...payload, isApproved: true}));
+  await assertSucceeds(ref.set(payload));
+  await assertFails(guest.collection("reviews").doc(ref.id).get());
+  await assertFails(other.collection("reviews").doc(ref.id).get());
+  await assertFails(ref.update({comment: "changed"}));
+  await assertSucceeds(owner.collection("reviews").doc(ref.id).update({isApproved: true}));
+  await assertSucceeds(guest.collection("reviews").doc(ref.id).get());
+  const publicReviews = await assertSucceeds(
+    guest.collection("reviews").where("productId", "==", "prod_1")
+      .where("isApproved", "==", true).get()
+  );
+  require("node:assert/strict").equal(publicReviews.size, 1);
 });
 
 test("Google customer order history queries are restricted to the signed-in UID", async () => {

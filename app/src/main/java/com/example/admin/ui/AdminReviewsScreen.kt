@@ -43,6 +43,7 @@ import com.example.ui.theme.ShopPrimaryBlue
 fun AdminReviewsScreen(
     reviews: List<AdminReviewRecord>,
     onToggleApproval: (String) -> Unit,
+    onReject: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -97,7 +98,7 @@ fun AdminReviewsScreen(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = if (item.isApproved) "Approved" else "Hidden",
+                                text = if (item.isApproved) "Approved" else "Pending / Hidden",
                                 color = if (item.isApproved) Color(0xFF166534) else Color(0xFF991B1B),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -140,6 +141,15 @@ fun AdminReviewsScreen(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                             ) {
                                 Text("Approve Review", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = { onReject(rev.id) },
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFDC2626)),
+                                modifier = Modifier.height(32.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                            ) {
+                                Text("Reject", fontSize = 11.sp, color = Color(0xFFDC2626))
                             }
                         }
                     }

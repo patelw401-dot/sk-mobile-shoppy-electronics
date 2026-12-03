@@ -388,7 +388,7 @@ class LocalDataService(
     }
 
     // --- REVIEWS, CATEGORIES & SETTINGS ---
-    override suspend fun getReviews(): List<CustomerReview> = MockData.customerReviews
+    override suspend fun getReviews(): List<CustomerReview> = emptyList()
 
     override fun observeCategories(): Flow<List<CategoryRecord>> = _categoriesFlow.asStateFlow()
 

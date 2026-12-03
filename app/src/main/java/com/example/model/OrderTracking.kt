@@ -64,7 +64,7 @@ enum class OrderTrackingStage(
         fun getPermittedNextStatuses(currentStatus: String): List<String> {
             val currentStage = fromStatus(currentStatus)
             return when (currentStage) {
-                ORDER_PLACED -> listOf("Order Confirmed", "Preparing / Packed", "Cancelled")
+                ORDER_PLACED -> listOf("Order Confirmed", "Preparing / Packed", "Shipped / Out for Delivery", "Cancelled")
                 ORDER_CONFIRMED -> listOf("Preparing / Packed", "Shipped / Out for Delivery", "Delivered", "Cancelled")
                 PREPARING -> listOf("Shipped / Out for Delivery", "Delivered", "Cancelled")
                 OUT_FOR_DELIVERY -> listOf("Delivered", "Cancelled")

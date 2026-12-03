@@ -99,11 +99,8 @@ fun AdminOrdersScreen(
     // Status Transition & Audit Note Dialog
     if (orderToUpdateStatus != null) {
         val targetOrder = orderToUpdateStatus!!
-        val current = OrderTrackingStage.fromStatus(targetOrder.status)
-        val permittedStatuses = OrderTrackingStage.getPermittedNextStatuses(targetOrder.status).filter {
-            com.example.BuildConfig.ORDER_API.isBlank() || it == "Cancelled" ||
-                OrderTrackingStage.fromStatus(it).stageIndex == current.stageIndex + 1
-        }
+        // Display every safe forward transition. Server enforces the same no-regression rule.
+        val permittedStatuses = OrderTrackingStage.getPermittedNextStatuses(targetOrder.status)
         var selectedNextStatus by remember(targetOrder.orderId, targetOrder.status) {
             mutableStateOf(permittedStatuses.firstOrNull() ?: "")
         }
@@ -122,7 +119,9 @@ fun AdminOrdersScreen(
                 )
             },
             text = {
-                Column {
+                Column(
+                    modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())
+                ) {
                     Text(
                         text = "Current Status: ${targetOrder.status}",
                         fontWeight = FontWeight.SemiBold,
