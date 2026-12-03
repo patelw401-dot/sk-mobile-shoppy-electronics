@@ -28,6 +28,7 @@ interface DataService {
     suspend fun deleteProduct(id: String): Result<Boolean>
 
     // --- ORDERS ---
+    fun observeOrderSyncError(): Flow<String?> = kotlinx.coroutines.flow.flowOf(null)
     fun observeOrders(): Flow<List<ShopOrder>>
     fun observeCustomerOrders(customerId: String): Flow<List<ShopOrder>>
     suspend fun getOrders(): List<ShopOrder>
