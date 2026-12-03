@@ -79,6 +79,7 @@ class FirestoreDataService(
     // In-memory state flows for real-time reactivity
     private val _productsFlow = MutableStateFlow<List<Product>>(localStorage.loadProducts().ifEmpty { MockData.products })
     private val _ordersFlow = MutableStateFlow<List<ShopOrder>>(localStorage.loadOrders())
+    private val _orderSyncError = MutableStateFlow<String?>(null)
     private val _repairsFlow = MutableStateFlow<List<RepairBooking>>(emptyList())
     private val _oldPhonesFlow = MutableStateFlow<List<SellRequest>>(localStorage.loadSellRequests())
     private val _reelsFlow = MutableStateFlow<List<ReelItem>>(localStorage.loadReels().ifEmpty { MockData.defaultReels })
@@ -140,6 +141,8 @@ class FirestoreDataService(
     private fun detachAdminListeners() {
         ordersListener?.remove()
         ordersListener = null
+        _ordersFlow.value = emptyList()
+        _orderSyncError.value = null
         repairsListener?.remove()
         repairsListener = null
         _repairsFlow.value = emptyList()
@@ -602,13 +605,17 @@ class FirestoreDataService(
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     Log.w(TAG, "Orders listener error", error)
-                    if (_ordersFlow.value.isEmpty()) {
-                        _ordersFlow.value = localStorage.loadOrders()
+                    _orderSyncError.value = if (error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        "Orders sync denied. Sign in using the verified shop-owner account."
+                    } else {
+                        "Orders sync failed. Check internet and reopen Admin Orders."
                     }
+                    _ordersFlow.value = emptyList() // Never present cached orders as a live admin feed.
                     return@addSnapshotListener
                 }
 
                 if (snapshot != null) {
+                    _orderSyncError.value = null
                     val orderList = snapshot.documents.mapNotNull { parseShopOrder(it) }
                     _ordersFlow.value = orderList
                     localStorage.saveOrders(orderList)
@@ -737,6 +744,7 @@ class FirestoreDataService(
         }
     }
 
+    override fun observeOrderSyncError(): Flow<String?> = _orderSyncError.asStateFlow()
     override fun observeOrders(): Flow<List<ShopOrder>> = _ordersFlow.asStateFlow()
 
     override fun observeCustomerOrders(customerId: String): Flow<List<ShopOrder>> = callbackFlow {
@@ -830,6 +838,13 @@ class FirestoreDataService(
             val prices = lines.associate { line ->
                 val item = line as? Map<*, *> ?: error("Order item is invalid.")
                 item["id"] to ((item["price"] as? Number)?.toInt() ?: error("Order item price is missing."))
+            }
+            // A Worker response alone is not proof that the admin's Firestore database
+            // contains this order. Read it from the same configured database, from SERVER.
+            val persisted = firestore.collection(COLLECTION_ORDERS).document(order.orderId)
+                .get(com.google.firebase.firestore.Source.SERVER).await()
+            check(persisted.exists() && persisted.getString("customerId") == order.customerUid) {
+                "Order could not be verified in the live orders database. Retry using the same order ID."
             }
             val confirmedItems = order.items.map { item ->
                 val price = prices[item.product.id] ?: error("Order item is missing.")
