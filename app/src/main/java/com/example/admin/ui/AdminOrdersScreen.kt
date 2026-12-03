@@ -82,7 +82,8 @@ fun AdminOrdersScreen(
     ordersSyncError: String? = null,
     products: List<Product> = emptyList(),
     onUpdateOrderStatus: (orderId: String, newStatus: String, note: String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetryOrdersSync: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -466,6 +467,9 @@ fun AdminOrdersScreen(
                         color = Color(0xFF9F1239),
                         modifier = Modifier.fillMaxWidth().padding(14.dp)
                     )
+                    androidx.compose.material3.TextButton(onClick = onRetryOrdersSync) {
+                        Text("Retry")
+                    }
                 }
             }
         }

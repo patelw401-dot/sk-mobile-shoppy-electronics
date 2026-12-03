@@ -11,6 +11,7 @@ import com.example.data.firebase.FirebaseConfig
 import com.example.data.service.DataService
 import com.example.data.service.DataServiceLocator
 import com.example.data.service.LocalDataService
+import com.example.data.service.OrderConfirmationException
 import com.example.model.AppNotification
 import com.example.model.CartItem
 import com.example.model.CustomerReview
@@ -854,8 +855,10 @@ class ShopViewModel(
             val result = dataService.createOrder(order)
             val confirmed = result.getOrNull()
             if (confirmed == null) {
+                val message = (result.exceptionOrNull() as? OrderConfirmationException)?.message
+                    ?: "Could not place order. Please try again."
                 _uiState.update {
-                    it.copy(isSubmittingOrder = false, toastMessage = "Could not place order. Please try again.")
+                    it.copy(isSubmittingOrder = false, toastMessage = message)
                 }
                 return@launch
             }
@@ -874,7 +877,9 @@ class ShopViewModel(
                     toastMessage = "Order placed successfully!"
                 )
             }
-            dataService.clearCart()
+            if (dataService.clearCart().isSuccess) {
+                dataService.acknowledgeOrderConfirmation(confirmed)
+            }
         }
     }
 

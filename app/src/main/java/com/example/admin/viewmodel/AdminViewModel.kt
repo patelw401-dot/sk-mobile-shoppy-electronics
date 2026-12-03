@@ -112,6 +112,10 @@ class AdminViewModel(
     )
     val uiState: StateFlow<AdminUiState> = _uiState.asStateFlow()
 
+    fun retryOrdersSync() {
+        viewModelScope.launch { dataService.retryAdminOrders() }
+    }
+
     init {
         // Collect products continuously from DataService and update category counts
         viewModelScope.launch {

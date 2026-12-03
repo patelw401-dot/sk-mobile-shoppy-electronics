@@ -98,6 +98,21 @@ class LocalStorageManager(private val context: Context? = null) {
     // ==========================================
     // ORDERS
     // ==========================================
+    fun loadPendingOrderConfirmation(uid: String): ShopOrder? =
+        prefs?.getString("pending_order_confirmation_$uid", null)?.let { saved ->
+            val order = jsonToOrder(JSONObject(saved))
+            order.copy(customerUid = uid, idempotencyKey = order.orderId,
+                paymentGatewayRef = "COD-${order.orderId}", transactionStatus = "Pending",
+                bankSettlementStatus = "Unsettled")
+        }
+
+    fun savePendingOrderConfirmation(uid: String, order: ShopOrder): Boolean =
+        prefs?.edit()?.putString("pending_order_confirmation_$uid", orderToJson(order).toString())?.commit() == true
+
+    fun clearPendingOrderConfirmation(uid: String) {
+        prefs?.edit()?.remove("pending_order_confirmation_$uid")?.commit()
+    }
+
     @Synchronized
     fun loadOrders(): List<ShopOrder> {
         cachedOrders?.let { return it.toList() }

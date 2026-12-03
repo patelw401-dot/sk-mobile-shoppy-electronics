@@ -28,6 +28,8 @@ interface DataService {
     suspend fun deleteProduct(id: String): Result<Boolean>
 
     // --- ORDERS ---
+    suspend fun retryAdminOrders() {}
+    suspend fun acknowledgeOrderConfirmation(order: ShopOrder) {}
     fun observeOrderSyncError(): Flow<String?> = kotlinx.coroutines.flow.flowOf(null)
     fun observeOrders(): Flow<List<ShopOrder>>
     fun observeCustomerOrders(customerId: String): Flow<List<ShopOrder>>
@@ -101,3 +103,5 @@ interface DataService {
     suspend fun toggleReelLike(id: String, increment: Boolean): Result<Unit>
     suspend fun incrementReelShare(id: String): Result<Unit>
 }
+
+class OrderConfirmationException(message: String) : Exception(message)

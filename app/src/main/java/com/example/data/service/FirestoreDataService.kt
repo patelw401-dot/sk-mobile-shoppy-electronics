@@ -598,6 +598,14 @@ class FirestoreDataService(
     // -------------------------------------------------------------
     // ORDERS
     // -------------------------------------------------------------
+    override suspend fun retryAdminOrders() {
+        val auth = FirebaseConfig.getAuth()
+        val user = auth.currentUser ?: return
+        if (AdminAuthService.verifyAdminAuthorization(user) && auth.currentUser?.uid == user.uid) {
+            setupOrdersListener()
+        }
+    }
+
     private fun setupOrdersListener() {
         if (FirebaseConfig.getAuth().currentUser == null) return
         ordersListener?.remove()
@@ -608,7 +616,7 @@ class FirestoreDataService(
                     _orderSyncError.value = if (error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) {
                         "Orders sync denied. Sign in using the verified shop-owner account."
                     } else {
-                        "Orders sync failed. Check internet and reopen Admin Orders."
+                        "Orders sync failed. Check your connection and tap Retry."
                     }
                     _ordersFlow.value = emptyList() // Never present cached orders as a live admin feed.
                     return@addSnapshotListener
@@ -820,8 +828,51 @@ class FirestoreDataService(
         }
     }
 
-    override suspend fun createOrder(order: ShopOrder): Result<ShopOrder> {
+    private fun checkoutDetails(order: ShopOrder) = listOf(
+        order.items.map { Triple(it.product.id, it.quantity, it.selectedColor) },
+        order.customerName, order.mobileNumber, order.address, order.city, order.state,
+        order.pinCode, order.deliveryOption, order.paymentMethod
+    )
+
+    private suspend fun verifyOrderConfirmation(order: ShopOrder) {
+        val verified = try {
+            val document = firestore.collection(COLLECTION_ORDERS).document(order.orderId)
+                .get(com.google.firebase.firestore.Source.SERVER).await()
+            document.exists() && document.getString("customerId") == order.customerUid
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Order confirmation read failed", e)
+            false
+        }
+        if (!verified) {
+            throw OrderConfirmationException("Order sent. Confirmation pending. Tap Place Order again to check the same order.")
+        }
+    }
+
+    override suspend fun acknowledgeOrderConfirmation(order: ShopOrder) {
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            if (localStorage.loadPendingOrderConfirmation(order.customerUid)?.orderId == order.orderId) {
+                localStorage.clearPendingOrderConfirmation(order.customerUid)
+            }
+        }
+    }
+
+    override suspend fun createOrder(order: ShopOrder): Result<ShopOrder> =
+        kotlinx.coroutines.withContext(Dispatchers.IO) { submitOrder(order) }
+
+    private suspend fun submitOrder(order: ShopOrder): Result<ShopOrder> {
         return try {
+            val pending = localStorage.loadPendingOrderConfirmation(order.customerUid)
+            if (pending != null) {
+                verifyOrderConfirmation(pending)
+                if (checkoutDetails(pending) != checkoutDetails(order)) {
+                    localStorage.clearPendingOrderConfirmation(order.customerUid)
+                    throw OrderConfirmationException("Previous order ${pending.orderId} is confirmed. Check My Orders before submitting your updated cart.")
+                }
+                return Result.success(pending)
+            }
+
             val items = order.items.map { item ->
                 mapOf("id" to item.product.id, "quantity" to item.quantity, "color" to item.selectedColor)
             }
@@ -839,19 +890,17 @@ class FirestoreDataService(
                 val item = line as? Map<*, *> ?: error("Order item is invalid.")
                 item["id"] to ((item["price"] as? Number)?.toInt() ?: error("Order item price is missing."))
             }
-            // A Worker response alone is not proof that the admin's Firestore database
-            // contains this order. Read it from the same configured database, from SERVER.
-            val persisted = firestore.collection(COLLECTION_ORDERS).document(order.orderId)
-                .get(com.google.firebase.firestore.Source.SERVER).await()
-            check(persisted.exists() && persisted.getString("customerId") == order.customerUid) {
-                "Order could not be verified in the live orders database. Retry using the same order ID."
-            }
             val confirmedItems = order.items.map { item ->
                 val price = prices[item.product.id] ?: error("Order item is missing.")
                 item.copy(product = item.product.copy(price = price))
             }
-            Result.success(order.copy(items = confirmedItems, subtotal = total, discount = 0,
-                deliveryFee = 0, totalAmount = total))
+            val confirmed = order.copy(items = confirmedItems, subtotal = total, discount = 0,
+                deliveryFee = 0, totalAmount = total)
+            if (!localStorage.savePendingOrderConfirmation(order.customerUid, confirmed)) {
+                Log.w(TAG, "Could not persist pending order confirmation")
+            }
+            verifyOrderConfirmation(confirmed)
+            Result.success(confirmed)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e(TAG, "createOrder failed", e)

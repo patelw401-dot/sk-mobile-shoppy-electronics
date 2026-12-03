@@ -272,6 +272,7 @@ fun AdminDashboardLayout(
                         AdminOrdersScreen(
                             orders = uiState.orders,
                             ordersSyncError = uiState.ordersSyncError,
+                            onRetryOrdersSync = adminViewModel::retryOrdersSync,
                             products = uiState.products,
                             onUpdateOrderStatus = { id, status, note -> adminViewModel.updateOrderStatus(id, status, note) }
                         )
