@@ -45,6 +45,7 @@ data class AdminUiState(
     val isSidebarOpen: Boolean = false,
     val products: List<Product> = MockData.products,
     val orders: List<ShopOrder> = emptyList(),
+    val ordersSyncError: String? = null,
     val repairs: List<RepairBooking> = emptyList(),
     val sellRequests: List<SellRequest> = emptyList(),
     val customers: List<CustomerRecord> = emptyList(),
@@ -134,6 +135,12 @@ class AdminViewModel(
                     cat.copy(productCount = count)
                 }
                 _uiState.update { it.copy(categories = enriched) }
+            }
+        }
+
+        viewModelScope.launch {
+            dataService.observeOrderSyncError().collect { message ->
+                _uiState.update { it.copy(ordersSyncError = message) }
             }
         }
 
