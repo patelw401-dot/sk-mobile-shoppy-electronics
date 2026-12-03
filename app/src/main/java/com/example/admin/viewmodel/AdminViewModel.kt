@@ -28,6 +28,7 @@ import com.google.firebase.auth.AuthResult
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.OAuthProvider
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -101,7 +102,7 @@ class AdminViewModel(
                 CategoryRecord("CAT-7", "Bluetooth", "bluetooth", ProductCategory.BLUETOOTH, true, 3),
                 CategoryRecord("CAT-8", "Accessories", "accessories", ProductCategory.ACCESSORIES, true, 3)
             ),
-            reviews = MockData.customerReviews.map { AdminReviewRecord(it, isApproved = true) },
+            reviews = emptyList(),
             payments = listOf(
                 PaymentRecord("PAY-1001", "SKM-ORD-1001", "Sachin Patil", 24999, "UPI", "Paid", "Today, 11:32 AM"),
                 PaymentRecord("PAY-1002", "SKM-ORD-1002", "Ganesh Kulkarni", 1998, "Cash on Delivery", "Pending", "Today, 09:15 AM"),
@@ -231,6 +232,15 @@ class AdminViewModel(
                 } else {
                     _uiState.update { it.copy(reels = emptyList()) }
                 }
+            }
+        }
+
+        viewModelScope.launch {
+            _uiState.map { it.isAuthenticated }.distinctUntilChanged().collectLatest { signedIn ->
+                if (!signedIn) _uiState.update { it.copy(reviews = emptyList()) }
+                else dataService.observeReviewModeration().catch {
+                    _uiState.update { it.copy(reviews = emptyList(), toastMessage = "Could not load reviews.") }
+                }.collect { reviews -> _uiState.update { it.copy(reviews = reviews) } }
             }
         }
 
@@ -681,12 +691,16 @@ class AdminViewModel(
 
     // Review actions
     fun toggleReviewApproval(reviewId: String) {
-        _uiState.update { state ->
-            val updated = state.reviews.map {
-                if (it.review.id == reviewId) it.copy(isApproved = !it.isApproved) else it
+        val review = _uiState.value.reviews.find { it.review.id == reviewId } ?: return
+        viewModelScope.launch {
+            try {
+                dataService.setReviewApproval(reviewId, !review.isApproved)
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                _uiState.update { it.copy(toastMessage = "Could not update review approval.") }
             }
-            state.copy(reviews = updated, toastMessage = "Review status updated!")
         }
+
     }
 
     // Report filter

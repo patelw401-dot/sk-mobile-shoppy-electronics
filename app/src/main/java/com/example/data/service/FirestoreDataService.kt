@@ -1436,6 +1436,24 @@ class FirestoreDataService(
     // -------------------------------------------------------------
     // REVIEWS, CATEGORIES & SETTINGS
     // -------------------------------------------------------------
+    override fun observeReviewModeration(): Flow<List<com.example.admin.model.AdminReviewRecord>> = callbackFlow {
+        val listener = firestore.collection(COLLECTION_REVIEWS).addSnapshotListener { snapshot, error ->
+            if (error != null) { close(error); return@addSnapshotListener }
+            trySend(snapshot?.documents.orEmpty().map { doc ->
+                val data = doc.data.orEmpty()
+                val review = CustomerReview(doc.id, data["author"] as? String ?: "Customer", "",
+                    (data["rating"] as? Number)?.toInt() ?: 0, "", data["comment"] as? String ?: "",
+                    false, data["productName"] as? String ?: "")
+                com.example.admin.model.AdminReviewRecord(review, isApproved = data["isApproved"] == true)
+            })
+        }
+        awaitClose { listener.remove() }
+    }
+
+    override suspend fun setReviewApproval(id: String, approved: Boolean) {
+        firestore.collection(COLLECTION_REVIEWS).document(id).update("isApproved", approved).await()
+    }
+
     override suspend fun getReviews(): List<CustomerReview> {
         return MockData.customerReviews
     }

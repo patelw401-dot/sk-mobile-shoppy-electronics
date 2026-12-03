@@ -722,67 +722,7 @@ fun ProductDetailScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Customer Reviews & Ratings",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = LightTextPrimary
-                            )
-                            Surface(
-                                color = Color(0xFFFEF3C7),
-                                shape = RoundedCornerShape(4.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Star,
-                                        contentDescription = "Star",
-                                        tint = Color(0xFFD97706),
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        text = "${product.rating} ★",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp,
-                                        color = Color(0xFF92400E)
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        listOf(
-                            Triple("Rahul K. (Udgir)", "5.0 ★", "100% genuine product. Bought directly from Udgir shop, verified bill and warranty!"),
-                            Triple("Sachin Patil", "5.0 ★", "Best pricing in town. Original seal packed with courteous service."),
-                            Triple("Pooja Deshmukh", "4.5 ★", "Works great! Exactly as described with same day delivery in Udgir.")
-                        ).forEach { (author, stars, comment) ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp)
-                                    .background(Color(0xFFF8FAFC), RoundedCornerShape(8.dp))
-                                    .padding(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(text = author, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = LightTextPrimary)
-                                    Text(text = stars, fontSize = 10.sp, color = Color(0xFFD97706), fontWeight = FontWeight.Bold)
-                                }
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(text = comment, fontSize = 11.sp, color = LightTextSecondary)
-                            }
-                        }
+                        androidx.compose.runtime.key(product.id) { ProductReviewForm(product) }
                     }
                 }
             }
@@ -859,4 +799,64 @@ fun ProductDetailScreen(
             }
         }
     }
+}
+
+
+@Composable
+private fun ProductReviewForm(product: Product) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val db = remember { com.example.data.firebase.FirebaseConfig.getFirestore(context) }
+    val reviews = remember { db.collection("reviews") }
+    var entries by remember { androidx.compose.runtime.mutableStateOf(emptyList<com.google.firebase.firestore.DocumentSnapshot>()) }
+    var message by remember { androidx.compose.runtime.mutableStateOf("") }
+    var rating by remember { mutableIntStateOf(0) }
+    var comment by remember { androidx.compose.runtime.mutableStateOf("") }
+    var submitting by remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(product.id) {
+        val listener = reviews.whereEqualTo("productId", product.id).whereEqualTo("isApproved", true)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) message = "Could not load product reviews."
+                entries = snapshot?.documents.orEmpty()
+            }
+        onDispose { listener.remove() }
+    }
+    Text("Customer Reviews & Ratings", fontWeight = FontWeight.Bold)
+    entries.forEach { entry ->
+        val data = entry.data.orEmpty()
+        Text("${data["author"] ?: "Customer"} · ${data["rating"] ?: ""} ★", fontWeight = FontWeight.SemiBold)
+        Text(data["comment"] as? String ?: "")
+    }
+    Text("Your rating")
+    Row {
+        (1..5).forEach { stars ->
+            IconButton(onClick = { rating = stars }, enabled = !submitting) {
+                Icon(Icons.Default.Star, "$stars stars", tint = if (stars <= rating) Color(0xFFD97706) else Color.LightGray)
+            }
+        }
+    }
+    androidx.compose.material3.OutlinedTextField(value = comment,
+        onValueChange = { if (it.length <= 1000) comment = it }, enabled = !submitting,
+        label = { Text("Write your review") }, modifier = Modifier.fillMaxWidth())
+    Button(enabled = !submitting && rating in 1..5 && comment.isNotBlank(), onClick = {
+        val user = com.example.data.firebase.FirebaseConfig.getAuth().currentUser
+        if (user == null) {
+            message = "Sign in to submit your review."
+        } else {
+            submitting = true
+            reviews.add(mapOf("productId" to product.id, "productName" to product.name,
+                "author" to (user.displayName?.takeIf { it.isNotBlank() } ?: "Customer"),
+                "customerId" to user.uid, "rating" to rating, "comment" to comment.trim(),
+                "isApproved" to false, "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()))
+                .addOnSuccessListener {
+                    submitting = false
+                    rating = 0
+                    comment = ""
+                    message = "Review submitted for approval."
+                }.addOnFailureListener {
+                    submitting = false
+                    message = "Could not submit your review. Please try again."
+                }
+        }
+    }) { Text(if (submitting) "Submitting…" else "Submit review") }
+    if (message.isNotBlank()) Text(message)
 }

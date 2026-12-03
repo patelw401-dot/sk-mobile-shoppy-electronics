@@ -18,6 +18,11 @@ import kotlinx.coroutines.flow.Flow
  * from concrete database / backend implementations (e.g. Local Storage, Firebase, or REST).
  */
 interface DataService {
+    fun observeReviewModeration(): Flow<List<com.example.admin.model.AdminReviewRecord>> =
+        kotlinx.coroutines.flow.flowOf(emptyList())
+    suspend fun setReviewApproval(id: String, approved: Boolean) {
+        error("Review service unavailable")
+    }
 
     // --- PRODUCTS ---
     fun observeProducts(): Flow<List<Product>>
