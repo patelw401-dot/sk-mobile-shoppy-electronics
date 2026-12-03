@@ -106,6 +106,9 @@ fun AdminOrdersScreen(
             com.example.BuildConfig.ORDER_API.isBlank() || it == "Cancelled" ||
                 OrderTrackingStage.fromStatus(it).stageIndex == current.stageIndex + 1
         }
+        val visibleStatuses = OrderTrackingStage.entries
+            .filter { it != OrderTrackingStage.ORDER_PLACED }
+            .map { it.title }
         var selectedNextStatus by remember(targetOrder.orderId, targetOrder.status) {
             mutableStateOf(permittedStatuses.firstOrNull() ?: "")
         }
@@ -124,7 +127,7 @@ fun AdminOrdersScreen(
                 )
             },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
                         text = "Current Status: ${targetOrder.status}",
                         fontWeight = FontWeight.SemiBold,
@@ -142,14 +145,21 @@ fun AdminOrdersScreen(
                         )
                     } else {
                         Text(
-                            text = "Select Valid Next Status:",
+                            text = "Order Status Options",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF1E293B)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        permittedStatuses.forEach { statusOption ->
+                        Text(
+                            text = "Choose the next delivery stage or cancel the order.",
+                            fontSize = 12.sp,
+                            color = Color(0xFF475569),
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                        visibleStatuses.forEach { statusOption ->
+                            val isAvailable = statusOption in permittedStatuses
                             val isSelected = selectedNextStatus == statusOption
                             Surface(
                                 color = if (isSelected) ShopPrimaryBlue.copy(alpha = 0.1f) else Color(0xFFF8FAFC),
@@ -161,7 +171,7 @@ fun AdminOrdersScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 3.dp)
-                                    .clickable { selectedNextStatus = statusOption }
+                                    .clickable(enabled = isAvailable) { selectedNextStatus = statusOption }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(10.dp),
@@ -177,10 +187,19 @@ fun AdminOrdersScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = statusOption,
+                                        text = when {
+                                            isAvailable -> statusOption
+                                            OrderTrackingStage.fromStatus(statusOption) == current -> "$statusOption (current)"
+                                            OrderTrackingStage.fromStatus(statusOption).stageIndex < current.stageIndex -> "$statusOption (completed)"
+                                            else -> "$statusOption (later stage)"
+                                        },
                                         fontSize = 13.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) ShopPrimaryBlue else Color(0xFF1E293B)
+                                        color = when {
+                                            isSelected -> ShopPrimaryBlue
+                                            isAvailable -> Color(0xFF1E293B)
+                                            else -> Color(0xFF64748B)
+                                        }
                                     )
                                 }
                             }
