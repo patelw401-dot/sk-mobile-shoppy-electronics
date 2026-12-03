@@ -457,8 +457,21 @@ fun AdminOrdersScreen(
             }
         }
 
+        // Never mislabel a failed Firestore sync as an empty shop.
+        if (ordersSyncError != null) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF1F2))) {
+                    Text(
+                        text = ordersSyncError,
+                        color = Color(0xFF9F1239),
+                        modifier = Modifier.fillMaxWidth().padding(14.dp)
+                    )
+                }
+            }
+        }
+
         // Orders Table List
-        if (filteredOrders.isEmpty()) {
+        if (ordersSyncError == null && filteredOrders.isEmpty()) {
             item {
                 com.example.ui.components.EmptyStateView(
                     icon = Icons.Default.ReceiptLong,
@@ -470,7 +483,7 @@ fun AdminOrdersScreen(
                         .padding(vertical = 32.dp)
                 )
             }
-        } else {
+        } else if (ordersSyncError == null) {
             items(filteredOrders) { order ->
                 Card(
                     modifier = Modifier
