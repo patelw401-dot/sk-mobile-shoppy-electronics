@@ -79,6 +79,7 @@ import java.util.Locale
 @Composable
 fun AdminOrdersScreen(
     orders: List<ShopOrder>,
+    ordersSyncError: String? = null,
     products: List<Product> = emptyList(),
     onUpdateOrderStatus: (orderId: String, newStatus: String, note: String) -> Unit,
     modifier: Modifier = Modifier
