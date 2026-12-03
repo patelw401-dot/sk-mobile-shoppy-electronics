@@ -624,7 +624,10 @@ class FirestoreDataService(
 
                 if (snapshot != null) {
                     _orderSyncError.value = null
-                    val orderList = snapshot.documents.mapNotNull { parseShopOrder(it) }
+                    // Sort after loading so older orders without timestamps remain visible.
+                    val orderList = snapshot.documents
+                        .sortedByDescending { orderTimestamp(it.get("createdAt")) ?: Long.MIN_VALUE }
+                        .mapNotNull { parseShopOrder(it) }
                     _ordersFlow.value = orderList
                     localStorage.saveOrders(orderList)
                 }
