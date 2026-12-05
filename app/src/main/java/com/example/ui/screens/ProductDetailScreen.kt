@@ -1,6 +1,23 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,6 +106,10 @@ fun ProductDetailScreen(
     var spinFrame by remember(product.id) { mutableIntStateOf(0) }
     var spinDrag by remember(product.id) { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var showSpin by remember(product.id) { androidx.compose.runtime.mutableStateOf(false) }
+    val galleryPhotos = remember(product.images, product.primaryImage) {
+        (product.images + product.primaryImage).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    }
+    var showPhotoViewer by remember(product.id) { mutableStateOf(false) }
     val galleryAngles = listOf("Front View", "Back View", "Side Angle", "Package Box")
     val validSpecifications = remember(product.id, product.specifications) {
         val specs = product.specifications.filter { (key, value) ->
@@ -115,6 +136,15 @@ fun ProductDetailScreen(
         if (hasCopiedChargerTemplate) emptyMap() else specs.filterValues { value ->
             seedPhrases.none { value.contains(it, ignoreCase = true) }
         }
+    }
+
+    if (showPhotoViewer && galleryPhotos.isNotEmpty()) {
+        FullScreenProductPhotos(
+            photos = galleryPhotos,
+            productName = product.name,
+            initialIndex = selectedImageIndex.coerceIn(0, galleryPhotos.lastIndex),
+            onClose = { index -> selectedImageIndex = index; showPhotoViewer = false }
+        )
     }
 
     Column(
@@ -171,8 +201,8 @@ fun ProductDetailScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        val currentProductView = if (product.images.isNotEmpty() && selectedImageIndex in product.images.indices) {
-                            product.copy(imageUrl = product.images[selectedImageIndex])
+                        val currentProductView = if (selectedImageIndex in galleryPhotos.indices) {
+                            product.copy(imageUrl = galleryPhotos[selectedImageIndex])
                         } else {
                             product
                         }
@@ -184,7 +214,8 @@ fun ProductDetailScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(220.dp)
-                                .pointerInput(spinFrames, showSpin) {
+                                .clickable(enabled = !showSpin && galleryPhotos.isNotEmpty()) { showPhotoViewer = true }
+                                .pointerInput(spinFrames, showSpin, galleryPhotos) {
                                     if (showSpin && spinFrames.size >= 12) {
                                         detectHorizontalDragGestures { change, delta ->
                                             change.consume()
@@ -195,9 +226,28 @@ fun ProductDetailScreen(
                                                 spinDrag -= steps * 12f
                                             }
                                         }
+                                    } else if (galleryPhotos.size > 1) {
+                                        var drag = 0f
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { drag = 0f },
+                                            onDragEnd = {
+                                                val threshold = 36.dp.toPx()
+                                                val step = if (drag < -threshold) 1 else if (drag > threshold) -1 else 0
+                                                selectedImageIndex = (selectedImageIndex + step).coerceIn(0, galleryPhotos.lastIndex)
+                                            }
+                                        ) { change, delta ->
+                                            change.consume()
+                                            drag += delta
+                                        }
                                     }
                                 }
                         )
+                        if (galleryPhotos.isNotEmpty()) {
+                            androidx.compose.material3.TextButton(onClick = { showSpin = false; showPhotoViewer = true }) {
+                                Icon(Icons.Default.Fullscreen, contentDescription = null)
+                                Text("View full screen", modifier = Modifier.padding(start = 6.dp))
+                            }
+                        }
                         if (spinFrames.size >= 12) {
                             androidx.compose.material3.TextButton(onClick = { showSpin = !showSpin }) {
                                 Text(if (showSpin) "360° ON • Swipe to rotate" else "View product in 360°")
@@ -211,7 +261,7 @@ fun ProductDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            (product.images.ifEmpty { listOf(product.primaryImage) }).take(4).forEachIndexed { index, _ ->
+                            galleryPhotos.take(4).forEachIndexed { index, _ ->
                                 val angle = galleryAngles.getOrElse(index) { "Photo ${index + 1}" }
                                 Surface(
                                     modifier = Modifier
@@ -859,4 +909,90 @@ private fun ProductReviewForm(product: Product) {
         }
     }) { Text(if (submitting) "Submitting…" else "Submit review") }
     if (message.isNotBlank()) Text(message)
+}
+
+
+/** Full-window photo viewer. At 1x a horizontal drag changes photo; zoomed drags pan. */
+@Composable
+private fun FullScreenProductPhotos(
+    photos: List<String>,
+    productName: String,
+    initialIndex: Int,
+    onClose: (Int) -> Unit
+) {
+    val pager = rememberPagerState(initialPage = initialIndex) { photos.size }
+    var scale by remember(pager.currentPage) { mutableFloatStateOf(1f) }
+    var offset by remember(pager.currentPage) { mutableStateOf(Offset.Zero) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    val transform = rememberTransformableState { zoomChange, panChange, _ ->
+        val nextScale = (scale * zoomChange).coerceIn(1f, 5f)
+        val maxX = viewport.width * (nextScale - 1f) / 2f
+        val maxY = viewport.height * (nextScale - 1f) / 2f
+        val nextOffset = offset * (nextScale / scale) + panChange
+        offset = if (nextScale <= 1f) Offset.Zero else Offset(
+            nextOffset.x.coerceIn(-maxX, maxX),
+            nextOffset.y.coerceIn(-maxY, maxY)
+        )
+        scale = nextScale
+    }
+    Dialog(
+        onDismissRequest = { onClose(pager.currentPage) },
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+    ) {
+        Column(Modifier.fillMaxSize().background(Color.Black).testTag("product_fullscreen_gallery")) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("${pager.currentPage + 1} / ${photos.size}", color = Color.White)
+                IconButton(onClick = { onClose(pager.currentPage) }) {
+                    Icon(Icons.Default.Close, contentDescription = "Close full screen photo", tint = Color.White)
+                }
+            }
+            HorizontalPager(
+                state = pager,
+                userScrollEnabled = scale <= 1f,
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag("product_photo_pager")
+            ) { page ->
+                val source = photos[page]
+                val model: Any = remember(source) {
+                    if (source.startsWith("data:image/", ignoreCase = true) && source.contains("base64,", ignoreCase = true)) {
+                        runCatching {
+                            android.util.Base64.decode(source.substringAfter("base64,"), android.util.Base64.DEFAULT)
+                        }.getOrElse { ByteArray(0) }
+                    } else source
+                }
+                Box(
+                    Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewport = it }
+                        .transformable(
+                            state = transform,
+                            canPan = { scale > 1f },
+                            lockRotationOnZoomPan = true
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AsyncImage(
+                        model = model,
+                        contentDescription = "$productName photo ${page + 1}",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                            if (page == pager.currentPage) {
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = offset.x
+                                translationY = offset.y
+                            }
+                        }.testTag("product_zoom_photo")
+                    )
+                }
+            }
+            Text(
+                if (scale > 1f) "Pinch inward to reset • drag to move" else if (photos.size > 1) "Pinch to zoom • swipe for more photos" else "Pinch to zoom",
+                color = Color.White,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(16.dp),
+                fontSize = 12.sp
+            )
+        }
+    }
 }
