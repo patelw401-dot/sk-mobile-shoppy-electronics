@@ -62,7 +62,7 @@ data class AdminUiState(
     val uploadReelProgress: Int = 0
 ) {
     val totalOrdersCount: Int get() = orders.size
-    val pendingOrdersCount: Int get() = orders.count { it.status == "Pending" || it.status == "Confirmed" }
+    val pendingOrdersCount: Int get() = orders.count { !it.isDelivered && !it.isCancelled }
     val totalRepairsCount: Int get() = repairs.size
     val completedRepairsCount: Int get() = repairs.count { it.status == "Delivered" || it.status == "Ready" }
     val totalSalesAmount: Int get() = orders.sumOf { it.totalAmount } + repairs.count { it.status == "Delivered" } * 950
