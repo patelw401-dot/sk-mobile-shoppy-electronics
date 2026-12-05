@@ -43,7 +43,6 @@ fun OfferBannerCarousel(
     var index by remember { mutableStateOf(0) }
     var selectedProducts by remember { mutableStateOf<List<Product>?>(null) }
     var fullOffer by remember { mutableStateOf<OfferBanner?>(null) }
-    val shown = remember { mutableSetOf<String>() }
     DisposableEffect(store) {
         val registration = runCatching { store.listen({ banners = it }, { banners = emptyList() }) }.getOrNull()
         onDispose { registration?.remove() }
@@ -58,9 +57,13 @@ fun OfferBannerCarousel(
         index = 0
         while (eligible.size > 1) { delay(5000); index = (index + 1) % eligible.size }
     }
-    LaunchedEffect(ids, fullOffer) {
-        if (fullOffer == null) eligible.firstOrNull { it.fullScreen && it.id !in shown }?.let {
-            shown.add(it.id); fullOffer = it
+    LaunchedEffect(eligible, fullOffer, selectedProducts) {
+        if (fullOffer != null && eligible.none { it.id == fullOffer?.id && it.fullScreen }) {
+            fullOffer = null
+        } else if (fullOffer == null && selectedProducts == null) {
+            eligible.firstOrNull { it.fullScreen && OfferPopupSession.claim(it.id) }?.let {
+                fullOffer = it
+            }
         }
     }
     fun openUrl(url: String) {
@@ -75,6 +78,7 @@ fun OfferBannerCarousel(
     }
     fun open(b: OfferBanner) {
         if (!b.isVisible(System.currentTimeMillis())) return
+        OfferPopupSession.claim(b.id)
         if (b.action != OfferAction.NONE) scope.launch { runCatching { engagement.record(b, "clicks") } }
         when (b.action) {
             OfferAction.NONE -> Unit
