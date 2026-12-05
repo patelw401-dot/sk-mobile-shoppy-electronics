@@ -180,6 +180,6 @@ private fun OfferDateField(label: String, millis: Long, enabled: Boolean, change
     OutlinedTextField(text, { value ->
         text = value
         if (value.isBlank()) change(0L)
-        else if (value.length == 16) runCatching { formatter.parse(value)?.time }.getOrNull()?.let(change)
+        else change(if (value.length == 16) runCatching { formatter.parse(value)?.time }.getOrNull() ?: -1L else -1L)
     }, label = { Text(label) }, isError = !valid, enabled = enabled, modifier = Modifier.fillMaxWidth())
 }
