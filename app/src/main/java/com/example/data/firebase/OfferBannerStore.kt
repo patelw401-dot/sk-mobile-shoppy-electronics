@@ -29,6 +29,8 @@ class OfferBannerStore(private val context: Context) {
                 endsAt = (m["endsAt"] as? Number)?.toLong() ?: 0L,
                 priority = (m["priority"] as? Number)?.toInt() ?: 0,
                 couponCode = m["couponCode"] as? String ?: "",
+                couponPercent = (m["couponPercent"] as? Number)?.toInt() ?: 0,
+                notifyCustomers = m["notifyCustomers"] == true,
                 countdown = m["countdown"] == true,
                 fullScreen = m["fullScreen"] == true,
                 hideWhenOutOfStock = m["hideWhenOutOfStock"] == true
@@ -40,6 +42,7 @@ class OfferBannerStore(private val context: Context) {
         "action" to b.action.name, "productIds" to b.productIds, "target" to b.target,
         "active" to b.active, "startsAt" to b.startsAt, "endsAt" to b.endsAt,
         "priority" to b.priority, "couponCode" to b.couponCode, "countdown" to b.countdown,
+        "couponPercent" to b.couponPercent, "notifyCustomers" to b.notifyCustomers,
         "fullScreen" to b.fullScreen, "hideWhenOutOfStock" to b.hideWhenOutOfStock
     )
 
@@ -62,7 +65,9 @@ class OfferBannerStore(private val context: Context) {
         require(banner.id.isNotBlank() && banner.title.length <= 120 && banner.target.length <= 2000 &&
             banner.productIds.size <= 50 && banner.couponCode.length <= 40)
         db.runTransaction { tx ->
-            val items = decode(tx.get(document).get("banners")).filterNot { it.id == banner.id } + banner
+            val others = decode(tx.get(document).get("banners")).filterNot { it.id == banner.id }
+            require(banner.couponPercent == 0 || others.none { it.couponPercent > 0 && it.couponCode.equals(banner.couponCode, true) }) { "Coupon code already exists" }
+            val items = others + banner
             require(items.size <= 30) { "Maximum 30 campaigns" }
             tx.set(document, mapOf("banners" to items.map(::encode)))
             null
