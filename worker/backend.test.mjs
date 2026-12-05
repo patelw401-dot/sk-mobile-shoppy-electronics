@@ -202,3 +202,21 @@ test('production write switch gates all five operations', async () => {
     assert.deepEqual(await response.json(), {error: 'Backend not enabled'});
   }
 });
+
+test('coupon order uses catalog price and records campaign, rejects changed totals before stock writes', async()=>{
+ const db=fakeDb();
+ db.data.set('settings/offer_banners',{banners:[{id:'offer1',active:true,startsAt:0,endsAt:0,action:'PRODUCT',couponCode:'SAVE10',couponPercent:10,productIds:['p']}]});
+ await assert.rejects(createOrder(db,'u',{...input,couponCode:'SAVE10',offerExpectedTotal:1}));
+ assert.equal(db.data.get('products/p').stock,5);
+ const order=await createOrder(db,'u',{...input,couponCode:'save10',offerExpectedTotal:180});
+ assert.equal(order.discount,20);assert.equal(order.total,180);assert.equal(order.offerCampaignId,'offer1');
+ assert.equal(db.data.get('products/p').stock,3);
+ await createOrder(db,'u',{...input,couponCode:'save10',offerExpectedTotal:180});
+ assert.equal(db.data.get('products/p').stock,3);
+ await cancelOrder(db,'u',{orderId:'o'});
+ assert.equal(db.data.get('products/p').stock,5);
+});
+test('coupon endpoint respects production write gate',async()=>{
+ const result=await worker.fetch(new Request('https://example.com/orders/offer',{method:'POST'}),{BACKEND_ENV:'production',ENABLE_PRODUCTION_ORDERS:'false'});
+ assert.equal(result.status,503);
+});
