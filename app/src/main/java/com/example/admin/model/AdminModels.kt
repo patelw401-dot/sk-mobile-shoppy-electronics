@@ -51,7 +51,8 @@ data class PaymentRecord(
     val date: String,
     val settlementStatus: String = "Unsettled", // "Unsettled", "Pending Settlement", "Settled to Bank", "Reversed"
     val transactionRef: String = "",
-    val idempotencyKey: String = ""
+    val idempotencyKey: String = "",
+    val canRecord: Boolean = false
 )
 
 data class CategoryRecord(

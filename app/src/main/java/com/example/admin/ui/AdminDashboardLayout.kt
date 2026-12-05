@@ -334,7 +334,10 @@ fun AdminDashboardLayout(
 
                     AdminTab.PAYMENTS -> {
                         AdminPaymentsScreen(
-                            payments = uiState.payments
+                            payments = uiState.payments,
+                            recordingPaymentId = uiState.recordingPaymentId,
+                            onRecordPayment = adminViewModel::recordOrderPayment,
+                            syncError = uiState.ordersSyncError
                         )
                     }
 

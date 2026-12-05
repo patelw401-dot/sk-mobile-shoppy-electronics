@@ -265,19 +265,16 @@ data class ShopOrder(
     val estimatedDeliveryDate: String? = null,
     val couponCode: String = "",
     val offerExpectedTotal: Int? = null,
-    val offerCampaignId: String = ""
+    val offerCampaignId: String = "",
+    val recordedCreatedAt: Long? = null,
+    val paymentCollectedAt: Long? = null,
+    val paymentCollectedBy: String = ""
 ) {
     val id: String get() = orderId
     val customerId: String get() = if (customerUid.isNotBlank()) customerUid else "CUST-${customerName.hashCode().let { if (it < 0) -it else it }}"
     val phone: String get() = mobileNumber
     val deliveryMethod: String get() = deliveryOption
-    val paymentStatus: String get() = if (transactionStatus.isNotBlank()) {
-        transactionStatus
-    } else if (paymentMethod == "Cash on Delivery" && status != "Delivered") {
-        "Pending"
-    } else {
-        "Paid"
-    }
+    val paymentStatus: String get() = transactionStatus.ifBlank { if (isCancelled) "Cancelled" else "Pending" }
     val orderStatus: String get() = status
     val deliveryCharge: Int get() = deliveryFee
     val total: Int get() = totalAmount

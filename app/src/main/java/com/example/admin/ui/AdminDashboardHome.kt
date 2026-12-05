@@ -46,6 +46,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.admin.model.AdminTab
+import com.example.admin.model.SalesAccounting
 import com.example.admin.viewmodel.AdminUiState
 import com.example.ui.components.formatInr
 import com.example.ui.theme.*
@@ -135,8 +136,8 @@ fun AdminDashboardHome(
                 MetricItem("Active Products", "${uiState.products.size}", Icons.Default.Inventory2, GoldPrimary, BlackSurfaceSecondary, AdminTab.PRODUCTS),
                 MetricItem("Product Categories", "${uiState.categories.size}", Icons.Default.Category, GoldPrimary, BlackSurfaceSecondary, AdminTab.CATEGORIES),
                 MetricItem("Registered Customers", "${uiState.totalCustomersCount}", Icons.Default.People, GoldHighlight, BlackSurfaceSecondary, AdminTab.CUSTOMERS),
-                MetricItem("Total Sales", formatInr(uiState.totalSalesAmount), Icons.Default.AttachMoney, GoldPrimary, BlackSurfaceSecondary, AdminTab.REPORTS),
-                MetricItem("Estimated Profit", formatInr(uiState.estimatedProfitAmount), Icons.Default.TrendingUp, ColorSuccess, BlackSurfaceSecondary, AdminTab.REPORTS)
+                MetricItem("Payments Received", if (uiState.ordersSyncError != null) "Unavailable" else SalesAccounting.money(uiState.totalSalesAmount), Icons.Default.AttachMoney, GoldPrimary, BlackSurfaceSecondary, AdminTab.REPORTS),
+                MetricItem("Delivered Payment Due", if (uiState.ordersSyncError != null) "Unavailable" else SalesAccounting.money(uiState.deliveredOutstanding), Icons.Default.TrendingUp, ColorSuccess, BlackSurfaceSecondary, AdminTab.REPORTS)
             )
 
             val chunkedMetrics = metrics.chunked(2)
@@ -186,15 +187,15 @@ fun AdminDashboardHome(
                         color = TextMain
                     )
                     Text(
-                        text = "Average daily revenue in Udgir store: ₹18,400",
+                        text = if (uiState.ordersSyncError != null) "Orders unavailable" else "Recorded payments, last 7 days (IST)",
                         fontSize = 11.sp,
                         color = TextSecondary
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    val days = listOf("Mon" to 14200, "Tue" to 18900, "Wed" to 16400, "Thu" to 22100, "Fri" to 25800, "Sat" to 31200, "Sun" to 27900)
-                    val maxVal = days.maxOf { it.second }.toFloat()
+                    val days = SalesAccounting.dailyReceipts(uiState.orders)
+                    val maxVal = days.maxOf { it.second }.coerceAtLeast(1L).toFloat()
 
                     Row(
                         modifier = Modifier
@@ -211,7 +212,7 @@ fun AdminDashboardHome(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
-                                    text = "₹${amount / 1000}k",
+                                    text = if (amount >= 1000) "₹${amount / 1000}k" else "₹$amount",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = GoldHighlight
@@ -255,19 +256,20 @@ fun AdminDashboardHome(
                         color = TextMain
                     )
                     Text(
-                        text = "High demand for mobile repair and fast accessories",
+                        text = "Share of recorded operations",
                         fontSize = 11.sp,
                         color = TextSecondary
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))
 
+                    val countTotal = (uiState.orders.size + uiState.repairs.size + uiState.sellRequests.size).coerceAtLeast(1).toFloat()
                     // Progress bar comparisons
-                    DistributionBar(title = "Phone & Accessories Sales", count = "${uiState.orders.size} Orders", percentage = 0.65f, barColor = GoldPrimary)
+                    DistributionBar(title = "Phone & Accessories Sales", count = "${uiState.orders.size} Orders", percentage = uiState.orders.size / countTotal, barColor = GoldPrimary)
                     Spacer(modifier = Modifier.height(10.dp))
-                    DistributionBar(title = "Screen & Hardware Repairs", count = "${uiState.repairs.size} Jobs", percentage = 0.85f, barColor = GoldHighlight)
+                    DistributionBar(title = "Screen & Hardware Repairs", count = "${uiState.repairs.size} Jobs", percentage = uiState.repairs.size / countTotal, barColor = GoldHighlight)
                     Spacer(modifier = Modifier.height(10.dp))
-                    DistributionBar(title = "Pre-Owned Buy / Sell Exchanges", count = "${uiState.sellRequests.size} Trades", percentage = 0.45f, barColor = GoldDark)
+                    DistributionBar(title = "Pre-Owned Buy / Sell Exchanges", count = "${uiState.sellRequests.size} Trades", percentage = uiState.sellRequests.size / countTotal, barColor = GoldDark)
                 }
             }
 

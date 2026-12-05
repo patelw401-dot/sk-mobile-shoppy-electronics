@@ -9,6 +9,7 @@ import com.example.admin.model.CategoryRecord
 import com.example.admin.model.CustomerRecord
 import com.example.admin.model.PaymentRecord
 import com.example.admin.model.ShopSettings
+import com.example.admin.model.SalesAccounting
 import com.example.data.firebase.FirebaseConfig
 import com.example.data.service.DataService
 import com.example.data.service.DataServiceLocator
@@ -47,6 +48,7 @@ data class AdminUiState(
     val products: List<Product> = emptyList(),
     val orders: List<ShopOrder> = emptyList(),
     val ordersSyncError: String? = null,
+    val recordingPaymentId: String? = null,
     val repairs: List<RepairBooking> = emptyList(),
     val sellRequests: List<SellRequest> = emptyList(),
     val customers: List<CustomerRecord> = emptyList(),
@@ -65,8 +67,8 @@ data class AdminUiState(
     val pendingOrdersCount: Int get() = orders.count { !it.isDelivered && !it.isCancelled }
     val totalRepairsCount: Int get() = repairs.size
     val completedRepairsCount: Int get() = repairs.count { it.status == "Delivered" || it.status == "Ready" }
-    val totalSalesAmount: Int get() = orders.sumOf { it.totalAmount } + repairs.count { it.status == "Delivered" } * 950
-    val estimatedProfitAmount: Int get() = (totalSalesAmount * 0.28).toInt()
+    val totalSalesAmount: Long get() = SalesAccounting.received(orders)
+    val deliveredOutstanding: Long get() = SalesAccounting.outstanding(orders)
     val oldPhonesPurchasedCount: Int get() = sellRequests.count { it.status == "Purchased" || it.status == "Accepted" }
     val oldPhonesPendingCount: Int get() = sellRequests.count { it.status != "Purchased" && it.status != "Rejected" }
     val totalCustomersCount: Int get() = customers.size
@@ -84,33 +86,7 @@ class AdminViewModel(
         }
     }
 
-    private val _uiState = MutableStateFlow(
-        AdminUiState(
-            customers = listOf(
-                CustomerRecord("CUST-1", "Sachin Patil", "9823456789", "Nagar Parishad Road, Udgir", 3, 1, 38500, "Today"),
-                CustomerRecord("CUST-2", "Ganesh Kulkarni", "9890123456", "Shivaji Chowk, Udgir", 4, 0, 14200, "Today"),
-                CustomerRecord("CUST-3", "Pooja Shinde", "9765432109", "Bidar Road, Udgir", 2, 2, 34800, "Yesterday"),
-                CustomerRecord("CUST-4", "Imran Shaikh", "9988776655", "Nanded Naka, Udgir", 5, 1, 9800, "2 days ago")
-            ),
-            categories = listOf(
-                CategoryRecord("CAT-1", "Mobile Phones", "mobile-phones", ProductCategory.MOBILE_PHONES, true, 4),
-                CategoryRecord("CAT-2", "Old Phones", "old-phones", ProductCategory.OLD_PHONES, true, 3),
-                CategoryRecord("CAT-3", "Mobile Repair", "mobile-repair", ProductCategory.REPAIR_SERVICES, true, 6),
-                CategoryRecord("CAT-4", "Chargers", "chargers", ProductCategory.CHARGERS, true, 3),
-                CategoryRecord("CAT-5", "Data Cables", "data-cables", ProductCategory.DATA_CABLES, true, 3),
-                CategoryRecord("CAT-6", "Headphones", "headphones", ProductCategory.HEADPHONES, true, 2),
-                CategoryRecord("CAT-7", "Bluetooth", "bluetooth", ProductCategory.BLUETOOTH, true, 3),
-                CategoryRecord("CAT-8", "Accessories", "accessories", ProductCategory.ACCESSORIES, true, 3)
-            ),
-            reviews = emptyList(),
-            payments = listOf(
-                PaymentRecord("PAY-1001", "SKM-ORD-1001", "Sachin Patil", 24999, "UPI", "Paid", "Today, 11:32 AM"),
-                PaymentRecord("PAY-1002", "SKM-ORD-1002", "Ganesh Kulkarni", 1998, "Cash on Delivery", "Pending", "Today, 09:15 AM"),
-                PaymentRecord("PAY-1003", "SKM-ORD-1003", "Pooja Shinde", 28499, "Online Payment", "Paid", "Yesterday, 04:46 PM"),
-                PaymentRecord("PAY-1004", "SKM-REP-1001", "Ramesh Kumar", 2499, "UPI", "Paid", "Today, 02:10 PM")
-            )
-        )
-    )
+    private val _uiState = MutableStateFlow(AdminUiState())
     val uiState: StateFlow<AdminUiState> = _uiState.asStateFlow()
 
     fun retryOrdersSync() {
@@ -152,23 +128,11 @@ class AdminViewModel(
         // Collect orders and derive payment transaction records dynamically
         viewModelScope.launch {
             dataService.observeOrders().collect { orders ->
-                val dynamicPayments = if (orders.isNotEmpty()) {
-                    orders.mapIndexed { index, order ->
-                        PaymentRecord(
-                            paymentId = if (order.paymentGatewayRef.isNotBlank()) order.paymentGatewayRef else "PAY-${1000 + index}",
-                            orderId = order.orderId,
-                            customerName = order.customerName,
-                            amount = order.totalAmount,
-                            method = order.paymentMethod,
-                            status = order.paymentStatus,
-                            date = order.orderDate,
-                            settlementStatus = order.bankSettlementStatus,
-                            transactionRef = order.paymentGatewayRef,
-                            idempotencyKey = order.idempotencyKey
-                        )
-                    }
-                } else {
-                    _uiState.value.payments
+                val dynamicPayments = orders.map { order ->
+                    PaymentRecord(order.paymentGatewayRef.ifBlank { "PAY-${order.orderId}" }, order.orderId,
+                        order.customerName, order.totalAmount, order.paymentMethod, SalesAccounting.paymentLabel(order),
+                        order.orderDate, order.bankSettlementStatus, order.paymentGatewayRef, order.idempotencyKey,
+                        canRecord = SalesAccounting.canRecord(order))
                 }
                 _uiState.update { it.copy(orders = orders, payments = dynamicPayments) }
             }
@@ -211,15 +175,14 @@ class AdminViewModel(
             }
         }
 
-        // Load customers from DataService
         viewModelScope.launch {
-            try {
-                val customers = dataService.getCustomers()
-                if (customers.isNotEmpty()) {
-                    _uiState.update { it.copy(customers = customers) }
-                }
-            } catch (e: Exception) {
-                // Safe fallback
+            _uiState.map { it.isAuthenticated }.distinctUntilChanged().collectLatest { authenticated ->
+                if (!authenticated) _uiState.update { it.copy(customers = emptyList()) }
+                else try {
+                    val profiles = dataService.getCustomers()
+                    _uiState.update { it.copy(customers = profiles) }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { _uiState.update { it.copy(customers = emptyList(), toastMessage = "Customer sync failed.") } }
             }
         }
 
@@ -251,6 +214,7 @@ class AdminViewModel(
                 if (user != null) {
                     viewModelScope.launch {
                         val isAuthorized = AdminAuthService.verifyAdminAuthorization(user)
+                        if (auth?.currentUser?.uid != user.uid) return@launch
                         if (isAuthorized) {
                             _uiState.update {
                                 it.copy(
@@ -683,6 +647,18 @@ class AdminViewModel(
     }
 
     // Report filter
+    fun recordOrderPayment(id: String) {
+        if (!_uiState.value.isAuthenticated || _uiState.value.recordingPaymentId != null) return
+        _uiState.update { it.copy(recordingPaymentId = id) }
+        viewModelScope.launch {
+            try {
+                val result = dataService.recordOrderPayment(id)
+                _uiState.update { it.copy(toastMessage = if (result.isSuccess) "Payment received and saved." else
+                    "Payment not confirmed: ${result.exceptionOrNull()?.message ?: "Retry"}") }
+            } finally { _uiState.update { it.copy(recordingPaymentId = null) } }
+        }
+    }
+
     fun setReportFilter(filter: String) {
         _uiState.update { it.copy(selectedReportFilter = filter) }
     }

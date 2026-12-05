@@ -50,6 +50,7 @@ interface DataService {
         updatedBy: String = "Admin"
     ): Result<ShopOrder>
     suspend fun cancelOrder(id: String, reason: String, customerId: String): Result<ShopOrder>
+    suspend fun recordOrderPayment(id: String): Result<Unit> = Result.failure(UnsupportedOperationException("Online admin connection required."))
 
     // --- REPAIRS ---
     fun observeRepairBookings(): Flow<List<RepairBooking>>

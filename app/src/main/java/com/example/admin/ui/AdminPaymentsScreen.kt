@@ -18,6 +18,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,8 +35,21 @@ import com.example.ui.theme.ShopPrimaryBlue
 @Composable
 fun AdminPaymentsScreen(
     payments: List<PaymentRecord>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    recordingPaymentId: String? = null,
+    onRecordPayment: (String) -> Unit = {},
+    syncError: String? = null
 ) {
+    var confirm by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<PaymentRecord?>(null) }
+    confirm?.let { pay ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("Confirm actual payment received") },
+            text = { Text("Confirm only after collecting ${formatInr(pay.amount)} for this delivered order.") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { confirm = null; onRecordPayment(pay.orderId) }) { Text("Confirm Received") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text("Cancel") } }
+        )
+    }
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -51,12 +66,14 @@ fun AdminPaymentsScreen(
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(text = "Payment Transactions (${payments.size})", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = LightTextPrimary)
-                    Text(text = "Transactions across UPI, Cash on Delivery and Cards", fontSize = 11.sp, color = Color(0xFF64748B))
+                    Text(text = "Recorded order payments and pending collection", fontSize = 11.sp, color = Color(0xFF64748B))
                 }
             }
         }
 
-        items(payments) { pay ->
+        if (syncError != null) item { Text(syncError, color = Color(0xFFB91C1C)) }
+        if (payments.isEmpty() && syncError == null) item { Text("No order payments recorded.") }
+        items(payments, key = { it.orderId }) { pay ->
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("payment_row_${pay.paymentId}"),
                 shape = RoundedCornerShape(12.dp),
@@ -158,6 +175,11 @@ fun AdminPaymentsScreen(
                             }
                         }
                         Text(text = formatInr(pay.amount), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
+                    }
+                    if (pay.canRecord) {
+                        androidx.compose.material3.TextButton(onClick = { confirm = pay }, enabled = recordingPaymentId == null && syncError == null) {
+                            Text(if (recordingPaymentId == pay.orderId) "Saving..." else "Mark Payment Received")
+                        }
                     }
                 }
             }

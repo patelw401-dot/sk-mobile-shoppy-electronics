@@ -363,19 +363,8 @@ class LocalDataService(
     }
 
     // --- CUSTOMERS ---
-    override suspend fun getCustomers(): List<CustomerRecord> = mutex.withLock {
-        // Derive or load customer records
-        listOf(
-            CustomerRecord("CUST-1", "Sachin Patil", "9823456789", "Nagar Parishad Road, Udgir", 3, 1, 38500, "Today"),
-            CustomerRecord("CUST-2", "Ganesh Kulkarni", "9890123456", "Shivaji Chowk, Udgir", 4, 0, 14200, "Today"),
-            CustomerRecord("CUST-3", "Pooja Shinde", "9765432109", "Bidar Road, Udgir", 2, 2, 34800, "Yesterday"),
-            CustomerRecord("CUST-4", "Imran Shaikh", "9988776655", "Nanded Naka, Udgir", 5, 1, 9800, "2 days ago")
-        )
-    }
-
-    override suspend fun getCustomerById(id: String): CustomerRecord? = mutex.withLock {
-        getCustomers().find { it.id == id }
-    }
+    override suspend fun getCustomers(): List<CustomerRecord> = emptyList()
+    override suspend fun getCustomerById(id: String): CustomerRecord? = null
 
     // --- CART ---
     override suspend fun getCart(): List<CartItem> = mutex.withLock {

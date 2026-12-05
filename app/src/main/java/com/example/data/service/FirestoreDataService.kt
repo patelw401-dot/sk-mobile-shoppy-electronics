@@ -78,10 +78,10 @@ class FirestoreDataService(
 
     // In-memory state flows for real-time reactivity
     private val _productsFlow = MutableStateFlow<List<Product>>(emptyList())
-    private val _ordersFlow = MutableStateFlow<List<ShopOrder>>(localStorage.loadOrders())
+    private val _ordersFlow = MutableStateFlow<List<ShopOrder>>(emptyList())
     private val _orderSyncError = MutableStateFlow<String?>(null)
     private val _repairsFlow = MutableStateFlow<List<RepairBooking>>(emptyList())
-    private val _oldPhonesFlow = MutableStateFlow<List<SellRequest>>(localStorage.loadSellRequests())
+    private val _oldPhonesFlow = MutableStateFlow<List<SellRequest>>(emptyList())
     private val _reelsFlow = MutableStateFlow<List<ReelItem>>(localStorage.loadReels().ifEmpty { MockData.defaultReels })
     private val _categoriesFlow = MutableStateFlow<List<CategoryRecord>>(localStorage.loadCategories())
     private val _repairServicesFlow = MutableStateFlow<List<RepairService>>(localStorage.loadRepairServices())
@@ -145,6 +145,7 @@ class FirestoreDataService(
         _repairsFlow.value = emptyList()
         oldPhonesListener?.remove()
         oldPhonesListener = null
+        _oldPhonesFlow.value = emptyList()
     }
 
     private suspend fun checkAndSeedCategoriesIfAdmin() {
@@ -566,7 +567,7 @@ class FirestoreDataService(
         if (FirebaseConfig.getAuth().currentUser == null) return
         ordersListener?.remove()
         ordersListener = firestore.collection(COLLECTION_ORDERS)
-            .addSnapshotListener { snapshot, error ->
+            .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
                     Log.w(TAG, "Orders listener error", error)
                     _orderSyncError.value = if (error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) {
@@ -578,7 +579,7 @@ class FirestoreDataService(
                     return@addSnapshotListener
                 }
 
-                if (snapshot != null) {
+                if (snapshot != null && !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) {
                     _orderSyncError.value = null
                     // Sort after loading so older orders without timestamps remain visible.
                     val orderList = snapshot.documents
@@ -705,7 +706,10 @@ class FirestoreDataService(
                 trackingNumber = trackingNumber,
                 estimatedDeliveryDate = estimatedDeliveryDate,
                 couponCode = doc.getString("couponCode").orEmpty(),
-                offerCampaignId = doc.getString("offerCampaignId").orEmpty()
+                offerCampaignId = doc.getString("offerCampaignId").orEmpty(),
+                recordedCreatedAt = orderTimestamp(doc.get("createdAt")),
+                paymentCollectedAt = orderTimestamp(doc.get("paymentCollectedAt")),
+                paymentCollectedBy = doc.getString("paymentCollectedBy").orEmpty()
             )
         } catch (e: Exception) {
             Log.w(TAG, "Error parsing order document: ${doc.id}", e)
@@ -949,6 +953,33 @@ class FirestoreDataService(
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e(TAG, "updateOrderStatusWithHistory failed", e)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun recordOrderPayment(id: String): Result<Unit> {
+        return try {
+            val user = FirebaseConfig.getAuth().currentUser ?: error("Sign in as shop owner.")
+            check(AdminAuthService.verifyAdminAuthorization(user)) { "Shop owner required." }
+            val doc = firestore.collection(COLLECTION_ORDERS).document(id)
+            kotlinx.coroutines.withTimeout(30000) {
+                firestore.runTransaction { transaction ->
+                    check(FirebaseConfig.getAuth().currentUser?.uid == user.uid) { "Account changed." }
+                    val order = parseShopOrder(transaction.get(doc)) ?: error("Order unavailable.")
+                    if (com.example.admin.model.SalesAccounting.isReceived(order)) return@runTransaction Unit
+                    check(com.example.admin.model.SalesAccounting.canRecord(order)) { "Only eligible delivered COD orders can be recorded." }
+                    transaction.update(doc, mapOf("paymentStatus" to "Paid", "paymentCollectedBy" to user.uid,
+                        "paymentCollectedAt" to FieldValue.serverTimestamp()))
+                    Unit
+                }.await()
+                val confirmed = parseShopOrder(doc.get(com.google.firebase.firestore.Source.SERVER).await())
+                check(confirmed != null && com.example.admin.model.SalesAccounting.isReceived(confirmed)) { "Payment confirmation pending." }
+            }
+            Result.success(Unit)
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            Result.failure(IllegalStateException("Payment confirmation timed out. Refresh before retrying."))
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -1331,47 +1362,10 @@ class FirestoreDataService(
     }
 
     override suspend fun getCustomers(): List<CustomerRecord> {
-        return try {
-            val snapshot = firestore.collection(COLLECTION_CUSTOMERS).get().await()
-            if (!snapshot.isEmpty) {
-                snapshot.documents.mapNotNull { doc ->
-                    val id = doc.getString("id") ?: doc.id
-                    val name = doc.getString("name") ?: "Customer"
-                    val phone = doc.getString("phone") ?: ""
-                    val address = doc.getString("address") ?: ""
-                    val orders = doc.getLong("totalOrders")?.toInt() ?: 0
-                    val repairs = doc.getLong("totalRepairs")?.toInt() ?: 0
-                    val spent = doc.getLong("totalSpent")?.toInt() ?: 0
-                    val last = doc.getString("lastActivity") ?: "Recent"
-
-                    CustomerRecord(
-                        id = id,
-                        name = name,
-                        mobileNumber = phone,
-                        address = address,
-                        totalOrders = orders,
-                        totalRepairs = repairs,
-                        totalSpending = spent,
-                        lastActivity = last
-                    )
-                }
-            } else {
-                // Return default customer records
-                listOf(
-                    CustomerRecord("CUST-1", "Sachin Patil", "9823456789", "Nagar Parishad Road, Udgir", 3, 1, 38500, "Today"),
-                    CustomerRecord("CUST-2", "Ganesh Kulkarni", "9890123456", "Shivaji Chowk, Udgir", 4, 0, 14200, "Today"),
-                    CustomerRecord("CUST-3", "Pooja Shinde", "9765432109", "Bidar Road, Udgir", 2, 2, 34800, "Yesterday"),
-                    CustomerRecord("CUST-4", "Imran Shaikh", "9988776655", "Nanded Naka, Udgir", 5, 1, 9800, "2 days ago")
-                )
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "getCustomers error, returning mock list", e)
-            listOf(
-                CustomerRecord("CUST-1", "Sachin Patil", "9823456789", "Nagar Parishad Road, Udgir", 3, 1, 38500, "Today"),
-                CustomerRecord("CUST-2", "Ganesh Kulkarni", "9890123456", "Shivaji Chowk, Udgir", 4, 0, 14200, "Today"),
-                CustomerRecord("CUST-3", "Pooja Shinde", "9765432109", "Bidar Road, Udgir", 2, 2, 34800, "Yesterday"),
-                CustomerRecord("CUST-4", "Imran Shaikh", "9988776655", "Nanded Naka, Udgir", 5, 1, 9800, "2 days ago")
-            )
+        return firestore.collection(COLLECTION_CUSTOMERS).get(com.google.firebase.firestore.Source.SERVER).await().documents.map { doc ->
+            CustomerRecord(doc.id, doc.getString("name") ?: "Customer", doc.getString("phone").orEmpty(),
+                doc.getString("address").orEmpty(), 0, 0, 0, doc.getString("lastActivity") ?: "Unknown",
+                email = doc.getString("email").orEmpty(), createdAt = orderTimestamp(doc.get("createdAt")) ?: 0L)
         }
     }
 

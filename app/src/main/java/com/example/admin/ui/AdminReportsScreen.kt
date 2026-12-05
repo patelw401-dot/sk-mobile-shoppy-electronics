@@ -28,7 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.admin.viewmodel.AdminUiState
-import com.example.ui.components.formatInr
+import com.example.admin.model.SalesAccounting
+import com.example.admin.model.SalesAccounting.money
 import com.example.ui.theme.LightInputBorder
 import com.example.ui.theme.LightTextPrimary
 import com.example.ui.theme.LightTextSecondary
@@ -40,23 +41,9 @@ fun AdminReportsScreen(
     onFilterChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val filters = listOf("Today", "7 Days", "30 Days", "Custom")
-
-    // Dynamic multiplier based on chosen date filter
-    val multiplier = when (uiState.selectedReportFilter) {
-        "Today" -> 0.15
-        "7 Days" -> 0.45
-        "30 Days" -> 1.0
-        else -> 1.3
-    }
-
-    val totalSales = (uiState.totalSalesAmount * multiplier).toInt()
-    val estProfit = (uiState.estimatedProfitAmount * multiplier).toInt()
-    val ordersCount = (uiState.totalOrdersCount * multiplier).toInt().coerceAtLeast(1)
-    val repairsCount = (uiState.totalRepairsCount * multiplier).toInt().coerceAtLeast(1)
-    val repairRev = (repairsCount * 1450)
-    val accessoriesRev = (totalSales - repairRev).coerceAtLeast(3500)
-    val oldPhoneTrans = (uiState.oldPhonesPurchasedCount * multiplier).toInt().coerceAtLeast(1)
+    val filters = listOf("Today", "7 Days", "30 Days", "All Time")
+    val report = SalesAccounting.report(uiState.orders, uiState.repairs, uiState.sellRequests, uiState.selectedReportFilter)
+    val unavailable = uiState.ordersSyncError != null
 
     LazyColumn(
         modifier = modifier
@@ -115,21 +102,21 @@ fun AdminReportsScreen(
                     Text(text = "Revenue Summary (${uiState.selectedReportFilter})", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = LightTextPrimary)
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    ReportMetricRow(label = "Gross Sales Revenue", value = formatInr(totalSales), isBold = true)
-                    ReportMetricRow(label = "Estimated Net Profit (28%)", value = formatInr(estProfit), isHighlight = true)
-                    ReportMetricRow(label = "Accessories & Mobile Revenue", value = formatInr(accessoriesRev))
-                    ReportMetricRow(label = "Service & Repair Revenue", value = formatInr(repairRev))
-
+                    if (unavailable) Text("Orders unavailable. Refresh from Orders.", color = Color(0xFFB91C1C))
+                    ReportMetricRow(label = "Recorded payment received", value = if (unavailable) "Unavailable" else money(report.received), isBold = true)
+                    ReportMetricRow(label = "Delivered order value", value = money(report.delivered))
+                    ReportMetricRow(label = "Delivered, payment pending", value = money(report.outstanding))
+                    ReportMetricRow(label = "Legacy / unverified payments", value = money(report.unverified))
+                    ReportMetricRow(label = "Cancelled order value", value = money(report.cancelled))
+                    ReportMetricRow(label = "Orders without recorded date", value = report.undated.toString())
+                    ReportMetricRow(label = "Net Profit", value = "Not recorded")
+                    Text("Receipts use payment date; order values use creation date (IST). Repair receipts, costs, refunds and expenses are not recorded yet.", fontSize = 11.sp, color = LightTextSecondary)
                     Spacer(modifier = Modifier.height(10.dp))
                     HorizontalDivider(color = Color(0xFFF1F5F9))
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Text(text = "Operations Volume", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = LightTextPrimary)
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    ReportMetricRow(label = "Total Customer Orders", value = "$ordersCount Orders")
-                    ReportMetricRow(label = "Completed Phone Repairs", value = "$repairsCount Repair Jobs")
-                    ReportMetricRow(label = "Old Phone Trades & Purchases", value = "$oldPhoneTrans Devices")
+                    Text("Operations Volume", fontWeight = FontWeight.Bold, color = LightTextPrimary)
+                    ReportMetricRow(label = "Total customer orders", value = report.orders.toString())
+                    ReportMetricRow(label = "Delivered repair bookings", value = report.repairs.toString())
+                    ReportMetricRow(label = "Old phone trades", value = report.trades.toString())
                 }
             }
         }
