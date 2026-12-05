@@ -23,7 +23,9 @@ function authenticated(request) {
   return request.auth;
 }
 
-exports.createStoreOrder = onCall(async request => {
+const { priceOffer } = require('./offerPricing');
+
+async function createOrder(request) {
   const { uid } = authenticated(request);
   const input = request.data || {};
   const orderId = documentId(input.orderId);
@@ -84,6 +86,12 @@ exports.createStoreOrder = onCall(async request => {
     const deliveryMethod = text(input.deliveryMethod, 140);
     const pinCode = text(input.pinCode, 12);
     const now = Date.now();
+    let offer = { discount: 0, total: subtotal, offerCampaignId: '', couponCode: '' };
+    if (input.couponCode) {
+      const campaigns = await transaction.get(db.collection('settings').doc('offer_banners'));
+      try { offer = priceOffer(campaigns.get('banners'), input, items, subtotal, now); }
+      catch (error) { throw new HttpsError('failed-precondition', error.message); }
+    }
     const order = {
       id: orderId, orderId, customerId: uid, customerName, phone, address, pinCode,
       pincode: pinCode, city: text(input.city, 100), state: text(input.state, 100),
@@ -92,7 +100,7 @@ exports.createStoreOrder = onCall(async request => {
         ? 'UPI / QR Code on Delivery' : 'Cash on Delivery',
       paymentStatus: 'Pending', idempotencyKey: orderId, orderStatus: 'Order Placed', status: 'Order Placed',
       orderDate: new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' }).format(now),
-      items, subtotal, total: subtotal, deliveryCharge: 0,
+      items, subtotal, ...offer, deliveryCharge: 0,
       stockTracking: true, stockDeducted: true, createdAt: now, updatedAt: now,
       statusHistory: [{ status: 'Order Placed', timestamp: now, note: 'Order placed', updatedBy: 'Customer' }]
     };
@@ -103,6 +111,11 @@ exports.createStoreOrder = onCall(async request => {
     transaction.create(ref, order);
     return order;
   });
+}
+exports.createStoreOrder = onCall(createOrder);
+exports.createOfferOrder = onCall(async request => {
+  if (!request.data?.couponCode) throw new HttpsError('invalid-argument', 'Coupon required.');
+  return createOrder(request);
 });
 
 function activeAdminRecord(snapshot) {
