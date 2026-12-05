@@ -725,7 +725,7 @@ class FirestoreDataService(
                 orderId = orderId,
                 items = cartItems,
                 subtotal = subtotal,
-                discount = 0,
+                discount = doc.getLong("discount")?.toInt() ?: 0,
                 deliveryFee = deliveryFee,
                 totalAmount = totalAmount,
                 customerName = customerName,
@@ -747,7 +747,9 @@ class FirestoreDataService(
                 lastUpdated = lastUpdated,
                 cancellationReason = cancellationReason,
                 trackingNumber = trackingNumber,
-                estimatedDeliveryDate = estimatedDeliveryDate
+                estimatedDeliveryDate = estimatedDeliveryDate,
+                couponCode = doc.getString("couponCode").orEmpty(),
+                offerCampaignId = doc.getString("offerCampaignId").orEmpty()
             )
         } catch (e: Exception) {
             Log.w(TAG, "Error parsing order document: ${doc.id}", e)
@@ -817,7 +819,7 @@ class FirestoreDataService(
         val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: error("Sign in first.")
         val token = user.getIdToken(false).await().token ?: error("Authentication unavailable.")
         return kotlinx.coroutines.withContext(Dispatchers.IO) {
-            val path = when (name) { "createStoreOrder" -> "/orders"; "cancelStoreOrder" -> "/orders/cancel"; "updateOrderStatus" -> "/orders/status"; "createRepair" -> "/repairs"; "updateRepairStatus" -> "/repairs/status"; else -> error("Unsupported operation") }
+            val path = when (name) { "createStoreOrder" -> "/orders"; "createOfferOrder" -> "/orders/offer"; "cancelStoreOrder" -> "/orders/cancel"; "updateOrderStatus" -> "/orders/status"; "createRepair" -> "/repairs"; "updateRepairStatus" -> "/repairs/status"; else -> error("Unsupported operation") }
             val url = java.net.URI("https", null, uri.host, uri.port, path, null, null).toString()
             val moshi = com.squareup.moshi.Moshi.Builder().build()
             val adapter = moshi.adapter(Any::class.java)
@@ -834,7 +836,7 @@ class FirestoreDataService(
     private fun checkoutDetails(order: ShopOrder) = listOf(
         order.items.map { Triple(it.product.id, it.quantity, it.selectedColor) },
         order.customerName, order.mobileNumber, order.address, order.city, order.state,
-        order.pinCode, order.deliveryOption, order.paymentMethod
+        order.pinCode, order.deliveryOption, order.paymentMethod, order.couponCode
     )
 
     private suspend fun verifyOrderConfirmation(order: ShopOrder) {
@@ -883,9 +885,10 @@ class FirestoreDataService(
                 "orderId" to order.orderId, "customerName" to order.customerName,
                 "phone" to order.mobileNumber, "address" to order.address, "city" to order.city,
                 "state" to order.state, "pinCode" to order.pinCode, "deliveryMethod" to order.deliveryOption,
-                "paymentMethod" to order.paymentMethod, "items" to items
+                "paymentMethod" to order.paymentMethod, "items" to items,
+                "couponCode" to order.couponCode, "offerExpectedTotal" to order.offerExpectedTotal
             )
-            val response = callCustomerOrder("createStoreOrder", payload) as? Map<*, *>
+            val response = callCustomerOrder(if (order.couponCode.isBlank()) "createStoreOrder" else "createOfferOrder", payload) as? Map<*, *>
                 ?: error("Order confirmation is missing.")
             val total = (response["total"] as? Number)?.toInt() ?: error("Order total is missing.")
             val lines = response["items"] as? List<*> ?: error("Order items are missing.")
@@ -897,8 +900,10 @@ class FirestoreDataService(
                 val price = prices[item.product.id] ?: error("Order item is missing.")
                 item.copy(product = item.product.copy(price = price))
             }
-            val confirmed = order.copy(items = confirmedItems, subtotal = total, discount = 0,
-                deliveryFee = 0, totalAmount = total)
+            val confirmed = order.copy(items = confirmedItems, subtotal = (response["subtotal"] as? Number)?.toInt() ?: total,
+                discount = (response["discount"] as? Number)?.toInt() ?: 0,
+                deliveryFee = 0, totalAmount = total, couponCode = response["couponCode"] as? String ?: "",
+                offerCampaignId = response["offerCampaignId"] as? String ?: "")
             if (!localStorage.savePendingOrderConfirmation(order.customerUid, confirmed)) {
                 Log.w(TAG, "Could not persist pending order confirmation")
             }
