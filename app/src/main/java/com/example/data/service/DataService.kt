@@ -29,7 +29,7 @@ interface DataService {
     suspend fun getProducts(): List<Product>
     suspend fun getProductById(id: String): Product?
     suspend fun createProduct(product: Product): Result<Product>
-    suspend fun updateProduct(product: Product): Result<Product>
+    suspend fun updateProduct(product: Product, original: Product? = null): Result<Product>
     suspend fun deleteProduct(id: String): Result<Boolean>
 
     // --- ORDERS ---

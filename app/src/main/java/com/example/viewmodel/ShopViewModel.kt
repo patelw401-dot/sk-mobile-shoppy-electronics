@@ -69,7 +69,7 @@ enum class SortOption(val label: String) {
 data class ShopUiState(
     val currentScreen: AppScreen = AppScreen.HOME,
     val screenStack: List<AppScreen> = listOf(AppScreen.HOME),
-    val products: List<Product> = MockData.products,
+    val products: List<Product> = emptyList(),
     val repairServices: List<RepairService> = MockData.repairServices,
     val shopInfo: ShopSettings = ShopSettings(),
     val reviews: List<CustomerReview> = MockData.customerReviews,

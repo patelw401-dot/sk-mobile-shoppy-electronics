@@ -77,7 +77,7 @@ class FirestoreDataService(
     private val serviceScope = CoroutineScope(Dispatchers.IO)
 
     // In-memory state flows for real-time reactivity
-    private val _productsFlow = MutableStateFlow<List<Product>>(localStorage.loadProducts().ifEmpty { MockData.products })
+    private val _productsFlow = MutableStateFlow<List<Product>>(emptyList())
     private val _ordersFlow = MutableStateFlow<List<ShopOrder>>(localStorage.loadOrders())
     private val _orderSyncError = MutableStateFlow<String?>(null)
     private val _repairsFlow = MutableStateFlow<List<RepairBooking>>(emptyList())
@@ -95,8 +95,6 @@ class FirestoreDataService(
     private var repairServicesListener: ListenerRegistration? = null
     private var shopInfoListener: ListenerRegistration? = null
 
-    @Volatile
-    private var isSeeding = false
 
     init {
         // Products, Reels, Categories, Repair Pricing, and Shop Info have public read rules, so safe to listen without auth
@@ -120,7 +118,6 @@ class FirestoreDataService(
                             setupOrdersListener()
                             setupRepairsListener()
                             setupOldPhonesListener()
-                            checkAndSeedProductsIfAdmin()
                             checkAndSeedCategoriesIfAdmin()
                         } else {
                             // Normal customer: detach admin listeners to prevent PERMISSION_DENIED
@@ -148,18 +145,6 @@ class FirestoreDataService(
         _repairsFlow.value = emptyList()
         oldPhonesListener?.remove()
         oldPhonesListener = null
-    }
-
-    private suspend fun checkAndSeedProductsIfAdmin() {
-        try {
-            if (FirebaseConfig.getAuth().currentUser == null) return
-            val snapshot = firestore.collection(COLLECTION_PRODUCTS).limit(1).get().await()
-            if (snapshot.isEmpty) {
-                seedDefaultProducts()
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "checkAndSeedProductsIfAdmin error: ${e.message}")
-        }
     }
 
     private suspend fun checkAndSeedCategoriesIfAdmin() {
@@ -316,10 +301,10 @@ class FirestoreDataService(
             val rating = extractFloat(doc, "rating", 4.5f)
             val reviewCount = extractInt(doc, "reviewCount", 0)
             val description = doc.getString("description") ?: ""
-            val stock = extractInt(doc, "stock", 10)
+            val stock = (doc.get("stock") as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 && it <= Int.MAX_VALUE && it % 1.0 == 0.0 }?.toInt() ?: 0
             val sku = doc.getString("sku")?.takeIf { it.isNotBlank() } ?: "SKM-$id"
-            val inStock = extractBoolean(doc, "inStock", stock > 0)
-            val active = extractBoolean(doc, "active", true)
+            val active = extractBoolean(doc, "active", true) && extractBoolean(doc, "isActive", true)
+            val inStock = active && stock > 0 && extractBoolean(doc, "inStock", stock > 0)
             val featured = extractBoolean(doc, "featured", extractBoolean(doc, "isFeatured", false))
             val isBestSeller = extractBoolean(doc, "isBestSeller", false)
             val highlightBadge = doc.getString("badge")?.takeIf { it.isNotBlank() }
@@ -327,8 +312,7 @@ class FirestoreDataService(
             val isPreOwned = extractBoolean(doc, "isPreOwned", category == ProductCategory.OLD_PHONES)
             val conditionGrade = doc.getString("conditionGrade")?.takeIf { it.isNotBlank() }
             val batteryHealth = doc.getString("batteryHealth")?.takeIf { it.isNotBlank() }
-            val stockStatus = doc.getString("stockStatus")?.takeIf { it.isNotBlank() }
-                ?: if (inStock) (if (stock in 1..3) "Only $stock left" else "In Stock") else "Out of Stock"
+            val stockStatus = if (!active) "Inactive" else if (inStock) (if (stock in 1..3) "Only $stock left" else "In Stock ($stock units)") else "Out of Stock"
             val createdAt = extractLong(doc, "createdAt", System.currentTimeMillis())
             val releaseOrder = extractInt(doc, "releaseOrder", (createdAt / 1000L).toInt())
 
@@ -406,9 +390,6 @@ class FirestoreDataService(
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     Log.w(TAG, "Products listener failed", error)
-                    if (_productsFlow.value.isEmpty()) {
-                        _productsFlow.value = localStorage.loadProducts().ifEmpty { MockData.products }
-                    }
                     return@addSnapshotListener
                 }
 
@@ -427,55 +408,15 @@ class FirestoreDataService(
             }
     }
 
-    suspend fun seedDefaultProducts() {
-        if (isSeeding) return
-        isSeeding = true
-        try {
-            val batch = firestore.batch()
-            MockData.products.forEach { prod ->
-                val docRef = firestore.collection(COLLECTION_PRODUCTS).document(prod.id)
-                val data = hashMapOf(
-                    "id" to prod.id,
-                    "name" to prod.name,
-                    "brand" to prod.brand,
-                    "category" to prod.category.name,
-                    "price" to prod.price,
-                    "originalPrice" to prod.originalPrice,
-                    "rating" to prod.rating.toDouble(),
-                    "reviewCount" to prod.reviewCount,
-                    "description" to prod.description,
-                    "stock" to prod.stock,
-                    "sku" to prod.sku,
-                    "active" to prod.active,
-                    "featured" to prod.isFeatured,
-                    "createdAt" to System.currentTimeMillis()
-                )
-                batch.set(docRef, data, SetOptions.merge())
-            }
-            batch.commit().await()
-            _productsFlow.value = MockData.products
-        } catch (e: Exception) {
-            Log.w(TAG, "Notice: Seeding completed locally: ${e.message}")
-            _productsFlow.value = localStorage.loadProducts().ifEmpty { MockData.products }
-        }
-    }
-
     override fun observeProducts(): Flow<List<Product>> = _productsFlow.asStateFlow()
 
     override suspend fun getProducts(): List<Product> {
         return try {
             val snapshot = firestore.collection(COLLECTION_PRODUCTS).get().await()
-            if (snapshot.isEmpty) {
-                if (FirebaseConfig.getAuth().currentUser != null) {
-                    seedDefaultProducts()
-                }
-                _productsFlow.value.ifEmpty { MockData.products }
-            } else {
-                _productsFlow.value
-            }
+            snapshot.documents.mapNotNull { parseProductDocument(it) }
         } catch (e: Exception) {
-            Log.w(TAG, "getProducts error, returning cache", e)
-            _productsFlow.value.ifEmpty { localStorage.loadProducts().ifEmpty { MockData.products } }
+            Log.w(TAG, "getProducts error, returning current catalogue", e)
+            _productsFlow.value
         }
     }
 
@@ -490,6 +431,7 @@ class FirestoreDataService(
 
     override suspend fun createProduct(product: Product): Result<Product> {
         return try {
+            require(product.stock >= 0 && product.price > 0) { "Invalid stock or price." }
             val docRef = firestore.collection(COLLECTION_PRODUCTS).document(product.id)
             val effectiveSlug = if (product.categorySlug.isNotBlank()) product.categorySlug else product.category.slug
             val imageList = if (product.images.isNotEmpty()) {
@@ -511,9 +453,10 @@ class FirestoreDataService(
                 "reviewCount" to product.reviewCount,
                 "description" to product.description,
                 "stock" to product.stock,
-                "inStock" to (product.stock > 0),
+                "inStock" to (product.active && product.stock > 0 && product.inStock),
                 "sku" to product.sku,
                 "active" to product.active,
+                "isActive" to product.active,
                 "featured" to product.isFeatured,
                 "isFeatured" to product.isFeatured,
                 "imageUrl" to product.primaryImage,
@@ -530,7 +473,10 @@ class FirestoreDataService(
                 "createdAt" to System.currentTimeMillis(),
                 "updatedAt" to System.currentTimeMillis()
             )
-            docRef.set(data).await()
+            firestore.runTransaction { transaction ->
+                check(!transaction.get(docRef).exists()) { "Product already exists." }
+                transaction.set(docRef, data)
+            }.await()
             Result.success(product)
         } catch (e: Exception) {
             Log.e(TAG, "createProduct failed", e)
@@ -538,8 +484,9 @@ class FirestoreDataService(
         }
     }
 
-    override suspend fun updateProduct(product: Product): Result<Product> {
+    override suspend fun updateProduct(product: Product, original: Product?): Result<Product> {
         return try {
+            require(product.stock >= 0 && product.price > 0) { "Invalid stock or price." }
             val docRef = firestore.collection(COLLECTION_PRODUCTS).document(product.id)
             val effectiveSlug = if (product.categorySlug.isNotBlank()) product.categorySlug else product.category.slug
             val imageList = if (product.images.isNotEmpty()) {
@@ -558,10 +505,7 @@ class FirestoreDataService(
                 "price" to product.price,
                 "originalPrice" to product.originalPrice,
                 "description" to product.description,
-                "stock" to product.stock,
-                "inStock" to (product.stock > 0),
                 "sku" to product.sku,
-                "active" to product.active,
                 "featured" to product.isFeatured,
                 "isFeatured" to product.isFeatured,
                 "imageUrl" to product.primaryImage,
@@ -577,8 +521,20 @@ class FirestoreDataService(
                 "specs" to product.specifications,
                 "updatedAt" to System.currentTimeMillis()
             )
-            docRef.set(updates, SetOptions.merge()).await()
-            Result.success(product)
+            val saved = firestore.runTransaction { transaction ->
+                val current = parseProductDocument(transaction.get(docRef)) ?: error("Product no longer exists.")
+                val inventory = com.example.model.InventoryEdit.resolve(current, product, original)
+                if (original != null && (original.stock != product.stock || original.active != product.active)) {
+                    updates["stock"] = inventory.stock
+                    updates["active"] = inventory.active
+                    updates["isActive"] = inventory.active
+                    updates["inStock"] = inventory.inStock
+                    updates["stockStatus"] = inventory.stockStatus
+                }
+                transaction.set(docRef, updates, SetOptions.merge())
+                inventory
+            }.await()
+            Result.success(saved)
         } catch (e: Exception) {
             Log.e(TAG, "updateProduct failed", e)
             Result.failure(e)

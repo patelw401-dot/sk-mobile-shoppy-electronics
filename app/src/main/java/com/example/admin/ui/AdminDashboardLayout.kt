@@ -262,7 +262,7 @@ fun AdminDashboardLayout(
                             products = uiState.products,
                             categories = uiState.categories,
                             onAddProduct = { p -> adminViewModel.addProduct(p) },
-                            onUpdateProduct = { p -> adminViewModel.updateProduct(p) },
+                            onUpdateProduct = { p, original -> adminViewModel.updateProduct(p, original) },
                             onDeleteProduct = { id -> adminViewModel.deleteProduct(id) },
                             onToggleActive = { id -> adminViewModel.toggleProductActive(id) }
                         )

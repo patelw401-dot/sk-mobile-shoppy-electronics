@@ -82,7 +82,7 @@ class LocalDataService(
         Result.success(product)
     }
 
-    override suspend fun updateProduct(product: Product): Result<Product> = mutex.withLock {
+    override suspend fun updateProduct(product: Product, original: Product?): Result<Product> = mutex.withLock {
         val existingIndex = _productsFlow.value.indexOfFirst { it.id == product.id }
         if (existingIndex == -1) {
             return Result.failure(NoSuchElementException("Product with id '${product.id}' not found"))

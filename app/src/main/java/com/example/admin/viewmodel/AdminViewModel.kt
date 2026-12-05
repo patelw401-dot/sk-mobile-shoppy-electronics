@@ -44,7 +44,7 @@ data class AdminUiState(
     val adminEmail: String? = null,
     val currentTab: AdminTab = AdminTab.DASHBOARD,
     val isSidebarOpen: Boolean = false,
-    val products: List<Product> = MockData.products,
+    val products: List<Product> = emptyList(),
     val orders: List<ShopOrder> = emptyList(),
     val ordersSyncError: String? = null,
     val repairs: List<RepairBooking> = emptyList(),
@@ -473,34 +473,24 @@ class AdminViewModel(
     // Product actions
     fun addProduct(product: Product) {
         viewModelScope.launch {
-            dataService.createProduct(product)
-            _uiState.update {
-                it.copy(
-                    products = listOf(product) + it.products,
-                    toastMessage = "Added ${product.name.take(20)}..."
-                )
-            }
+            val result = dataService.createProduct(product)
+            _uiState.update { it.copy(toastMessage = if (result.isSuccess) "Product added" else
+                "Add failed: ${result.exceptionOrNull()?.message ?: "Try again"}") }
         }
     }
 
-    fun updateProduct(updated: Product) {
+    fun updateProduct(updated: Product, original: Product? = null) {
         viewModelScope.launch {
-            dataService.updateProduct(updated)
-            _uiState.update { state ->
-                val updatedList = state.products.map { if (it.id == updated.id) updated else it }
-                state.copy(products = updatedList, toastMessage = "Product updated!")
-            }
+            val result = dataService.updateProduct(updated, original)
+            _uiState.update { it.copy(toastMessage = if (result.isSuccess) "Product updated!" else
+                "Update failed: ${result.exceptionOrNull()?.message ?: "Try again"}") }
         }
     }
 
     fun toggleProductActive(productId: String) {
         val prod = _uiState.value.products.find { it.id == productId } ?: return
-        val newActiveState = !prod.inStock
-        val updated = prod.copy(
-            inStock = newActiveState,
-            stockStatus = if (newActiveState) (if (prod.stock > 0) "In Stock" else "Available") else "Out of Stock"
-        )
-        updateProduct(updated)
+        val active = !prod.active
+        updateProduct(prod.copy(active = active, inStock = active && prod.stock > 0), prod)
     }
 
     fun updateProductStock(productId: String, newStock: Int) {
@@ -509,25 +499,14 @@ class AdminViewModel(
             return
         }
         val prod = _uiState.value.products.find { it.id == productId } ?: return
-        val isInStock = newStock > 0
-        val updated = prod.copy(
-            stock = newStock,
-            inStock = isInStock,
-            stockStatus = if (isInStock) "In Stock ($newStock units)" else "Out of Stock",
-            specifications = prod.specifications + ("Stock" to "$newStock Units")
-        )
-        updateProduct(updated)
+        updateProduct(prod.copy(stock = newStock, inStock = prod.active && newStock > 0), prod)
     }
 
     fun deleteProduct(productId: String) {
         viewModelScope.launch {
-            dataService.deleteProduct(productId)
-            _uiState.update { state ->
-                state.copy(
-                    products = state.products.filterNot { it.id == productId },
-                    toastMessage = "Product removed"
-                )
-            }
+            val result = dataService.deleteProduct(productId)
+            _uiState.update { it.copy(toastMessage = if (result.isSuccess) "Product removed" else
+                "Remove failed: ${result.exceptionOrNull()?.message ?: "Try again"}") }
         }
     }
 

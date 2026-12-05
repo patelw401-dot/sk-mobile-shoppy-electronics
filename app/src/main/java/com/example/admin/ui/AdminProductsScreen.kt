@@ -93,7 +93,7 @@ fun AdminProductsScreen(
     products: List<Product>,
     categories: List<com.example.admin.model.CategoryRecord> = emptyList(),
     onAddProduct: (Product) -> Unit,
-    onUpdateProduct: (Product) -> Unit,
+    onUpdateProduct: (Product, Product) -> Unit,
     onDeleteProduct: (String) -> Unit,
     onToggleActive: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -130,7 +130,7 @@ fun AdminProductsScreen(
             },
             onSave = { product ->
                 if (productToEdit != null) {
-                    onUpdateProduct(product)
+                    onUpdateProduct(product, checkNotNull(productToEdit))
                 } else {
                     onAddProduct(product)
                 }
@@ -333,12 +333,12 @@ fun AdminProductsScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
 
                                     Surface(
-                                        color = if (product.inStock) Color(0xFFDCFCE7) else Color(0xFFFEE2E2),
+                                        color = if (product.active) Color(0xFFDCFCE7) else Color(0xFFFEE2E2),
                                         shape = RoundedCornerShape(4.dp)
                                     ) {
                                         Text(
-                                            text = if (product.inStock) "Active" else "Inactive",
-                                            color = if (product.inStock) Color(0xFF166534) else Color(0xFF991B1B),
+                                            text = if (product.active) "Active" else "Inactive",
+                                            color = if (product.active) Color(0xFF166534) else Color(0xFF991B1B),
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
@@ -414,28 +414,23 @@ fun AdminProductsScreen(
                                     if (onToggleActive != null) {
                                         onToggleActive(product.id)
                                     } else {
-                                        val newInStock = !product.inStock
-                                        onUpdateProduct(
-                                            product.copy(
-                                                inStock = newInStock,
-                                                stockStatus = if (newInStock) "In Stock" else "Out of Stock"
-                                            )
-                                        )
+                                        val active = !product.active
+                                        onUpdateProduct(product.copy(active = active, inStock = active && product.stock > 0), product)
                                     }
                                 },
                                 modifier = Modifier.height(34.dp).testTag("admin_toggle_active_${product.id}"),
                                 shape = RoundedCornerShape(6.dp),
                                 border = androidx.compose.foundation.BorderStroke(
                                     1.dp,
-                                    if (product.inStock) Color(0xFFD97706) else ShopSuccessGreen
+                                    if (product.active) Color(0xFFD97706) else ShopSuccessGreen
                                 ),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = if (product.inStock) Color(0xFFB45309) else Color(0xFF166534)
+                                    contentColor = if (product.active) Color(0xFFB45309) else Color(0xFF166534)
                                 ),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                             ) {
                                 Text(
-                                    text = if (product.inStock) "Deactivate" else "Activate",
+                                    text = if (product.active) "Deactivate" else "Activate",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -489,13 +484,13 @@ fun ProductFormDialog(
     var priceText by remember(initialProduct?.id) { mutableStateOf(initialProduct?.price?.toString() ?: "") }
     var origPriceText by remember(initialProduct?.id) { mutableStateOf(initialProduct?.originalPrice?.toString() ?: "") }
     var description by remember(initialProduct?.id) { mutableStateOf(initialProduct?.description ?: "") }
-    var stockQuantity by remember(initialProduct?.id) { mutableStateOf(initialProduct?.stock?.toString() ?: "15") }
+    var stockQuantity by remember(initialProduct?.id) { mutableStateOf(initialProduct?.stock?.toString() ?: "0") }
     var sku by remember(initialProduct?.id) {
         mutableStateOf(
             initialProduct?.sku?.takeIf { it.isNotBlank() } ?: "SKM-PROD-${(100..999).random()}"
         )
     }
-    var inStock by remember(initialProduct?.id) { mutableStateOf(initialProduct?.inStock ?: true) }
+    var inStock by remember(initialProduct?.id) { mutableStateOf(initialProduct?.active ?: true) }
     var isFeatured by remember(initialProduct?.id) { mutableStateOf(initialProduct?.isFeatured ?: false) }
     var selectedCategory by remember(initialProduct?.id) { mutableStateOf(initialProduct?.category ?: ProductCategory.MOBILE_PHONES) }
     var selectedCategorySlug by remember(initialProduct?.id) { mutableStateOf(initialProduct?.categorySlug ?: "smartphones") }
@@ -763,7 +758,7 @@ fun ProductFormDialog(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
-                            enabled = !isCompressingImage,
+                            enabled = !isCompressingImage && (stockQuantity.toIntOrNull()?.let { it >= 0 } == true),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = ShopPrimaryBlue),
                             border = androidx.compose.foundation.BorderStroke(1.dp, ShopPrimaryBlue),
                             shape = RoundedCornerShape(8.dp),
@@ -939,7 +934,7 @@ fun ProductFormDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Active & In Stock", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = LightTextPrimary)
+                    Text("Product Active", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = LightTextPrimary)
                     Switch(checked = inStock, onCheckedChange = { inStock = it })
                 }
                 Row(
@@ -958,7 +953,7 @@ fun ProductFormDialog(
                 onClick = {
                     val pPrice = (priceText.toIntOrNull() ?: 999).coerceAtLeast(1)
                     val oPrice = (origPriceText.toIntOrNull() ?: (pPrice + 400)).coerceAtLeast(pPrice)
-                    val parsedStock = (stockQuantity.toIntOrNull() ?: 15).coerceAtLeast(0)
+                    val parsedStock = stockQuantity.toIntOrNull()?.takeIf { it >= 0 } ?: return@Button
                     val effectiveInStock = inStock && parsedStock > 0
 
                     val resolvedSpecs = initialProduct?.specifications ?: emptyMap()
@@ -993,7 +988,7 @@ fun ProductFormDialog(
                         hasReturnPolicy = hasReturnPolicy,
                         returnTitle = if (hasReturnPolicy) returnTitle.trim().ifBlank { "7-Day Return" } else "",
                         returnDescription = if (hasReturnPolicy) returnDescription.trim().ifBlank { "Hassle-free replacement at Udgir counter" } else "",
-                        active = effectiveInStock,
+                        active = inStock,
                         inStock = effectiveInStock,
                         stockStatus = if (effectiveInStock) "In Stock ($parsedStock units)" else "Out of Stock",
                         isFeatured = isFeatured,
