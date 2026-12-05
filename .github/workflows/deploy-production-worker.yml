@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/feature/cloudflare-backend'
+    if: github.ref == 'refs/heads/feature/cloudflare-backend' || github.ref == 'refs/heads/feature/offer-marketing-manager'
     runs-on: ubuntu-latest
     concurrency:
       group: deploy-production-worker
@@ -23,6 +23,7 @@ jobs:
       - name: Test Worker
         run: npm test --prefix worker
       - name: Deploy production Worker with writes disabled
+        if: github.ref == 'refs/heads/feature/cloudflare-backend'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -32,3 +33,13 @@ jobs:
           --name sk-mobile-production
           --keep-vars
           --var ENABLE_PRODUCTION_ORDERS:false
+
+      - name: Upload offer Worker version without switching live traffic
+        if: github.ref == 'refs/heads/feature/offer-marketing-manager'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          sed 's/^ENABLE_PRODUCTION_ORDERS = "false"$/ENABLE_PRODUCTION_ORDERS = "true"/' worker/wrangler.production.toml > worker/wrangler.offer-candidate.toml
+          grep -Fx 'ENABLE_PRODUCTION_ORDERS = "true"' worker/wrangler.offer-candidate.toml
+          npx --yes wrangler@4 versions upload --config worker/wrangler.offer-candidate.toml --name sk-mobile-production --keep-vars --message "Offer Manager candidate"
