@@ -469,12 +469,12 @@ class ShopViewModel(
         }
     }
 
-    fun openHomeSection(section: com.example.model.HomeSection, productIds: List<String>) {
+    fun openHomeSection(title: String, productIds: List<String>) {
         _uiState.update { state ->
             state.copy(
                 selectedCategory = ProductCategory.ALL, selectedCategorySlug = "all", searchQuery = "",
                 sortOption = SortOption.RECOMMENDED,
-                homeSectionTitle = section.title, homeSectionProductIds = productIds.distinct(),
+                homeSectionTitle = title, homeSectionProductIds = productIds.distinct(),
                 currentScreen = AppScreen.PRODUCTS,
                 screenStack = if (state.currentScreen == AppScreen.PRODUCTS) state.screenStack else state.screenStack + AppScreen.PRODUCTS,
                 isMobileMenuOpen = false

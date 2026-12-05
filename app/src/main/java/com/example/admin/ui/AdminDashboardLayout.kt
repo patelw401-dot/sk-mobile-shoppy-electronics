@@ -330,7 +330,7 @@ fun AdminDashboardLayout(
                     }
 
                     AdminTab.OFFER_BANNERS -> AdminOfferBannersScreen(uiState.products, uiState.categories, uiState.orders)
-                    AdminTab.HOME_SECTIONS -> AdminHomeSectionsScreen(uiState.orders)
+                    AdminTab.HOME_SECTIONS -> AdminHomeSectionsScreen(uiState.orders, uiState.products)
 
                     AdminTab.PAYMENTS -> {
                         AdminPaymentsScreen(

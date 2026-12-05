@@ -27,4 +27,33 @@ class HomeSectionTest {
         assertEquals(listOf("b", "a"), HomeSection.NEW_ARRIVALS.select(list, emptyList(), emptyList()).map { it.id })
         assertTrue(HomeSectionConfig().sections.all { it.limit == 6 })
     }
+    @Test fun manualSelectionDoesNotFallBackAndPreservesOrdering() {
+        val products = listOf(product("a", 100), product("b", 200), product("c", 300, stock = 0))
+        val setting = com.example.model.HomeSectionSetting(HomeSection.DEALS, manual = true,
+            selected = listOf(com.example.model.HomeProductSelection("b"), com.example.model.HomeProductSelection("a"),
+                com.example.model.HomeProductSelection("c")))
+        assertEquals(listOf("b", "a"), setting.select(products, emptyList(), emptyList(), 1).map { it.id })
+        assertTrue(setting.copy(selected = emptyList()).select(products, emptyList(), emptyList(), 1).isEmpty())
+    }
+
+    @Test fun manualBudgetAndTimeRulesAreEnforced() {
+        val products = listOf(product("a", 100), product("b", 500))
+        val setting = com.example.model.HomeSectionSetting(HomeSection.UNDER_499, manual = true,
+            selected = listOf(com.example.model.HomeProductSelection("b"), com.example.model.HomeProductSelection("a", 10, 20)))
+        assertTrue(setting.select(products, emptyList(), emptyList(), 9).isEmpty())
+        assertEquals(listOf("a"), setting.select(products, emptyList(), emptyList(), 10).map { it.id })
+        assertTrue(setting.select(products, emptyList(), emptyList(), 20).isEmpty())
+        assertTrue(setting.copy(endsAt = 15).select(products, emptyList(), emptyList(), 15).isEmpty())
+    }
+
+    @Test fun customAndRecentModesRemainDistinct() {
+        val products = listOf(product("a", 100))
+        val selection = listOf(com.example.model.HomeProductSelection("a"))
+        val custom = com.example.model.HomeSectionSetting(HomeSection.CUSTOM, customId = "custom_test", customTitle = "Sunday", selected = selection)
+        assertEquals("Sunday", custom.title)
+        assertEquals(listOf("a"), custom.select(products, emptyList(), emptyList(), 1).map { it.id })
+        assertTrue(HomeSectionConfig().sections.none { it.section == HomeSection.CUSTOM })
+        val recent = com.example.model.HomeSectionSetting(HomeSection.RECENTLY_VIEWED, manual = true, selected = selection)
+        assertTrue(recent.select(products, emptyList(), emptyList(), 1).isEmpty())
+    }
 }

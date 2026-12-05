@@ -88,7 +88,8 @@ import com.example.ui.theme.ShopAccentAmber
 import com.example.ui.theme.ShopPrimaryBlue
 import com.example.ui.theme.ShopSuccessGreen
 import com.example.viewmodel.AppScreen
-import com.example.model.HomeSection
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import com.example.model.HomeSectionConfig
 import com.example.data.firebase.HomeSectionStore
 import androidx.compose.runtime.DisposableEffect
@@ -111,7 +112,7 @@ fun HomeScreen(
     onBookRepairProblem: (String) -> Unit,
     modifier: Modifier = Modifier,
     recentProductIds: List<String> = emptyList(),
-    onViewSection: ((HomeSection, List<String>) -> Unit)? = null
+    onViewSection: ((String, List<String>) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val sectionStore = remember(context) { HomeSectionStore(context.applicationContext) }
@@ -120,9 +121,19 @@ fun HomeScreen(
         val registration = runCatching { sectionStore.listen({ sectionConfig = it }, {}) }.getOrNull()
         onDispose { registration?.remove() }
     }
-    val sectionProducts = remember(featuredProducts, sectionConfig, recentProductIds) {
-        sectionConfig.sections.filter { it.enabled }.map { setting ->
-            setting to setting.section.select(featuredProducts, recentProductIds, sectionConfig.bestSellerIds)
+    var sectionNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(sectionConfig) {
+        while (true) {
+            sectionNow = System.currentTimeMillis()
+            val next = sectionConfig.sections.asSequence().flatMap { s ->
+                sequenceOf(s.endsAt) + s.selected.asSequence().flatMap { sequenceOf(it.startsAt, it.endsAt) }
+            }.filter { it > sectionNow }.minOrNull()
+            delay(if (next == null) 60_000L else (next - sectionNow).coerceIn(1L, 60_000L))
+        }
+    }
+    val sectionProducts = remember(featuredProducts, sectionConfig, recentProductIds, sectionNow) {
+        sectionConfig.sections.map { setting ->
+            setting to setting.select(featuredProducts, recentProductIds, sectionConfig.bestSellerIds, sectionNow)
         }.filter { it.second.isNotEmpty() }
     }
     var showExchangeComingSoonDialog by remember { mutableStateOf(false) }
@@ -292,13 +303,13 @@ fun HomeScreen(
 
         // Compact, admin-configurable shopping shelves.
         sectionProducts.forEach { (setting, matches) ->
-            item(key = "home_section_" + setting.section.name) {
+            item(key = "home_section_" + setting.id) {
                 Spacer(Modifier.height(20.dp))
                 SectionHeader(
-                    title = setting.section.title,
-                    subtitle = setting.section.subtitle,
+                    title = setting.title,
+                    subtitle = setting.subtitle,
                     onSeeAll = {
-                        if (onViewSection != null) onViewSection(setting.section, matches.map { it.id })
+                        if (onViewSection != null) onViewSection(setting.title, matches.map { it.id })
                         else onNavigate(AppScreen.PRODUCTS)
                     }
                 )
