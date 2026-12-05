@@ -79,8 +79,22 @@ fun CheckoutScreen(
         paymentMethod: String
     ) -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPlaceOfferOrder: ((String, String, String, String, String, String, String, String, String, Int) -> Unit)? = null
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val offerStore = remember(context) { com.example.data.firebase.OfferBannerStore(context.applicationContext) }
+    var offers by remember { mutableStateOf(emptyList<com.example.model.OfferBanner>()) }
+    var coupon by remember { mutableStateOf("") }
+    var offerNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.DisposableEffect(offerStore, onPlaceOfferOrder != null) {
+        val registration = if (onPlaceOfferOrder != null) runCatching { offerStore.listen({ offers = it }, { offers = emptyList() }) }.getOrNull() else null
+        onDispose { registration?.remove() }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000); offerNow = System.currentTimeMillis() } }
+    val matchedOffer = offers.singleOrNull { it.isVisible(offerNow) && it.couponPercent > 0 && it.couponCode.equals(coupon.trim(), true) }
+    val couponDiscount = matchedOffer?.let { offer -> (cartItems.filter { it.product.id in offer.productIds }.sumOf { it.product.price.toLong() * it.quantity } * offer.couponPercent / 100).coerceIn(0L, total.toLong()).toInt() } ?: 0
+    val payable = total + deliveryFee - couponDiscount
     var name by remember { mutableStateOf(defaultName) }
     var phone by remember { mutableStateOf(defaultPhone) }
     var address by remember { mutableStateOf(defaultAddress) }
@@ -382,6 +396,10 @@ fun CheckoutScreen(
                 }
             }
 
+            if (onPlaceOfferOrder != null) item {
+                OutlinedTextField(value = coupon, onValueChange = { coupon = it.take(40) }, label = { Text("Offer coupon code") }, singleLine = true, enabled = !isSubmitting, modifier = Modifier.fillMaxWidth(), colors = darkOutlinedTextFieldColors())
+                if (coupon.isNotBlank()) Text(if (couponDiscount > 0) "Coupon savings: " + formatInr(couponDiscount) else "Coupon unavailable for this cart", color = if (couponDiscount > 0) LightBlueAccentOnDark else ColorError)
+            }
             // Step 5: Order Summary
             item {
                 Spacer(modifier = Modifier.height(14.dp))
@@ -433,7 +451,7 @@ fun CheckoutScreen(
                         ) {
                             Text(text = "Total Payable Amount", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextMain)
                             Text(
-                                text = formatInr(total + deliveryFee),
+                                text = formatInr(payable),
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = LightBlueAccentOnDark
@@ -492,7 +510,7 @@ fun CheckoutScreen(
                 ) {
                     Column {
                         Text(
-                            text = formatInr(total + deliveryFee),
+                            text = formatInr(payable),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = TextMain
@@ -520,7 +538,9 @@ fun CheckoutScreen(
                         addressError = !isAddressValid
 
                         if (isNameValid && isPhoneValid && isAddressValid) {
-                            onPlaceOrder(
+                            if (coupon.isNotBlank() && couponDiscount > 0 && onPlaceOfferOrder != null) {
+                                onPlaceOfferOrder(name, phone, address, city, state, pinCode, selectedDeliveryOption, selectedPaymentMethod, coupon.trim(), payable)
+                            } else if (coupon.isBlank()) onPlaceOrder(
                                 name,
                                 phone,
                                 address,
@@ -532,7 +552,7 @@ fun CheckoutScreen(
                             )
                         }
                     },
-                    enabled = !isSubmitting,
+                    enabled = !isSubmitting && (coupon.isBlank() || couponDiscount > 0),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ShopPrimaryBlue,
                         contentColor = Color.White
