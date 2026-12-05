@@ -155,15 +155,7 @@ fun HomeScreen(
             .testTag("home_screen_list"),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
-        // 1. Promotional Banner
-        item {
-            PromoHeroBanner(
-                pincode = shopInfo.pincode,
-                onShopNow = { onNavigate(AppScreen.PRODUCTS) },
-                onBookRepair = { onNavigate(AppScreen.REPAIR_BOOKING) }
-            )
-        }
-
+        // Admin-managed offer banners remain visible.
         item {
             com.example.ui.components.OfferBannerCarousel(featuredProducts, categories, onSelectProduct, onCategoryClick, onCategoryRecordClick) { onNavigate(AppScreen.REPAIR_BOOKING) }
         }
@@ -623,7 +615,7 @@ fun RepairSectionCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
                             .size(38.dp)
@@ -664,13 +656,15 @@ fun RepairSectionCard(
                     ),
                     shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("book_repair_quick_btn")
+                    modifier = Modifier.padding(start = 8.dp).testTag("book_repair_quick_btn")
                 ) {
                     Text(
                         text = "Book Repair",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -795,18 +789,6 @@ fun RepairGridItem(
                 lineHeight = 13.sp
             )
 
-            Spacer(modifier = Modifier.height(2.dp))
-
-            Text(
-                text = service.formattedPriceDisplay,
-                fontSize = 10.sp,
-                color = LightBlueAccentOnDark,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = 12.sp
-            )
         }
     }
 }

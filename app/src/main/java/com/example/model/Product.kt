@@ -189,7 +189,7 @@ data class RepairBooking(
     val preferredDate: String,
     val additionalDetails: String = "",
     val status: String = "Submitted Successfully",
-    val estimatedCost: String = "₹499 - ₹1,499",
+    val estimatedCost: String = "",
     val bookingTimestamp: Long = System.currentTimeMillis(),
     val customerUid: String = ""
 ) {

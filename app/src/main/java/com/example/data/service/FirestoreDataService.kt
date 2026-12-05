@@ -1026,7 +1026,7 @@ class FirestoreDataService(
                             val preferredDate = doc.getString("preferredDate")?.takeIf { it.isNotBlank() } ?: doc.getString("preferredSlot").orEmpty()
                             val additionalDetails = doc.getString("notes") ?: ""
                             val status = doc.getString("repairStatus") ?: "Requested"
-                            val estimatedCost = doc.getString("estimatedCost") ?: "₹499 - ₹1,499"
+                            val estimatedCost = doc.getString("estimatedCost").orEmpty()
                             val timestamp = when (val createdAt = doc.get("createdAt")) {
                                 is com.google.firebase.Timestamp -> createdAt.toDate().time
                                 is Number -> createdAt.toLong()
@@ -1087,7 +1087,7 @@ class FirestoreDataService(
                 "pickupRequired" to normalizedBooking.pickupRequired,
                 "address" to normalizedBooking.address,
                 "preferredDate" to normalizedBooking.preferredDate,
-                "estimatedCost" to normalizedBooking.estimatedCost,
+                "estimatedCost" to "",
                 "repairStatus" to (if (normalizedBooking.status.isNotBlank()) normalizedBooking.status else "Requested"),
                 "notes" to normalizedBooking.additionalDetails,
                 "createdAt" to normalizedBooking.bookingTimestamp
@@ -1097,7 +1097,7 @@ class FirestoreDataService(
                 normalizedBooking.copy(status = response["repairStatus"] as? String ?: error("Missing repair status"), estimatedCost = (response["estimatedCost"] as? String).orEmpty().ifBlank { "Estimate Pending" })
             } else {
                 docRef.set(data).await()
-                normalizedBooking
+                normalizedBooking.copy(estimatedCost = "")
             }
 
             updateCustomerStats(

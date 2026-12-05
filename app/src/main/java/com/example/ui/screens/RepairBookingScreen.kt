@@ -135,8 +135,8 @@ fun RepairBookingScreen(
         }
     }
 
-    val problemOptions: List<Pair<String, String>> = remember(repairServices) {
-        repairServices.map { it.title to it.formattedPriceDisplay }
+    val problemOptions: List<String> = remember(repairServices) {
+        repairServices.map { it.title }
     }
 
     val matchedSelectedService = remember(selectedProblem, repairServices) {
@@ -460,7 +460,7 @@ fun RepairBookingScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    row.forEach { (problem, priceLabel) ->
+                                    row.forEach { problem ->
                                         val isSelected = selectedProblem.equals(problem, ignoreCase = true) ||
                                             (selectedProblem.isNotBlank() && problem.contains(selectedProblem, ignoreCase = true))
                                         Surface(
@@ -486,14 +486,6 @@ fun RepairBookingScreen(
                                                     color = if (isSelected) GoldHighlight else TextMain,
                                                     textAlign = TextAlign.Center
                                                 )
-                                                Spacer(modifier = Modifier.height(2.dp))
-                                                Text(
-                                                    text = priceLabel,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = LightBlueAccentOnDark,
-                                                    textAlign = TextAlign.Center
-                                                )
                                             }
                                         }
                                     }
@@ -504,6 +496,11 @@ fun RepairBookingScreen(
                             }
                         }
 
+                        Text(
+                            "Repair estimate will be provided after the store checks your device model and fault.",
+                            fontSize = 12.sp, color = TextSecondary,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
                         if (matchedSelectedService != null) {
                             Spacer(modifier = Modifier.height(10.dp))
                             Surface(
@@ -530,12 +527,7 @@ fun RepairBookingScreen(
                                             color = TextSecondary
                                         )
                                     }
-                                    Text(
-                                        text = matchedSelectedService.formattedPriceDisplay,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = GoldHighlight
-                                    )
+
                                 }
                             }
                         }

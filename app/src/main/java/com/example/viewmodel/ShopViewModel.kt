@@ -705,13 +705,6 @@ class ShopViewModel(
                 } ?: _uiState.value.customerUid.orEmpty()
 
                 val trimmedProblem = problem.trim()
-                val matchedService = _uiState.value.repairServices.find { svc ->
-                    svc.title.equals(trimmedProblem, ignoreCase = true) ||
-                        svc.title.contains(trimmedProblem, ignoreCase = true) ||
-                        trimmedProblem.contains(svc.title.substringBefore(" &").trim(), ignoreCase = true)
-                }
-                val liveEstimate = matchedService?.formattedPriceDisplay ?: "Quote on Diagnosis"
-
                 val booking = RepairBooking(
                     bookingId = bookingId,
                     customerName = trimmedName,
@@ -724,7 +717,7 @@ class ShopViewModel(
                     preferredDate = preferredDate.trim(),
                     additionalDetails = additionalDetails.trim(),
                     status = if (pickupRequired) "Pickup Scheduled" else "Appointment Booked",
-                    estimatedCost = liveEstimate,
+                    estimatedCost = "",
                     customerUid = currentUid
                 )
 

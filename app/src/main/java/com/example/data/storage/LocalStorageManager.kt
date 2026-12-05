@@ -669,7 +669,7 @@ class LocalStorageManager(private val context: Context? = null) {
             preferredDate = obj.optString("preferredDate", "Today"),
             additionalDetails = obj.optString("additionalDetails", ""),
             status = obj.optString("status", "Submitted Successfully"),
-            estimatedCost = obj.optString("estimatedCost", "₹499 - ₹1,499"),
+            estimatedCost = obj.optString("estimatedCost", ""),
             bookingTimestamp = obj.optLong("bookingTimestamp", System.currentTimeMillis())
         )
     }
