@@ -181,13 +181,7 @@ service cloud.firestore {
       allow get: if isAdmin() || (isAuthenticated() && request.auth.uid == visitorId);
       allow list: if isAdmin();
       allow create: if isAuthenticated() && request.auth.uid == visitorId &&
-        event in ['views', 'clicks'] && campaignId.matches('^[A-Za-z0-9_-]{1,128}
-    match /{document=**} {
-      allow read, write: if false;
-    }
-  }
-}
-) &&
+        event in ['views', 'clicks'] && campaignId.matches('^[A-Za-z0-9_-]{1,128}$') &&
         request.resource.data.keys().hasOnly(['createdAt']) &&
         request.resource.data.createdAt == request.time;
       allow update, delete: if false;
