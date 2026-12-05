@@ -5,10 +5,9 @@ import android.net.Uri
 import com.example.model.OfferAction
 import com.example.model.OfferBanner
 import com.google.firebase.firestore.ListenerRegistration
-import com.google.firebase.storage.FirebaseStorage
-import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
+import com.example.ui.components.compressUriToDataUri
 
 class OfferBannerStore(private val context: Context) {
     private val db get() = FirebaseConfig.getFirestore(context)
@@ -52,23 +51,45 @@ class OfferBannerStore(private val context: Context) {
             else onChange(decode(snapshot?.get("banners")))
         }
 
+    // Prepare a bounded image locally. The image is written only when Save is pressed.
+    // Each photo gets its own document; the campaign list remains small.
     suspend fun upload(uri: Uri): String {
-        val type = context.contentResolver.getType(uri) ?: error("Choose an image")
-        require(type in setOf("image/jpeg", "image/png", "image/webp")) { "Choose JPG, PNG or WebP" }
-        val ref = FirebaseStorage.getInstance().reference.child("products/offer-banners/" + UUID.randomUUID())
-        ref.putFile(uri, StorageMetadata.Builder().setContentType(type).build()).await()
-        return ref.downloadUrl.await().toString()
+        val data = compressUriToDataUri(context, uri, maxDimension = 1100, jpegQuality = 82)
+            ?: error("Unable to read the selected image. Please choose another photo.")
+        require(OfferBanner.isPhotoData(data)) { "Image is too large. Choose a smaller photo." }
+        return data
+    }
+
+    suspend fun loadPhoto(source: String): String {
+        val id = OfferBanner.photoDocumentId(source) ?: return source
+        val data = db.collection("settings").document(id).get().await().getString("dataUri")
+            ?: error("Banner photo unavailable")
+        require(OfferBanner.isPhotoData(data)) { "Invalid banner photo" }
+        return data
     }
 
     suspend fun save(banner: OfferBanner) {
         require(banner.validationError() == null) { banner.validationError() ?: "Invalid banner" }
         require(banner.id.isNotBlank() && banner.title.length <= 120 && banner.target.length <= 2000 &&
             banner.productIds.size <= 50 && banner.couponCode.length <= 40)
+        val photoData = banner.imageUrl.takeIf { OfferBanner.isPhotoData(it) }
+        val newPhotoId = if (photoData != null) "offer_image_" + UUID.randomUUID() else null
+        val persisted = if (newPhotoId != null) banner.copy(imageUrl = "offer-image:" + newPhotoId) else banner
         db.runTransaction { tx ->
-            val others = decode(tx.get(document).get("banners")).filterNot { it.id == banner.id }
+            val existing = decode(tx.get(document).get("banners"))
+            val previous = existing.firstOrNull { it.id == banner.id }
+            val others = existing.filterNot { it.id == banner.id }
             require(banner.couponPercent == 0 || others.none { it.couponPercent > 0 && it.couponCode.equals(banner.couponCode, true) }) { "Coupon code already exists" }
-            val items = others + banner
+            val items = others + persisted
             require(items.size <= 30) { "Maximum 30 campaigns" }
+            if (newPhotoId != null && photoData != null) {
+                tx.set(db.collection("settings").document(newPhotoId), mapOf("dataUri" to photoData))
+            }
+            val oldId = previous?.imageUrl?.let { OfferBanner.photoDocumentId(it) }
+            if (oldId != null && previous?.imageUrl != persisted.imageUrl &&
+                items.none { OfferBanner.photoDocumentId(it.imageUrl) == oldId }) {
+                tx.delete(db.collection("settings").document(oldId))
+            }
             tx.set(document, mapOf("banners" to items.map(::encode)))
             null
         }.await()
@@ -76,7 +97,12 @@ class OfferBannerStore(private val context: Context) {
 
     suspend fun delete(id: String) {
         db.runTransaction { tx ->
-            val items = decode(tx.get(document).get("banners")).filterNot { it.id == id }
+            val existing = decode(tx.get(document).get("banners"))
+            val items = existing.filterNot { it.id == id }
+            val oldId = existing.firstOrNull { it.id == id }?.imageUrl?.let { OfferBanner.photoDocumentId(it) }
+            if (oldId != null && items.none { OfferBanner.photoDocumentId(it.imageUrl) == oldId }) {
+                tx.delete(db.collection("settings").document(oldId))
+            }
             tx.set(document, mapOf("banners" to items.map(::encode)))
             null
         }.await()

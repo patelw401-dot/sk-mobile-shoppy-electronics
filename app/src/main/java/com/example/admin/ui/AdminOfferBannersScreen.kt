@@ -11,7 +11,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import com.example.ui.components.OfferBannerPhoto
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import java.util.Calendar
+import java.util.TimeZone
 import com.example.data.firebase.OfferBannerStore
 import com.example.model.OfferAction
 import com.example.model.OfferBanner
@@ -64,7 +68,7 @@ fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRe
             items(banners.sortedByDescending { it.priority }, key = { it.id }) { banner ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
-                        AsyncImage(model = banner.imageUrl, contentDescription = banner.title, modifier = Modifier.fillMaxWidth().height(120.dp))
+                        OfferBannerPhoto(source = banner.imageUrl, contentDescription = banner.title, modifier = Modifier.fillMaxWidth().height(120.dp))
                         Text(banner.title)
                         val attributed = orders.filter { it.offerCampaignId == banner.id && !it.isCancelled }
                         Text("Coupon orders: " + attributed.size)
@@ -94,8 +98,8 @@ fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRe
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(current.title, { draft = current.copy(title = it.take(120)) }, label = { Text("Banner title") }, modifier = Modifier.fillMaxWidth(), enabled = !busy)
-                    Button(onClick = { picker.launch("image/*") }, enabled = !busy) { Text("Upload banner photo") }
-                    if (current.imageUrl.isNotBlank()) AsyncImage(model = current.imageUrl, contentDescription = "Banner preview", modifier = Modifier.fillMaxWidth().height(160.dp))
+                    Button(onClick = { picker.launch("image/*") }, enabled = !busy) { Text(if (current.imageUrl.isBlank()) "Upload banner photo" else "Replace banner photo") }
+                    if (current.imageUrl.isNotBlank()) OfferBannerPhoto(source = current.imageUrl, contentDescription = "Banner preview", modifier = Modifier.fillMaxWidth().height(160.dp))
                     Text("Banner action")
                     OfferAction.values().forEach { action ->
                         Row(Modifier.fillMaxWidth().selectable(current.action == action, enabled = !busy, onClick = {
@@ -133,8 +137,17 @@ fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRe
                             }
                         }
                     }
-                    OfferDateField("Start (yyyy-MM-dd HH:mm IST; blank = now)", current.startsAt, !busy) { draft = current.copy(startsAt = it) }
-                    OfferDateField("End (yyyy-MM-dd HH:mm IST; blank = no expiry)", current.endsAt, !busy) { draft = current.copy(endsAt = it) }
+                    OfferDateField("Offer start", "Start now", current.startsAt, System.currentTimeMillis(), !busy) { value ->
+                        draft = draft?.copy(startsAt = value)
+                        error = ""
+                    }
+                    OfferDateField("Offer end", "No expiry", current.endsAt, maxOf(System.currentTimeMillis(), current.startsAt) + 86400000L, !busy) { value ->
+                        draft = draft?.copy(endsAt = value)
+                        error = ""
+                    }
+                    if (current.endsAt != 0L && current.endsAt <= maxOf(current.startsAt, if (current.active) System.currentTimeMillis() else 0L)) {
+                        Text("End must be after the start (and in the future for an active offer).", color = MaterialTheme.colorScheme.error)
+                    }
                     OutlinedTextField(current.priority.toString(), { draft = current.copy(priority = it.toIntOrNull() ?: 0) }, label = { Text("Priority") }, enabled = !busy)
                     OutlinedTextField(current.couponCode, { draft = current.copy(couponCode = it.take(40)) }, label = { Text("Coupon code") }, enabled = !busy)
                     OutlinedTextField(current.couponPercent.toString(), { draft = current.copy(couponPercent = it.toIntOrNull() ?: 0) }, label = { Text("Product coupon discount % (0–90)") }, enabled = !busy)
@@ -143,9 +156,10 @@ fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRe
                     OfferToggle("Countdown", current.countdown, !busy) { draft = current.copy(countdown = it) }
                     OfferToggle("Full screen offer", current.fullScreen, !busy) { draft = current.copy(fullScreen = it) }
                     OfferToggle("Hide if linked product unavailable", current.hideWhenOutOfStock, !busy) { draft = current.copy(hideWhenOutOfStock = it) }
+                    if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                     Row {
                         Button(enabled = !busy, onClick = {
-                            val validation = current.validationError()
+                            val validation = current.validationError() ?: if (current.active && current.endsAt != 0L && current.endsAt <= System.currentTimeMillis()) "Choose a future end date for an active offer" else null
                             if (validation != null) error = validation
                             else {
                                 busy = true
@@ -183,15 +197,46 @@ private fun OfferToggle(label: String, checked: Boolean, enabled: Boolean, chang
 }
 
 @Composable
-private fun OfferDateField(label: String, millis: Long, enabled: Boolean, change: (Long) -> Unit) {
-    val formatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply {
-        isLenient = false; timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
-    } }
-    var text by remember { mutableStateOf(if (millis == 0L) "" else formatter.format(java.util.Date(millis))) }
-    val valid = text.isBlank() || (text.length == 16 && runCatching { formatter.parse(text) != null }.getOrDefault(false))
-    OutlinedTextField(text, { value ->
-        text = value
-        if (value.isBlank()) change(0L)
-        else change(if (value.length == 16) runCatching { formatter.parse(value)?.time }.getOrNull() ?: -1L else -1L)
-    }, label = { Text(label) }, isError = !valid, enabled = enabled, modifier = Modifier.fillMaxWidth())
+private fun OfferDateField(
+    label: String,
+    emptyLabel: String,
+    millis: Long,
+    defaultMillis: Long,
+    enabled: Boolean,
+    change: (Long) -> Unit
+) {
+    val context = LocalContext.current
+    val zone = remember { TimeZone.getTimeZone("Asia/Kolkata") }
+    val formatter = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).apply { timeZone = zone } }
+    val latestChange by rememberUpdatedState(change)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label + " (IST)", style = MaterialTheme.typography.labelLarge)
+        OutlinedButton(
+            modifier = Modifier.fillMaxWidth(),
+            enabled = enabled,
+            onClick = {
+                val selected = Calendar.getInstance(zone).apply {
+                    timeInMillis = if (millis > 0L) millis else defaultMillis
+                }
+                DatePickerDialog(context, { _, year, month, day ->
+                    selected.set(Calendar.YEAR, year)
+                    selected.set(Calendar.DAY_OF_MONTH, 1)
+                    selected.set(Calendar.MONTH, month)
+                    selected.set(Calendar.DAY_OF_MONTH, day)
+                    TimePickerDialog(context, { _, hour, minute ->
+                        selected.set(Calendar.HOUR_OF_DAY, hour)
+                        selected.set(Calendar.MINUTE, minute)
+                        selected.set(Calendar.SECOND, 0)
+                        selected.set(Calendar.MILLISECOND, 0)
+                        latestChange(selected.timeInMillis)
+                    }, selected.get(Calendar.HOUR_OF_DAY), selected.get(Calendar.MINUTE), false).show()
+                }, selected.get(Calendar.YEAR), selected.get(Calendar.MONTH), selected.get(Calendar.DAY_OF_MONTH)).show()
+            }
+        ) {
+            Text(if (millis > 0L) formatter.format(java.util.Date(millis)) else "Choose date & time")
+        }
+        TextButton(onClick = { change(0L) }, enabled = enabled) {
+            Text(if (millis == 0L) "✓ " + emptyLabel else emptyLabel)
+        }
+    }
 }

@@ -126,7 +126,7 @@ fun OfferBannerCarousel(
 @Composable
 private fun OfferImage(banner: OfferBanner, now: Long, onClick: () -> Unit) {
     Card(Modifier.fillMaxWidth().clickable(enabled = banner.action != OfferAction.NONE, onClick = onClick)) {
-        AsyncImage(model = banner.imageUrl, contentDescription = banner.title,
+        OfferBannerPhoto(source = banner.imageUrl, contentDescription = banner.title,
             modifier = Modifier.fillMaxWidth().height(180.dp), contentScale = ContentScale.Fit)
         Column(Modifier.padding(10.dp)) {
             Text(banner.title, style = MaterialTheme.typography.titleMedium)
@@ -137,5 +137,35 @@ private fun OfferImage(banner: OfferBanner, now: Long, onClick: () -> Unit) {
             }
             if (banner.action != OfferAction.NONE) Text("View offer →")
         }
+    }
+}
+
+
+/** Shared banner renderer supports legacy HTTPS images and bounded Firestore photo references. */
+@Composable
+fun OfferBannerPhoto(source: String, contentDescription: String?, modifier: Modifier = Modifier,
+                     contentScale: ContentScale = ContentScale.Fit) {
+    val context = LocalContext.current
+    val store = remember(context) { OfferBannerStore(context.applicationContext) }
+    val data by produceState<String?>(null, source, store) {
+        value = null
+        value = try {
+            store.loadPhoto(source)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            ""
+        }
+    }
+    val photo = data
+    when {
+        photo == null -> Box(modifier, contentAlignment = androidx.compose.ui.Alignment.Center) {
+            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+        }
+        photo.isBlank() -> Box(modifier, contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Text("Banner photo unavailable")
+        }
+        else -> AsyncImage(model = rememberImageModel(photo), contentDescription = contentDescription,
+            modifier = modifier, contentScale = contentScale)
     }
 }

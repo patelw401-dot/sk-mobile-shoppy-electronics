@@ -27,4 +27,14 @@ class OfferBannerTest {
         assertNull(banner.copy(action = OfferAction.EXTERNAL, target = "https://example.com/product").validationError())
         assertNotNull(banner.copy(endsAt = 99).validationError())
     }
+
+    @Test fun photoReferencesAndLocalPreviewAreValid() {
+        val id = "offer_image_01234567-89ab-4cde-8fab-0123456789ab"
+        assertNull(banner.copy(imageUrl = "offer-image:" + id).validationError())
+        assertNull(banner.copy(imageUrl = "data:image/jpeg;base64,YQ==").validationError())
+        assertNotNull(banner.copy(imageUrl = "offer-image:../bad").validationError())
+        assertNotNull(banner.copy(imageUrl = "data:image/jpeg;base64,").validationError())
+        assertNotNull(banner.copy(imageUrl = "data:image/jpeg;base64," + "A".repeat(450000)).validationError())
+        assertNotNull(banner.copy(startsAt = 200, endsAt = 200).validationError())
+    }
 }
