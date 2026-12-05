@@ -130,6 +130,10 @@ fun HomeScreen(
             )
         }
 
+        item {
+            com.example.ui.components.OfferBannerCarousel(featuredProducts, categories, onSelectProduct, onCategoryClick, onCategoryRecordClick) { onNavigate(AppScreen.REPAIR_BOOKING) }
+        }
+
         // 2. Categories Horizontal Scroll
         item {
             Column(
