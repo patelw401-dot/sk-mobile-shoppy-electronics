@@ -913,6 +913,7 @@ private fun ProductReviewForm(product: Product) {
 
 
 /** Full-window photo viewer. At 1x a horizontal drag changes photo; zoomed drags pan. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun FullScreenProductPhotos(
     photos: List<String>,
