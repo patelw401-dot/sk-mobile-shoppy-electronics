@@ -247,6 +247,8 @@ private fun SKMobileMainContent(
                     AppScreen.HOME -> {
                         HomeScreen(
                             featuredProducts = shopUiState.products,
+                            recentProductIds = shopUiState.recentProductIds,
+                            onViewSection = { section, ids -> shopViewModel.openHomeSection(section, ids) },
                             repairServices = shopUiState.repairServices,
                             customerReviews = shopUiState.reviews,
                             categories = shopUiState.activeCategories,
@@ -266,7 +268,12 @@ private fun SKMobileMainContent(
                             onCategoryRecordClick = { cat ->
                                 shopViewModel.filterByCategoryRecord(cat)
                             },
-                            onNavigate = { screen -> shopViewModel.navigateTo(screen) },
+                            onNavigate = { screen ->
+                                if (screen == AppScreen.PRODUCTS) {
+                                    shopViewModel.updateSearchQuery("")
+                                    shopViewModel.filterByCategory(com.example.model.ProductCategory.ALL)
+                                } else shopViewModel.navigateTo(screen)
+                            },
                             onBookRepairProblem = { prob ->
                                 shopViewModel.bookRepairWithProblem(prob)
                                 shopViewModel.navigateTo(AppScreen.REPAIR_BOOKING)
@@ -277,6 +284,9 @@ private fun SKMobileMainContent(
                     AppScreen.PRODUCTS -> {
                         ProductsScreen(
                             products = shopUiState.products,
+                            homeSectionTitle = shopUiState.homeSectionTitle,
+                            homeSectionProductIds = shopUiState.homeSectionProductIds,
+                            onClearHomeSection = { shopViewModel.clearHomeSection() },
                             selectedCategory = shopUiState.selectedCategory,
                             selectedCategorySlug = shopUiState.selectedCategorySlug,
                             activeCategories = shopUiState.activeCategories,

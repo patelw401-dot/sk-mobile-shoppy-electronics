@@ -122,7 +122,10 @@ data class ShopUiState(
     val notifications: List<AppNotification> = emptyList(),
     val reels: List<ReelItem> = MockData.defaultReels,
     val currentReelIndex: Int = 0,
-    val isReelMuted: Boolean = false
+    val isReelMuted: Boolean = false,
+    val recentProductIds: List<String> = emptyList(),
+    val homeSectionTitle: String? = null,
+    val homeSectionProductIds: List<String>? = null
 ) {
     val unreadNotificationCount: Int
         get() = notifications.count { !it.isRead }
@@ -418,6 +421,8 @@ class ShopViewModel(
             state.copy(
                 currentScreen = screen,
                 screenStack = newStack,
+                homeSectionTitle = if (screen == AppScreen.PRODUCTS) null else state.homeSectionTitle,
+                homeSectionProductIds = if (screen == AppScreen.PRODUCTS) null else state.homeSectionProductIds,
                 isMobileMenuOpen = false
             )
         }
@@ -457,13 +462,32 @@ class ShopViewModel(
             val newStack = if (state.currentScreen == AppScreen.PRODUCT_DETAIL) state.screenStack else state.screenStack + AppScreen.PRODUCT_DETAIL
             state.copy(
                 selectedProduct = product,
+                recentProductIds = (listOf(product.id) + state.recentProductIds.filterNot { it == product.id }).take(50),
                 currentScreen = AppScreen.PRODUCT_DETAIL,
                 screenStack = newStack
             )
         }
     }
 
+    fun openHomeSection(section: com.example.model.HomeSection, productIds: List<String>) {
+        _uiState.update { state ->
+            state.copy(
+                selectedCategory = ProductCategory.ALL, selectedCategorySlug = "all", searchQuery = "",
+                sortOption = SortOption.RECOMMENDED,
+                homeSectionTitle = section.title, homeSectionProductIds = productIds.distinct(),
+                currentScreen = AppScreen.PRODUCTS,
+                screenStack = if (state.currentScreen == AppScreen.PRODUCTS) state.screenStack else state.screenStack + AppScreen.PRODUCTS,
+                isMobileMenuOpen = false
+            )
+        }
+    }
+
+    fun clearHomeSection() {
+        _uiState.update { it.copy(homeSectionTitle = null, homeSectionProductIds = null) }
+    }
+
     fun filterByCategory(category: ProductCategory) {
+        clearHomeSection()
         val slug = category.slug
         _uiState.update { state ->
             if (category == ProductCategory.REPAIR_SERVICES) {
@@ -489,6 +513,7 @@ class ShopViewModel(
     }
 
     fun filterByCategoryRecord(categoryRecord: CategoryRecord) {
+        clearHomeSection()
         val slug = categoryRecord.slug.lowercase()
         if (slug == "repair" || categoryRecord.category == ProductCategory.REPAIR_SERVICES) {
             filterByCategory(ProductCategory.REPAIR_SERVICES)
@@ -508,6 +533,7 @@ class ShopViewModel(
     }
 
     fun updateSearchQuery(query: String) {
+        if (query.isNotBlank()) clearHomeSection()
         _uiState.update { state ->
             if (query.isNotBlank()) {
                 state.copy(
@@ -522,6 +548,7 @@ class ShopViewModel(
     }
 
     fun submitSearch() {
+        clearHomeSection()
         _uiState.update { state ->
             val isOnProducts = state.currentScreen == AppScreen.PRODUCTS
             val newStack = if (isOnProducts) state.screenStack else state.screenStack + AppScreen.PRODUCTS
@@ -1273,6 +1300,9 @@ class ShopViewModel(
                 phoneVerificationId = null,
                 customerAuthError = null,
                 userName = "Guest Customer",
+                recentProductIds = emptyList(),
+                homeSectionTitle = null,
+                homeSectionProductIds = null,
                 userPhone = "",
                 pastOrders = emptyList(),
                 customerOrders = emptyList(),

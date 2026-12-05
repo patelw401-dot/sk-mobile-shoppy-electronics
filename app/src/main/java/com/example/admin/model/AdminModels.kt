@@ -19,6 +19,7 @@ enum class AdminTab(val displayName: String, val iconName: String) {
     REVIEWS("Reviews", "reviews"),
     REELS("Reels & Videos", "reels"),
     OFFER_BANNERS("Offer Banners", "offer_banners"),
+    HOME_SECTIONS("Homepage Sections", "home_sections"),
     PAYMENTS("Payments", "payments"),
     REPORTS("Reports", "reports"),
     SETTINGS("Settings", "settings")

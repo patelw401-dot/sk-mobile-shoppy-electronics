@@ -88,6 +88,12 @@ import com.example.ui.theme.ShopAccentAmber
 import com.example.ui.theme.ShopPrimaryBlue
 import com.example.ui.theme.ShopSuccessGreen
 import com.example.viewmodel.AppScreen
+import com.example.model.HomeSection
+import com.example.model.HomeSectionConfig
+import com.example.data.firebase.HomeSectionStore
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.TextButton
+import com.example.ui.components.ProductVisualBox
 
 @Composable
 fun HomeScreen(
@@ -103,9 +109,22 @@ fun HomeScreen(
     onCategoryRecordClick: ((com.example.admin.model.CategoryRecord) -> Unit)? = null,
     onNavigate: (AppScreen) -> Unit,
     onBookRepairProblem: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    recentProductIds: List<String> = emptyList(),
+    onViewSection: ((HomeSection, List<String>) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val sectionStore = remember(context) { HomeSectionStore(context.applicationContext) }
+    var sectionConfig by remember { mutableStateOf(HomeSectionConfig()) }
+    DisposableEffect(sectionStore) {
+        val registration = runCatching { sectionStore.listen({ sectionConfig = it }, {}) }.getOrNull()
+        onDispose { registration?.remove() }
+    }
+    val sectionProducts = remember(featuredProducts, sectionConfig, recentProductIds) {
+        sectionConfig.sections.filter { it.enabled }.map { setting ->
+            setting to setting.section.select(featuredProducts, recentProductIds, sectionConfig.bestSellerIds)
+        }.filter { it.second.isNotEmpty() }
+    }
     var showExchangeComingSoonDialog by remember { mutableStateOf(false) }
 
     if (showExchangeComingSoonDialog) {
@@ -271,65 +290,33 @@ fun HomeScreen(
             }
         }
 
-        // 3. Featured Mobile Phones & Deals Section
-        item {
-            Spacer(modifier = Modifier.height(20.dp))
-            SectionHeader(
-                title = "Trending Mobiles & Best Deals",
-                subtitle = "Latest 5G smartphones with official brand warranty",
-                onSeeAll = { onNavigate(AppScreen.PRODUCTS) }
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            val mobileProducts = featuredProducts.filter { it.category == ProductCategory.MOBILE_PHONES }
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(mobileProducts, key = { it.id }) { product ->
-                    Box(modifier = Modifier.width(220.dp)) {
-                        ProductCard(
-                            product = product,
-                            onClick = { onSelectProduct(product) },
-                            onAddToCart = { onAddToCart(product) },
-                            onBuyNow = { onBuyNow(product) }
-                        )
+        // Compact, admin-configurable shopping shelves.
+        sectionProducts.forEach { (setting, matches) ->
+            item(key = "home_section_" + setting.section.name) {
+                Spacer(Modifier.height(20.dp))
+                SectionHeader(
+                    title = setting.section.title,
+                    subtitle = setting.section.subtitle,
+                    onSeeAll = {
+                        if (onViewSection != null) onViewSection(setting.section, matches.map { it.id })
+                        else onNavigate(AppScreen.PRODUCTS)
+                    }
+                )
+                Spacer(Modifier.height(10.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(matches.take(setting.limit), key = { it.id }) { product ->
+                        HomeCompactProductCard(product, { onSelectProduct(product) }, { onAddToCart(product) }, { onBuyNow(product) })
                     }
                 }
             }
         }
-
-        // 3.5 Best Sellers Section
         item {
-            Spacer(modifier = Modifier.height(20.dp))
-            SectionHeader(
-                title = "Best Sellers at SK Mobile Shoppy and Electronics",
-                subtitle = "Top customer favorites and hot sellers in Udgir",
-                onSeeAll = { onNavigate(AppScreen.PRODUCTS) }
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            val bestSellers = featuredProducts.filter {
-                it.isBestSeller ||
-                it.highlightBadge == "Best Seller" ||
-                it.highlightBadge == "Top Rated" ||
-                it.highlightBadge == "Customer Favorite"
-            }
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(bestSellers, key = { it.id }) { product ->
-                    Box(modifier = Modifier.width(210.dp)) {
-                        ProductCard(
-                            product = product,
-                            onClick = { onSelectProduct(product) },
-                            onAddToCart = { onAddToCart(product) },
-                            onBuyNow = { onBuyNow(product) }
-                        )
-                    }
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                OutlinedButton(onClick = { onNavigate(AppScreen.PRODUCTS) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Explore All Products")
                 }
             }
         }
@@ -356,42 +343,6 @@ fun HomeScreen(
                 onClick = { showExchangeComingSoonDialog = true },
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
-        }
-
-        // 6. Audio, Chargers & Accessories Section
-        item {
-            Spacer(modifier = Modifier.height(24.dp))
-            SectionHeader(
-                title = "Popular Accessories & Chargers",
-                subtitle = "Fast chargers, cables, earbuds & protection",
-                onSeeAll = { onNavigate(AppScreen.PRODUCTS) }
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            val accessoryProducts = featuredProducts.filter {
-                it.category == ProductCategory.CHARGERS ||
-                it.category == ProductCategory.DATA_CABLES ||
-                it.category == ProductCategory.BLUETOOTH ||
-                it.category == ProductCategory.HEADPHONES ||
-                it.category == ProductCategory.ACCESSORIES
-            }
-
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(accessoryProducts, key = { it.id }) { product ->
-                    Box(modifier = Modifier.width(200.dp)) {
-                        ProductCard(
-                            product = product,
-                            onClick = { onSelectProduct(product) },
-                            onAddToCart = { onAddToCart(product) },
-                            onBuyNow = { onBuyNow(product) }
-                        )
-                    }
-                }
-            }
         }
 
         // 7. Why Choose SK Mobile Section
@@ -440,6 +391,36 @@ fun HomeScreen(
                     }
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun HomeCompactProductCard(product: Product, onOpen: () -> Unit, onCart: () -> Unit, onBuy: () -> Unit) {
+    Card(
+        modifier = Modifier.width(156.dp).clickable(onClick = onOpen),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = BlackSurface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, BlackBorder)
+    ) {
+        Column(Modifier.padding(8.dp)) {
+            ProductVisualBox(product, Modifier.fillMaxWidth().height(112.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(product.name, fontSize = 12.sp, color = TextMain, fontWeight = FontWeight.SemiBold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp, modifier = Modifier.height(32.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(formatInr(product.price), color = GoldPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                if (product.discountPercent > 0) Text("  -${product.discountPercent}%", color = ShopSuccessGreen, fontSize = 10.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onCart, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text("+ Cart", fontSize = 11.sp, color = LightBlueAccentOnDark)
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onBuy, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text("Buy", fontSize = 11.sp, color = GoldPrimary)
+                }
+            }
         }
     }
 }

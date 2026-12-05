@@ -85,18 +85,25 @@ fun ProductsScreen(
     onAddToCart: (Product) -> Unit,
     onBuyNow: (Product) -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    homeSectionTitle: String? = null,
+    homeSectionProductIds: List<String>? = null,
+    onClearHomeSection: () -> Unit = {}
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
 
     val normalizedSelectedSlug = selectedCategorySlug.trim().lowercase()
     val isAllCategorySelected = normalizedSelectedSlug.isBlank() || normalizedSelectedSlug == "all"
 
-    val sortedProducts = remember(products, selectedCategory, normalizedSelectedSlug, isAllCategorySelected, searchQuery, sortOption) {
+    val sortedProducts = remember(products, selectedCategory, normalizedSelectedSlug, isAllCategorySelected, searchQuery, sortOption, homeSectionProductIds) {
+        val sectionProducts = if (homeSectionProductIds == null) products else {
+            val byId = products.filter { it.active }.associateBy { it.id }
+            homeSectionProductIds.mapNotNull { byId[it] }
+        }
         val filteredByCategory = if (isAllCategorySelected) {
-            products
+            sectionProducts
         } else {
-            products.filter { it.categoryMatches(normalizedSelectedSlug) }
+            sectionProducts.filter { it.categoryMatches(normalizedSelectedSlug) }
         }
 
         val filteredBySearch = if (searchQuery.isBlank()) {
@@ -115,7 +122,7 @@ fun ProductsScreen(
         }
 
         when (sortOption) {
-            SortOption.RECOMMENDED -> filteredBySearch.sortedByDescending { it.reviewCount }
+            SortOption.RECOMMENDED -> if (homeSectionProductIds != null) filteredBySearch else filteredBySearch.sortedByDescending { it.reviewCount }
             SortOption.PRICE_LOW_HIGH -> filteredBySearch.sortedBy { it.price }
             SortOption.PRICE_HIGH_LOW -> filteredBySearch.sortedByDescending { it.price }
             SortOption.HIGHEST_RATED -> filteredBySearch.sortedByDescending { it.rating }
@@ -134,7 +141,7 @@ fun ProductsScreen(
         ProductCategory.ACCESSORIES
     )
 
-    val currentTitle = if (isAllCategorySelected) {
+    val currentTitle = homeSectionTitle ?: if (isAllCategorySelected) {
         "All Products"
     } else {
         activeCategories.find { it.slug.equals(normalizedSelectedSlug, true) }?.name ?: selectedCategory.displayName
@@ -246,6 +253,11 @@ fun ProductsScreen(
                     }
                 }
 
+                if (homeSectionTitle != null) {
+                    androidx.compose.material3.TextButton(onClick = onClearHomeSection) {
+                        Text("Show all products", color = GoldHighlight)
+                    }
+                }
                 // Active Search Pill if searching
                 if (searchQuery.isNotBlank()) {
                     Spacer(modifier = Modifier.height(2.dp))
