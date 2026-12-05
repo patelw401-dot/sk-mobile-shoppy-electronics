@@ -126,7 +126,9 @@ fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRe
                     OfferDateField("Start (yyyy-MM-dd HH:mm IST; blank = now)", current.startsAt, !busy) { draft = current.copy(startsAt = it) }
                     OfferDateField("End (yyyy-MM-dd HH:mm IST; blank = no expiry)", current.endsAt, !busy) { draft = current.copy(endsAt = it) }
                     OutlinedTextField(current.priority.toString(), { draft = current.copy(priority = it.toIntOrNull() ?: 0) }, label = { Text("Priority") }, enabled = !busy)
-                    OutlinedTextField(current.couponCode, { draft = current.copy(couponCode = it.take(40)) }, label = { Text("Displayed coupon code (informational)") }, enabled = !busy)
+                    OutlinedTextField(current.couponCode, { draft = current.copy(couponCode = it.take(40)) }, label = { Text("Coupon code") }, enabled = !busy)
+                    OutlinedTextField(current.couponPercent.toString(), { draft = current.copy(couponPercent = it.toIntOrNull() ?: 0) }, label = { Text("Product coupon discount % (0–90)") }, enabled = !busy)
+                    OfferToggle("Notify opted-in customers in app", current.notifyCustomers, !busy) { draft = current.copy(notifyCustomers = it) }
                     OfferToggle("Active", current.active, !busy) { draft = current.copy(active = it) }
                     OfferToggle("Countdown", current.countdown, !busy) { draft = current.copy(countdown = it) }
                     OfferToggle("Full screen offer", current.fullScreen, !busy) { draft = current.copy(fullScreen = it) }
