@@ -23,10 +23,12 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 
 @Composable
-fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRecord>) {
+fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRecord>, orders: List<com.example.model.ShopOrder> = emptyList()) {
     val context = LocalContext.current
     val store = remember(context) { OfferBannerStore(context.applicationContext) }
     val scope = rememberCoroutineScope()
+    val engagement = remember(context) { com.example.data.firebase.OfferEngagement(context) }
+    var metrics by remember { mutableStateOf(emptyMap<String, Pair<Long, Long>>()) }
     var banners by remember { mutableStateOf(emptyList<OfferBanner>()) }
     var draft by remember { mutableStateOf<OfferBanner?>(null) }
     var error by remember { mutableStateOf("") }
@@ -64,6 +66,14 @@ fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRe
                     Column(Modifier.padding(12.dp)) {
                         AsyncImage(model = banner.imageUrl, contentDescription = banner.title, modifier = Modifier.fillMaxWidth().height(120.dp))
                         Text(banner.title)
+                        val attributed = orders.filter { it.offerCampaignId == banner.id && !it.isCancelled }
+                        Text("Coupon orders: " + attributed.size)
+                        Text("Delivered coupon order value: ₹" + attributed.filter { it.isDelivered }.sumOf { it.totalAmount.toLong() })
+                        metrics[banner.id]?.let { Text("Unique signed-in views: ${it.first} • clicks: ${it.second}") }
+                        TextButton(onClick = { scope.launch {
+                            try { metrics = metrics + (banner.id to (engagement.count(banner.id, "views") to engagement.count(banner.id, "clicks"))); error = "" }
+                            catch (e: Exception) { error = e.message ?: "Analytics unavailable" }
+                        } }) { Text("Refresh analytics") }
                         Text(if (banner.isVisible(System.currentTimeMillis())) "Live" else "Inactive / scheduled / expired")
                         Row {
                             TextButton(onClick = { draft = banner; error = "" }, enabled = !busy) { Text("Edit") }
