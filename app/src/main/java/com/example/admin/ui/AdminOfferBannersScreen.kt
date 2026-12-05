@@ -1,0 +1,185 @@
+package com.example.admin.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.data.firebase.OfferBannerStore
+import com.example.model.OfferAction
+import com.example.model.OfferBanner
+import com.example.model.Product
+import com.example.admin.model.CategoryRecord
+import kotlinx.coroutines.launch
+import java.util.UUID
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+@Composable
+fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRecord>) {
+    val context = LocalContext.current
+    val store = remember(context) { OfferBannerStore(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    var banners by remember { mutableStateOf(emptyList<OfferBanner>()) }
+    var draft by remember { mutableStateOf<OfferBanner?>(null) }
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf<OfferBanner?>(null) }
+    DisposableEffect(store) {
+        val registration = runCatching { store.listen({ banners = it }, { error = it }) }
+            .onFailure { error = it.message ?: "Unable to load campaigns" }.getOrNull()
+        onDispose { registration?.remove() }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null && !busy) {
+            busy = true
+            scope.launch {
+                try { val url = store.upload(uri); draft = draft?.copy(imageUrl = url); error = "" }
+                catch (e: Exception) { error = e.message ?: "Upload failed" }
+                finally { busy = false }
+            }
+        }
+    }
+    val current = draft
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text("Offer & Marketing Manager", style = MaterialTheme.typography.titleLarge)
+            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (current == null) Button(onClick = {
+                draft = OfferBanner(id = UUID.randomUUID().toString())
+                error = ""
+            }, enabled = !busy) { Text("Create banner") }
+        }
+        if (current == null) {
+            items(banners.sortedByDescending { it.priority }, key = { it.id }) { banner ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        AsyncImage(model = banner.imageUrl, contentDescription = banner.title, modifier = Modifier.fillMaxWidth().height(120.dp))
+                        Text(banner.title)
+                        Text(if (banner.isVisible(System.currentTimeMillis())) "Live" else "Inactive / scheduled / expired")
+                        Row {
+                            TextButton(onClick = { draft = banner; error = "" }, enabled = !busy) { Text("Edit") }
+                            TextButton(onClick = { confirmDelete = banner }, enabled = !busy) { Text("Delete") }
+                            TextButton(onClick = {
+                                busy = true
+                                scope.launch {
+                                    try { store.save(banner.copy(active = !banner.active)); error = "" }
+                                    catch (e: Exception) { error = e.message ?: "Save failed" }
+                                    finally { busy = false }
+                                }
+                            }, enabled = !busy) { Text(if (banner.active) "Deactivate" else "Activate") }
+                        }
+                    }
+                }
+            }
+        } else {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(current.title, { draft = current.copy(title = it.take(120)) }, label = { Text("Banner title") }, modifier = Modifier.fillMaxWidth(), enabled = !busy)
+                    Button(onClick = { picker.launch("image/*") }, enabled = !busy) { Text("Upload banner photo") }
+                    if (current.imageUrl.isNotBlank()) AsyncImage(model = current.imageUrl, contentDescription = "Banner preview", modifier = Modifier.fillMaxWidth().height(160.dp))
+                    Text("Banner action")
+                    OfferAction.values().forEach { action ->
+                        Row(Modifier.fillMaxWidth().selectable(current.action == action, enabled = !busy, onClick = {
+                            draft = current.copy(action = action, productIds = emptyList(), target = "")
+                        })) {
+                            RadioButton(current.action == action, onClick = null)
+                            Text(action.name.replace('_', ' '), modifier = Modifier.padding(8.dp))
+                        }
+                    }
+                    if (current.action in listOf(OfferAction.EXTERNAL, OfferAction.WHATSAPP)) {
+                        OutlinedTextField(current.target, { draft = current.copy(target = it.trim()) }, label = {
+                            Text(if (current.action == OfferAction.EXTERNAL) "HTTPS product link" else "WhatsApp number with country code")
+                        }, modifier = Modifier.fillMaxWidth(), enabled = !busy)
+                    }
+                    if (current.action == OfferAction.CATEGORY) {
+                        categories.filter { it.isActive }.forEach { category ->
+                            TextButton(onClick = { draft = current.copy(target = category.slug) }, enabled = !busy) {
+                                Text((if (current.target == category.slug) "✓ " else "") + category.name)
+                            }
+                        }
+                    }
+                    if (current.action == OfferAction.PRODUCT || current.action == OfferAction.PRODUCTS) {
+                        var search by remember(current.id) { mutableStateOf("") }
+                        OutlinedTextField(search, { search = it }, label = { Text("Search products") }, modifier = Modifier.fillMaxWidth())
+                        Text("Selected: " + products.filter { it.id in current.productIds }.joinToString { it.name })
+                        products.filter { it.active && (it.name.contains(search, true) || it.id.contains(search, true)) }.take(30).forEach { p ->
+                            Row(Modifier.fillMaxWidth()) {
+                                Checkbox(p.id in current.productIds, onCheckedChange = { checked ->
+                                    draft = current.copy(productIds = if (current.action == OfferAction.PRODUCT) {
+                                        if (checked) listOf(p.id) else emptyList()
+                                    } else if (checked) (current.productIds + p.id).distinct().take(50)
+                                    else current.productIds - p.id)
+                                }, enabled = !busy)
+                                Text(p.name, Modifier.padding(top = 12.dp))
+                            }
+                        }
+                    }
+                    OfferDateField("Start (yyyy-MM-dd HH:mm IST; blank = now)", current.startsAt, !busy) { draft = current.copy(startsAt = it) }
+                    OfferDateField("End (yyyy-MM-dd HH:mm IST; blank = no expiry)", current.endsAt, !busy) { draft = current.copy(endsAt = it) }
+                    OutlinedTextField(current.priority.toString(), { draft = current.copy(priority = it.toIntOrNull() ?: 0) }, label = { Text("Priority") }, enabled = !busy)
+                    OutlinedTextField(current.couponCode, { draft = current.copy(couponCode = it.take(40)) }, label = { Text("Displayed coupon code (informational)") }, enabled = !busy)
+                    OfferToggle("Active", current.active, !busy) { draft = current.copy(active = it) }
+                    OfferToggle("Countdown", current.countdown, !busy) { draft = current.copy(countdown = it) }
+                    OfferToggle("Full screen offer", current.fullScreen, !busy) { draft = current.copy(fullScreen = it) }
+                    OfferToggle("Hide if linked product unavailable", current.hideWhenOutOfStock, !busy) { draft = current.copy(hideWhenOutOfStock = it) }
+                    Row {
+                        Button(enabled = !busy, onClick = {
+                            val validation = current.validationError()
+                            if (validation != null) error = validation
+                            else {
+                                busy = true
+                                scope.launch {
+                                    try { store.save(current); draft = null; error = "" }
+                                    catch (e: Exception) { error = e.message ?: "Save failed" }
+                                    finally { busy = false }
+                                }
+                            }
+                        }) { Text("Save banner") }
+                        TextButton(onClick = { draft = null; error = "" }, enabled = !busy) { Text("Cancel") }
+                    }
+                }
+            }
+        }
+    }
+    confirmDelete?.let { banner ->
+        AlertDialog(onDismissRequest = { confirmDelete = null }, title = { Text("Delete banner?") },
+            text = { Text(banner.title) },
+            confirmButton = { TextButton(onClick = {
+                confirmDelete = null; busy = true
+                scope.launch {
+                    try { store.delete(banner.id); error = "" }
+                    catch (e: Exception) { error = e.message ?: "Delete failed" }
+                    finally { busy = false }
+                }
+            }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } })
+    }
+}
+
+@Composable
+private fun OfferToggle(label: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
+    Row { Checkbox(checked, change, enabled = enabled); Text(label, Modifier.padding(top = 12.dp)) }
+}
+
+@Composable
+private fun OfferDateField(label: String, millis: Long, enabled: Boolean, change: (Long) -> Unit) {
+    val formatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply {
+        isLenient = false; timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+    } }
+    var text by remember { mutableStateOf(if (millis == 0L) "" else formatter.format(java.util.Date(millis))) }
+    val valid = text.isBlank() || (text.length == 16 && runCatching { formatter.parse(text) != null }.getOrDefault(false))
+    OutlinedTextField(text, { value ->
+        text = value
+        if (value.isBlank()) change(0L)
+        else if (value.length == 16) runCatching { formatter.parse(value)?.time }.getOrNull()?.let(change)
+    }, label = { Text(label) }, isError = !valid, enabled = enabled, modifier = Modifier.fillMaxWidth())
+}
