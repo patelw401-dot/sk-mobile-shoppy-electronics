@@ -627,6 +627,7 @@ fun ProductFormDialog(
                         value = stockQuantity,
                         onValueChange = { stockQuantity = it },
                         label = { Text("Stock Quantity") },
+                        isError = stockQuantity.toIntOrNull()?.let { it < 0 } ?: true,
                         colors = lightOutlinedTextFieldColors(),
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -758,7 +759,7 @@ fun ProductFormDialog(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
-                            enabled = !isCompressingImage && (stockQuantity.toIntOrNull()?.let { it >= 0 } == true),
+                            enabled = !isCompressingImage,
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = ShopPrimaryBlue),
                             border = androidx.compose.foundation.BorderStroke(1.dp, ShopPrimaryBlue),
                             shape = RoundedCornerShape(8.dp),
@@ -996,7 +997,7 @@ fun ProductFormDialog(
                     )
                     onSave(newProduct)
                 },
-                enabled = !isCompressingImage,
+                enabled = !isCompressingImage && (stockQuantity.toIntOrNull()?.let { it >= 0 } == true),
                 colors = ButtonDefaults.buttonColors(containerColor = ShopPrimaryBlue, contentColor = Color.White),
                 modifier = Modifier.testTag("save_product_btn")
             ) {

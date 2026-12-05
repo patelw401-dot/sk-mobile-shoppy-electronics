@@ -88,12 +88,17 @@ class LocalDataService(
             return Result.failure(NoSuchElementException("Product with id '${product.id}' not found"))
         }
 
+        val resolved = try {
+            com.example.model.InventoryEdit.resolve(_productsFlow.value[existingIndex], product, original)
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
         val updated = _productsFlow.value.toMutableList().apply {
-            this[existingIndex] = product
+            this[existingIndex] = resolved
         }
         _productsFlow.value = updated
         storage.saveProducts(updated)
-        Result.success(product)
+        Result.success(resolved)
     }
 
     override suspend fun deleteProduct(id: String): Result<Boolean> = mutex.withLock {
