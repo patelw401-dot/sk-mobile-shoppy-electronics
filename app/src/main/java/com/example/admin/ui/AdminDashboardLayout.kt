@@ -329,6 +329,8 @@ fun AdminDashboardLayout(
                         )
                     }
 
+                    AdminTab.OFFER_BANNERS -> AdminOfferBannersScreen(uiState.products, uiState.categories)
+
                     AdminTab.PAYMENTS -> {
                         AdminPaymentsScreen(
                             payments = uiState.payments
@@ -577,6 +579,7 @@ private fun getTabIcon(tab: AdminTab): ImageVector {
         AdminTab.CATEGORIES -> Icons.Default.Category
         AdminTab.REVIEWS -> Icons.Default.RateReview
         AdminTab.REELS -> Icons.Default.PlayCircle
+        AdminTab.OFFER_BANNERS -> Icons.Default.ShoppingBag
         AdminTab.PAYMENTS -> Icons.Default.AttachMoney
         AdminTab.REPORTS -> Icons.Default.TrendingUp
         AdminTab.SETTINGS -> Icons.Default.Settings
