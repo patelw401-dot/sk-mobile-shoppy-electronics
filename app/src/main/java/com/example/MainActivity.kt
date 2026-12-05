@@ -363,6 +363,9 @@ private fun SKMobileMainContent(
                             onPlaceOrder = { name, phone, address, city, state, pin, delivery, payment ->
                                 shopViewModel.placeOrder(name, phone, address, city, state, pin, delivery, payment)
                             },
+                            onPlaceOfferOrder = { name, phone, address, city, state, pin, delivery, payment, code, expected ->
+                                shopViewModel.placeOrder(name, phone, address, city, state, pin, delivery, payment, code, expected)
+                            },
                             onBack = { shopViewModel.navigateBack() }
                         )
                     }

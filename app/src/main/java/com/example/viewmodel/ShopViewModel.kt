@@ -797,8 +797,11 @@ class ShopViewModel(
         state: String,
         pinCode: String,
         deliveryOption: String,
-        paymentMethod: String
+        paymentMethod: String,
+        couponCode: String = "",
+        offerExpectedTotal: Int? = null
     ) {
+        if (couponCode.isNotBlank() && dataService !is com.example.data.service.FirestoreDataService) { showToast("Coupon checkout requires the online order service."); return }
         val currentUiState = _uiState.value
         if (currentUiState.isSubmittingOrder || currentUiState.cartItems.isEmpty()) return
         if (currentUiState.cartItems.any { phoneComingSoon(it.product) }) { showToast("Phone sales — Coming Soon. Remove phones from cart."); return }
@@ -835,7 +838,9 @@ class ShopViewModel(
             paymentGatewayRef = "COD-$proposedId",
             transactionStatus = "Pending",
             bankSettlementStatus = "Unsettled",
-            idempotencyKey = proposedId
+            idempotencyKey = proposedId,
+            couponCode = couponCode,
+            offerExpectedTotal = offerExpectedTotal
         )
 
         val previous = pendingOrderAttempt
@@ -846,7 +851,7 @@ class ShopViewModel(
             previous.customerName == candidate.customerName && previous.mobileNumber == candidate.mobileNumber &&
             previous.address == candidate.address && previous.city == candidate.city &&
             previous.state == candidate.state && previous.pinCode == candidate.pinCode &&
-            previous.deliveryOption == candidate.deliveryOption
+            previous.deliveryOption == candidate.deliveryOption && previous.couponCode == candidate.couponCode && previous.offerExpectedTotal == candidate.offerExpectedTotal
         ) previous else candidate
         pendingOrderAttempt = order
         val orderId = order.orderId

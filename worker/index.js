@@ -13,7 +13,7 @@ export default {
   if(origin && origin!==allowed)return new Response(null,{status:403});
   if(origin){headers["Access-Control-Allow-Origin"]=origin;headers["Vary"]="Origin";}
   if(request.method==="OPTIONS"){
-   if(!origin || !["/orders","/orders/cancel","/orders/status","/repairs","/repairs/status","/auth-check"].includes(url.pathname))return new Response(null,{status:403});
+   if(!origin || !["/orders","/orders/offer","/orders/cancel","/orders/status","/repairs","/repairs/status","/auth-check"].includes(url.pathname))return new Response(null,{status:403});
    return new Response(null,{status:204,headers:{...headers,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Max-Age":"600"}});
   }
   const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
@@ -32,7 +32,7 @@ export default {
     return reply({firebaseConnected:false,stage:status?"firestore_read":stages[error.message]||"connection",...(status?{upstreamStatus:Number(status[1])}:{})},503);
    }
   }
-  const orderRoute=request.method==="POST" && ["/orders","/orders/cancel","/orders/status","/repairs","/repairs/status"].includes(url.pathname);
+  const orderRoute=request.method==="POST" && ["/orders","/orders/offer","/orders/cancel","/orders/status","/repairs","/repairs/status"].includes(url.pathname);
   if(orderRoute && (production?env.ENABLE_PRODUCTION_ORDERS:env.ENABLE_STAGING_ORDERS)!=="true")return reply({error:"Backend not enabled"},503);
   if(orderRoute || (request.method==="GET" && url.pathname==="/auth-check")){
    let claims;
@@ -47,7 +47,8 @@ export default {
     if(raw.length>65536)return reply({error:"Request too large"},413);
     const input=JSON.parse(raw);
     const db=await firestore(env);
-    const operation=url.pathname==="/repairs/status"?updateRepairStatus:url.pathname==="/repairs"?createRepair:statusRoute?updateOrderStatus:(url.pathname==="/orders"?createOrder:cancelOrder);
+    if(url.pathname==="/orders/offer" && !input.couponCode)return reply({error:"Coupon required"},400);
+    const operation=url.pathname==="/repairs/status"?updateRepairStatus:url.pathname==="/repairs"?createRepair:statusRoute?updateOrderStatus:(["/orders","/orders/offer"].includes(url.pathname)?createOrder:cancelOrder);
     const result=await operation(db,claims.sub,input,claims);
     return reply({data:result});
    }catch(error){

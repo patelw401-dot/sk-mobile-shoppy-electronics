@@ -59,3 +59,15 @@ test('reel upload authorization and size limits', async () => {
     await admin.delete();
   }
 });
+
+test('coupon calculation uses eligible catalog subtotal and rejects expired or changed totals', () => {
+  const { priceOffer } = require('./offerPricing');
+  const b = { id:'offer1', active:true, startsAt:100, endsAt:200, action:'PRODUCT', couponCode:'SAVE10', couponPercent:10, productIds:['p'] };
+  const items = [{id:'p',subtotal:200},{id:'q',subtotal:300}];
+  const input = {couponCode:'save10',offerExpectedTotal:480};
+  assert.deepEqual(priceOffer([b],input,items,500,150), {discount:20,total:480,offerCampaignId:'offer1',couponCode:'SAVE10'});
+  assert.throws(()=>priceOffer([b],{...input,offerExpectedTotal:1},items,500,150));
+  assert.throws(()=>priceOffer([b],input,items,500,200));
+  assert.throws(()=>priceOffer([b,b],input,items,500,150));
+  assert.throws(()=>priceOffer([b],input,[{id:'q',subtotal:500}],500,150));
+});
