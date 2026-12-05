@@ -21,6 +21,7 @@ import com.example.model.Product
 import com.example.model.ProductCategory
 import com.example.admin.model.CategoryRecord
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun OfferBannerCarousel(
@@ -33,6 +34,10 @@ fun OfferBannerCarousel(
 ) {
     val context = LocalContext.current
     val store = remember(context) { OfferBannerStore(context.applicationContext) }
+    val engagement = remember(context) { com.example.data.firebase.OfferEngagement(context) }
+    val scope = rememberCoroutineScope()
+    val uid = engagement.currentUid()
+    var alerts by remember(uid) { mutableStateOf(uid?.let(engagement::alertsEnabled) ?: false) }
     var banners by remember { mutableStateOf(emptyList<OfferBanner>()) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var index by remember { mutableStateOf(0) }
@@ -65,8 +70,12 @@ fun OfferBannerCarousel(
             context.startActivity(Intent(Intent.ACTION_VIEW, uri))
         } catch (e: Exception) { Toast.makeText(context, "Unable to open offer", Toast.LENGTH_SHORT).show() }
     }
+    LaunchedEffect(ids, uid, alerts) {
+        if (alerts && uid != null) eligible.filter { it.notifyCustomers }.forEach { b -> runCatching { engagement.alert(b) } }
+    }
     fun open(b: OfferBanner) {
         if (!b.isVisible(System.currentTimeMillis())) return
+        if (b.action != OfferAction.NONE) scope.launch { runCatching { engagement.record(b, "clicks") } }
         when (b.action) {
             OfferAction.NONE -> Unit
             OfferAction.PRODUCT, OfferAction.PRODUCTS -> {
@@ -87,7 +96,9 @@ fun OfferBannerCarousel(
     }
     if (eligible.isNotEmpty()) {
         val banner = eligible[index.coerceIn(0, eligible.lastIndex)]
+        LaunchedEffect(banner.id, uid) { runCatching { engagement.record(banner, "views") } }
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            if (uid != null) Row { Checkbox(alerts, onCheckedChange = { alerts = it; engagement.setAlerts(uid, it) }); Text("Offer alerts in app", Modifier.padding(top = 12.dp)) }
             OfferImage(banner, now) { open(banner) }
             if (eligible.size > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 TextButton(onClick = { index = (index + eligible.size - 1) % eligible.size }) { Text("‹") }
@@ -119,7 +130,7 @@ private fun OfferImage(banner: OfferBanner, now: Long, onClick: () -> Unit) {
             modifier = Modifier.fillMaxWidth().height(180.dp), contentScale = ContentScale.Fit)
         Column(Modifier.padding(10.dp)) {
             Text(banner.title, style = MaterialTheme.typography.titleMedium)
-            if (banner.couponCode.isNotBlank()) Text("Offer code: " + banner.couponCode)
+            if (banner.couponCode.isNotBlank()) Text("Offer code: " + banner.couponCode + if (banner.couponPercent > 0) " • ${banner.couponPercent}% off linked products" else "")
             if (banner.countdown && banner.endsAt > now) {
                 val seconds = (banner.endsAt - now) / 1000
                 Text("Ends in " + (seconds / 3600) + "h " + (seconds % 3600 / 60) + "m " + (seconds % 60) + "s")
