@@ -36,6 +36,10 @@ object SalesAccounting {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         add(Calendar.DAY_OF_YEAR, -daysAgo)
     }.timeInMillis
+    fun receiptOrders(orders: List<ShopOrder>, filter: String, now: Long = System.currentTimeMillis()): List<ShopOrder> {
+        val start = when(filter) { "Today" -> dayStart(now,0); "7 Days" -> dayStart(now,6); "30 Days" -> dayStart(now,29); else -> null }
+        return orders.filter { isReceived(it) && (start == null || (it.paymentCollectedAt ?: 0L) in start..now) }
+    }
     data class Report(val received: Long, val delivered: Long, val outstanding: Long, val unverified: Long,
         val cancelled: Long, val orders: Int, val repairs: Int, val trades: Int, val undated: Int)
     fun report(orders: List<ShopOrder>, repairs: List<RepairBooking>, trades: List<SellRequest>,

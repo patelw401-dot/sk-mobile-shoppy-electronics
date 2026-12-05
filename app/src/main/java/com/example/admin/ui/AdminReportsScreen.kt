@@ -110,7 +110,7 @@ fun AdminReportsScreen(
                     ReportMetricRow(label = "Cancelled order value", value = money(report.cancelled))
                     ReportMetricRow(label = "Orders without recorded date", value = report.undated.toString())
                     ReportMetricRow(label = "Net Profit", value = "Not recorded")
-                    Text("Receipts use payment date; order values use creation date (IST). Repair receipts, costs, refunds and expenses are not recorded yet.", fontSize = 11.sp, color = LightTextSecondary)
+                    Text("Receipts use payment date; order values use creation date (IST). Repair receipts, refunds and expenses are not recorded yet. Gross profit is shown separately for orders with actual purchase costs.", fontSize = 11.sp, color = LightTextSecondary)
                     Spacer(modifier = Modifier.height(10.dp))
                     HorizontalDivider(color = Color(0xFFF1F5F9))
                     Text("Operations Volume", fontWeight = FontWeight.Bold, color = LightTextPrimary)
@@ -120,6 +120,7 @@ fun AdminReportsScreen(
                 }
             }
         }
+        item { AdminPurchaseCostPanel(uiState) }
     }
 }
 

@@ -508,3 +508,32 @@ test("Legacy customer notifications and server-generated IDs remain distinct", a
     await assertFails(db.collection(path).doc("SERVER_ORD_example_CONFIRMED").set(data));
   }
 });
+
+test("Purchase costs are owner-only; order cost is immutable and requires paid delivery", async () => {
+  const owner = testEnv.authenticatedContext(ADMIN_UID, {email:"skmobileshoppyandelectronics@gmail.com", email_verified:true}).firestore();
+  const customer = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const publicDb = testEnv.unauthenticatedContext().firestore();
+  // Compat Firestore references accept the compat server timestamp sentinel.
+  const firebase = require("firebase/compat/app");
+  require("firebase/compat/firestore");
+  const timestamp = () => firebase.firestore.FieldValue.serverTimestamp();
+  const productCost = {unitCostPaise:12345, updatedAt:timestamp(), updatedBy:ADMIN_UID};
+  await assertSucceeds(owner.collection("productCosts").doc("prod_1").set(productCost));
+  await assertSucceeds(owner.collection("productCosts").doc("prod_1").get());
+  await assertFails(customer.collection("productCosts").doc("prod_1").get());
+  await assertFails(publicDb.collection("productCosts").get());
+  await assertFails(customer.collection("productCosts").doc("prod_1").set(productCost));
+  await assertFails(owner.collection("productCosts").doc("prod_1").set({...productCost,unitCostPaise:-1}));
+  const record = {costPaise:10000,recordedAt:timestamp(),recordedBy:ADMIN_UID};
+  await assertFails(owner.collection("orderCosts").doc("order_alice").set(record));
+  await testEnv.withSecurityRulesDisabled(async ctx => {
+    await ctx.firestore().collection("orders").doc("order_alice").update({
+      orderStatus:"Delivered", paymentStatus:"Paid", paymentCollectedBy:ADMIN_UID, paymentCollectedAt:123456
+    });
+  });
+  await assertSucceeds(owner.collection("orderCosts").doc("order_alice").set(record));
+  await assertFails(customer.collection("orderCosts").doc("order_alice").get());
+  await assertFails(publicDb.collection("orderCosts").get());
+  await assertFails(owner.collection("orderCosts").doc("order_alice").update({costPaise:1}));
+  await assertFails(owner.collection("orderCosts").doc("order_alice").delete());
+});
