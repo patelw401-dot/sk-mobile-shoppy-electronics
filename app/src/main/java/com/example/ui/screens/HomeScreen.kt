@@ -116,24 +116,28 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val sectionStore = remember(context) { HomeSectionStore(context.applicationContext) }
-    var sectionConfig by remember { mutableStateOf(HomeSectionConfig()) }
+    var sectionConfig by remember { mutableStateOf<HomeSectionConfig?>(null) }
+    var sectionError by remember { mutableStateOf<String?>(null) }
     DisposableEffect(sectionStore) {
-        val registration = runCatching { sectionStore.listen({ sectionConfig = it }, {}) }.getOrNull()
+        val registration = runCatching {
+            sectionStore.listen({ sectionConfig = it; sectionError = null }, { sectionError = "Unable to sync shopping sections. Check your connection." })
+        }.onFailure { sectionError = "Unable to sync shopping sections. Check your connection." }.getOrNull()
         onDispose { registration?.remove() }
     }
     var sectionNow by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(sectionConfig) {
         while (true) {
             sectionNow = System.currentTimeMillis()
-            val next = sectionConfig.sections.asSequence().flatMap { s ->
+            val next = sectionConfig?.sections.orEmpty().asSequence().flatMap { s ->
                 sequenceOf(s.endsAt) + s.selected.asSequence().flatMap { sequenceOf(it.startsAt, it.endsAt) }
             }.filter { it > sectionNow }.minOrNull()
             delay(if (next == null) 60_000L else (next - sectionNow).coerceIn(1L, 60_000L))
         }
     }
     val sectionProducts = remember(featuredProducts, sectionConfig, recentProductIds, sectionNow) {
-        sectionConfig.sections.map { setting ->
-            setting to setting.select(featuredProducts, recentProductIds, sectionConfig.bestSellerIds, sectionNow)
+        val confirmed = sectionConfig
+        confirmed?.sections.orEmpty().map { setting ->
+            setting to setting.select(featuredProducts, recentProductIds, confirmed?.bestSellerIds.orEmpty(), sectionNow)
         }.filter { it.second.isNotEmpty() }
     }
     var showExchangeComingSoonDialog by remember { mutableStateOf(false) }
@@ -301,6 +305,13 @@ fun HomeScreen(
             }
         }
 
+        // Never substitute automatic defaults while awaiting published settings.
+        if (sectionConfig == null || sectionError != null) {
+            item(key = "home_section_sync") {
+                Text(sectionError ?: "Loading shopping sections…", color = TextSecondary,
+                    fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+            }
+        }
         // Compact, admin-configurable shopping shelves.
         sectionProducts.forEach { (setting, matches) ->
             item(key = "home_section_" + setting.id) {

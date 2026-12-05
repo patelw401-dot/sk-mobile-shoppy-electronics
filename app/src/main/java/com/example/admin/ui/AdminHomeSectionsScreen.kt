@@ -57,10 +57,31 @@ fun AdminHomeSectionsScreen(orders: List<ShopOrder>, products: List<Product>) {
         edit(list)
     }
     val editable = loaded && !saving
+    fun publish(snapshot: HomeSectionConfig) {
+        config = snapshot
+        dirty = true
+        saving = true
+        message = "Publishing homepage…"
+        scope.launch {
+            try {
+                config = store.save(snapshot)
+                dirty = false
+                message = "Saved and verified on server. Customer homepage updated."
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                message = "Save not confirmed. Check internet and tap Save Homepage again."
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message ?: "Save not confirmed. Try again."
+            } finally { saving = false }
+        }
+    }
     editingId?.let { id ->
         config.sections.firstOrNull { it.id == id }?.let { setting ->
-            HomeProductEditor(setting, products, config.bestSellerIds, onApply = { update(it); editingId = null },
-                onDismiss = { editingId = null })
+            HomeProductEditor(setting, products, config.bestSellerIds, onApply = { changed ->
+                editingId = null
+                publish(config.copy(sections = config.sections.map { if (it.id == changed.id) changed else it }))
+            }, onDismiss = { editingId = null })
         }
     }
     if (creating) {
@@ -87,7 +108,7 @@ fun AdminHomeSectionsScreen(orders: List<ShopOrder>, products: List<Product>) {
             if (dirty) Text("Unsaved changes", color = colors.primary, style = MaterialTheme.typography.labelSmall)
         }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!loaded) item { Text("Loading settings…", color = colors.onSurfaceVariant) }
+            if (!loaded) item { Text("Connecting to server for homepage settings…", color = colors.onSurfaceVariant) }
             itemsIndexed(config.sections, key = { _, s -> s.id }) { index, setting ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
@@ -133,13 +154,7 @@ fun AdminHomeSectionsScreen(orders: List<ShopOrder>, products: List<Product>) {
         }
         if (message.isNotBlank()) Text(message, color = colors.onSurface, style = MaterialTheme.typography.bodySmall)
         Button(enabled = editable && dirty, onClick = {
-            saving = true
-            val snapshot = config
-            scope.launch {
-                try { store.save(snapshot); dirty = false; message = "Homepage settings saved." }
-                catch (e: Exception) { message = e.message ?: "Save failed" }
-                finally { saving = false }
-            }
+            publish(config)
         }, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Saving…" else "Save Homepage") }
     }
 }
@@ -261,9 +276,9 @@ private fun HomeProductEditor(initial: HomeSectionSetting, products: List<Produc
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text("Cancel") }
-                    Button(enabled = draft.title.isNotBlank() && draft.selected.all { it.isValid() }, onClick = { onApply(draft.copy(customTitle = draft.customTitle.trim())) }) { Text("Apply") }
+                    Button(enabled = draft.title.isNotBlank() && draft.selected.all { it.isValid() }, onClick = { onApply(draft.copy(customTitle = draft.customTitle.trim())) }) { Text("Apply & Save") }
                 }
-                Text("Apply, then Save Homepage to publish.", style = MaterialTheme.typography.labelSmall)
+                Text("Publishes changes directly to the customer homepage.", style = MaterialTheme.typography.labelSmall)
             }
         }
     }
