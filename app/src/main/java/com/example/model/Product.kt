@@ -262,7 +262,10 @@ data class ShopOrder(
     val lastUpdated: Long = System.currentTimeMillis(),
     val cancellationReason: String? = null,
     val trackingNumber: String? = null,
-    val estimatedDeliveryDate: String? = null
+    val estimatedDeliveryDate: String? = null,
+    val couponCode: String = "",
+    val offerExpectedTotal: Int? = null,
+    val offerCampaignId: String = ""
 ) {
     val id: String get() = orderId
     val customerId: String get() = if (customerUid.isNotBlank()) customerUid else "CUST-${customerName.hashCode().let { if (it < 0) -it else it }}"
