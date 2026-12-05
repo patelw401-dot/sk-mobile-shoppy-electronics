@@ -14,6 +14,8 @@ data class OfferBanner(
     val endsAt: Long = 0L,
     val priority: Int = 0,
     val couponCode: String = "",
+    val couponPercent: Int = 0,
+    val notifyCustomers: Boolean = false,
     val countdown: Boolean = false,
     val fullScreen: Boolean = false,
     val hideWhenOutOfStock: Boolean = false
@@ -22,6 +24,7 @@ data class OfferBanner(
         active && now >= startsAt && (endsAt == 0L || now < endsAt)
 
     fun validationError(): String? = when {
+        couponPercent !in 0..90 || (couponPercent > 0 && (!couponCode.matches(Regex("[A-Za-z0-9_-]{3,40}")) || action !in listOf(OfferAction.PRODUCT, OfferAction.PRODUCTS))) -> "Discount requires a valid code and linked products"
         title.isBlank() -> "Enter a banner title"
         !isHttps(imageUrl) -> "Upload a valid HTTPS banner image"
         startsAt < 0 || endsAt < 0 || (endsAt != 0L && endsAt <= startsAt) -> "Invalid offer dates"
