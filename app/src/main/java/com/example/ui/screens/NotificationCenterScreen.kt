@@ -80,14 +80,29 @@ fun NotificationCenterScreen(
     onClearAll: () -> Unit,
     onNotificationClick: (AppNotification) -> Unit = {},
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    syncError: String? = null,
+    isBusy: Boolean = false,
+    onRetry: () -> Unit = {}
 ) {
+    var confirmClear by remember { mutableStateOf(false) }
+    if (confirmClear) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear all notifications?") },
+            text = { Text("This removes your notifications from your account, not your orders.") },
+            confirmButton = { TextButton(onClick = { confirmClear = false; onClearAll() }) { Text("Clear") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } }
+        )
+    }
     var selectedFilter by remember { mutableStateOf("All") }
 
     val filteredList = when (selectedFilter) {
         "Unread" -> notifications.filter { !it.isRead }
         "Orders" -> notifications.filter { it.type == NotificationType.ORDER }
         "Repairs" -> notifications.filter { it.type == NotificationType.REPAIR }
+        "Offers" -> notifications.filter { it.type == NotificationType.SYSTEM }
         else -> notifications
     }
 
@@ -128,7 +143,7 @@ fun NotificationCenterScreen(
                                 color = LightTextPrimary
                             )
                             Text(
-                                text = if (unreadCount > 0) "$unreadCount unread updates" else "All caught up",
+                                text = if (isLoading) "Syncing notifications..." else if (isBusy) "Updating..." else if (unreadCount > 0) "$unreadCount unread updates" else "All caught up",
                                 fontSize = 11.sp,
                                 color = if (unreadCount > 0) ShopPrimaryBlue else LightTextSecondary,
                                 fontWeight = if (unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal
@@ -140,6 +155,7 @@ fun NotificationCenterScreen(
                         if (unreadCount > 0) {
                             IconButton(
                                 onClick = onMarkAllAsRead,
+                                enabled = !isBusy && !isLoading,
                                 modifier = Modifier.testTag("mark_all_read_btn")
                             ) {
                                 Icon(
@@ -147,6 +163,11 @@ fun NotificationCenterScreen(
                                     contentDescription = "Mark all read",
                                     tint = ShopPrimaryBlue
                                 )
+                            }
+                        }
+                        if (notifications.isNotEmpty()) {
+                            IconButton(onClick = { confirmClear = true }, enabled = !isBusy && !isLoading) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "Clear all notifications", tint = LightTextSecondary)
                             }
                         }
                     }
@@ -161,7 +182,8 @@ fun NotificationCenterScreen(
                         "All" to notifications.size,
                         "Unread" to unreadCount,
                         "Orders" to notifications.count { it.type == NotificationType.ORDER },
-                        "Repairs" to notifications.count { it.type == NotificationType.REPAIR }
+                        "Repairs" to notifications.count { it.type == NotificationType.REPAIR },
+                        "Offers" to notifications.count { it.type == NotificationType.SYSTEM }
                     )
 
                     items(filters) { (label, count) ->
@@ -195,6 +217,19 @@ fun NotificationCenterScreen(
             }
         }
 
+        if (syncError != null) {
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(syncError, modifier = Modifier.weight(1f), color = Color(0xFFB91C1C), fontSize = 12.sp)
+                TextButton(onClick = onRetry, enabled = !isBusy) { Text("Retry") }
+            }
+        }
+        if (isLoading) {
+            Row(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
+                androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(26.dp))
+                TextButton(onClick = onRetry) { Text("Retry") }
+            }
+            return@Column
+        }
         // Notification List or Empty State
         if (filteredList.isEmpty()) {
             Box(

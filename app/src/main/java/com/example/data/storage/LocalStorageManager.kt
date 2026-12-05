@@ -882,6 +882,15 @@ class LocalStorageManager(private val context: Context? = null) {
     }
 
     @Synchronized
+    fun replaceNotifications(customerId: String, notifications: List<AppNotification>): Boolean {
+        if (customerId.isBlank()) return false
+        val list = notifications.filter { it.customerId == customerId }.distinctBy { it.id }
+            .sortedByDescending { it.timestamp }
+        cachedNotifications[customerId] = list.toMutableList()
+        return persistNotifications(customerId, list)
+    }
+
+    @Synchronized
     fun saveNotification(notification: AppNotification): Boolean {
         val customerId = notification.customerId
         if (customerId.isBlank()) return false

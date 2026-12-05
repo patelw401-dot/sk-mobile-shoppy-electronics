@@ -451,6 +451,10 @@ private fun SKMobileMainContent(
                         NotificationCenterScreen(
                             notifications = shopUiState.notifications,
                             unreadCount = shopUiState.unreadNotificationCount,
+                            isLoading = shopUiState.notificationsLoading,
+                            syncError = shopUiState.notificationsError,
+                            isBusy = shopUiState.notificationsBusy,
+                            onRetry = shopViewModel::retryNotifications,
                             onMarkAsRead = { shopViewModel.markNotificationAsRead(it) },
                             onMarkAllAsRead = { shopViewModel.markAllNotificationsAsRead() },
                             onClearAll = { shopViewModel.clearNotifications() },

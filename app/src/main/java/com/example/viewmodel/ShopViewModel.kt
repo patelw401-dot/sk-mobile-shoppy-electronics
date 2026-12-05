@@ -120,6 +120,9 @@ data class ShopUiState(
     val userState: String = "Maharashtra",
     val userPin: String = "413517",
     val notifications: List<AppNotification> = emptyList(),
+    val notificationsLoading: Boolean = false,
+    val notificationsError: String? = null,
+    val notificationsBusy: Boolean = false,
     val reels: List<ReelItem> = MockData.defaultReels,
     val currentReelIndex: Int = 0,
     val isReelMuted: Boolean = false,
@@ -190,18 +193,33 @@ class ShopViewModel(
     private var customerOrdersJob: kotlinx.coroutines.Job? = null
     private val notifiedTransitions = mutableSetOf<String>()
 
+    private var notificationSession = 0L
+
     fun observeCustomerNotifications(uid: String?) {
         notifsJob?.cancel()
-        if (uid.isNullOrBlank()) {
-            _uiState.update { it.copy(notifications = emptyList()) }
-            return
-        }
+        val session = ++notificationSession
+        _uiState.update { it.copy(notifications = emptyList(), notificationsLoading = !uid.isNullOrBlank(),
+            notificationsError = null, notificationsBusy = false) }
+        if (uid.isNullOrBlank()) return
         notifsJob = viewModelScope.launch {
-            dataService.observeNotifications(uid).collect { notifs ->
-                _uiState.update { it.copy(notifications = notifs) }
+            try {
+                dataService.observeNotifications(uid).collect { notifs ->
+                    if (notificationSession != session || _uiState.value.customerUid != uid) return@collect
+                    _uiState.update { it.copy(notifications = notifs.filter { n -> n.customerId == uid },
+                        notificationsLoading = false, notificationsError = null) }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (notificationSession == session && _uiState.value.customerUid == uid) {
+                    _uiState.update { it.copy(notificationsLoading = false,
+                        notificationsError = "Notifications could not sync. Check your connection and retry.") }
+                }
             }
         }
     }
+
+    fun retryNotifications() = observeCustomerNotifications(_uiState.value.customerUid)
 
     fun observeCustomerOrders(uid: String?) {
         customerOrdersJob?.cancel()
@@ -1318,34 +1336,36 @@ class ShopViewModel(
         }
     }
 
-    fun markNotificationAsRead(id: String) {
+    private fun changeNotifications(action: suspend (String) -> Result<Boolean>) {
         val uid = _uiState.value.customerUid ?: return
-        _uiState.update { state ->
-            state.copy(notifications = state.notifications.map {
-                if (it.id == id) it.copy(isRead = true) else it
-            })
-        }
+        val session = notificationSession
+        if (_uiState.value.notificationsBusy) return
+        _uiState.update { it.copy(notificationsBusy = true, notificationsError = null) }
         viewModelScope.launch {
-            dataService.markNotificationAsRead(id, uid)
+            try {
+                val result = action(uid)
+                if (notificationSession != session || _uiState.value.customerUid != uid) return@launch
+                if (result.isFailure) {
+                    _uiState.update { it.copy(notificationsError = "Notification update failed. Retry when connected.") }
+                }
+            } finally {
+                if (notificationSession == session && _uiState.value.customerUid == uid) {
+                    _uiState.update { it.copy(notificationsBusy = false) }
+                }
+            }
         }
     }
 
-    fun markAllNotificationsAsRead() {
-        val uid = _uiState.value.customerUid ?: return
-        _uiState.update { state ->
-            state.copy(notifications = state.notifications.map { it.copy(isRead = true) })
-        }
-        viewModelScope.launch {
-            dataService.markAllNotificationsAsRead(uid)
-        }
+    fun markNotificationAsRead(id: String) = changeNotifications { uid ->
+        dataService.markNotificationAsRead(id, uid)
     }
 
-    fun clearNotifications() {
-        val uid = _uiState.value.customerUid ?: return
-        _uiState.update { it.copy(notifications = emptyList()) }
-        viewModelScope.launch {
-            dataService.clearNotifications(uid)
-        }
+    fun markAllNotificationsAsRead() = changeNotifications { uid ->
+        dataService.markAllNotificationsAsRead(uid)
+    }
+
+    fun clearNotifications() = changeNotifications { uid ->
+        dataService.clearNotifications(uid)
     }
 
     fun updateUserProfile(name: String, phone: String, address: String) {

@@ -1751,120 +1751,77 @@ class FirestoreDataService(
     // -------------------------------------------------------------
     // NOTIFICATIONS
     // -------------------------------------------------------------
+    private fun notificationCollection(customerId: String) =
+        firestore.collection(COLLECTION_CUSTOMERS).document(customerId).collection(COLLECTION_NOTIFICATIONS)
+
+    private fun requireNotificationOwner(customerId: String) {
+        check(customerId.isNotBlank() && FirebaseConfig.getAuth().currentUser?.uid == customerId) {
+            "Sign in to your own account to access notifications."
+        }
+    }
+
+    private fun parseNotification(doc: DocumentSnapshot, customerId: String): AppNotification? = runCatching {
+        if (doc.getString("customerId") != customerId) return null
+        val timestamp = when (val raw = doc.get("timestamp")) {
+            is Number -> raw.toLong()
+            is com.google.firebase.Timestamp -> raw.toDate().time
+            else -> 0L
+        }
+        AppNotification(
+            id = doc.id,
+            customerId = customerId,
+            title = doc.getString("title").orEmpty(),
+            message = doc.getString("message").orEmpty(),
+            type = runCatching { NotificationType.valueOf(doc.getString("type").orEmpty()) }.getOrDefault(NotificationType.SYSTEM),
+            referenceId = doc.getString("referenceId").orEmpty(),
+            status = doc.getString("status").orEmpty(),
+            timestamp = timestamp,
+            isRead = doc.getBoolean("isRead") == true
+        )
+    }.getOrNull()
+
     override fun observeNotifications(customerId: String): Flow<List<AppNotification>> = callbackFlow {
         if (customerId.isBlank()) {
             trySend(emptyList())
             close()
             return@callbackFlow
         }
-
-        trySend(localStorage.loadNotifications(customerId))
-
-        val listener = firestore.collection(COLLECTION_CUSTOMERS)
-            .document(customerId)
-            .collection(COLLECTION_NOTIFICATIONS)
-            .addSnapshotListener { snapshot, error ->
+        requireNotificationOwner(customerId)
+        val listener = notificationCollection(customerId)
+            .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
-                    Log.w(TAG, "Observe notifications listener error", error)
-                    trySend(localStorage.loadNotifications(customerId))
+                    close(error)
                     return@addSnapshotListener
                 }
-
-                if (snapshot != null) {
-                    val list = snapshot.documents.mapNotNull { doc ->
-                        try {
-                            val id = doc.id
-                            val title = doc.getString("title").orEmpty()
-                            val message = doc.getString("message").orEmpty()
-                            val typeStr = doc.getString("type") ?: NotificationType.ORDER.name
-                            val type = try { NotificationType.valueOf(typeStr) } catch (e: Exception) { NotificationType.ORDER }
-                            val referenceId = doc.getString("referenceId").orEmpty()
-                            val status = doc.getString("status").orEmpty()
-                            val timestamp = doc.getLong("timestamp") ?: System.currentTimeMillis()
-                            val isRead = doc.getBoolean("isRead") ?: false
-
-                            AppNotification(
-                                id = id,
-                                customerId = customerId,
-                                title = title,
-                                message = message,
-                                type = type,
-                                referenceId = referenceId,
-                                status = status,
-                                timestamp = timestamp,
-                                isRead = isRead
-                            )
-                        } catch (e: Exception) {
-                            null
-                        }
-                    }.sortedByDescending { it.timestamp }
-
-                    for (notif in list) {
-                        localStorage.saveNotification(notif)
-                    }
-                    trySend(list)
+                if (FirebaseConfig.getAuth().currentUser?.uid != customerId) {
+                    close()
+                    return@addSnapshotListener
                 }
+                if (snapshot == null || snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites()) {
+                    return@addSnapshotListener
+                }
+                val list = snapshot.documents.mapNotNull { parseNotification(it, customerId) }
+                    .sortedByDescending { it.timestamp }
+                localStorage.replaceNotifications(customerId, list)
+                trySend(list)
             }
-
         awaitClose { listener.remove() }
     }
 
     override suspend fun getNotifications(customerId: String): List<AppNotification> {
-        if (customerId.isBlank()) return emptyList()
-        return try {
-            val snapshot = firestore.collection(COLLECTION_CUSTOMERS)
-                .document(customerId)
-                .collection(COLLECTION_NOTIFICATIONS)
-                .get().await()
-
-            val list = snapshot.documents.mapNotNull { doc ->
-                try {
-                    val id = doc.id
-                    val title = doc.getString("title").orEmpty()
-                    val message = doc.getString("message").orEmpty()
-                    val typeStr = doc.getString("type") ?: NotificationType.ORDER.name
-                    val type = try { NotificationType.valueOf(typeStr) } catch (e: Exception) { NotificationType.ORDER }
-                    val referenceId = doc.getString("referenceId").orEmpty()
-                    val status = doc.getString("status").orEmpty()
-                    val timestamp = doc.getLong("timestamp") ?: System.currentTimeMillis()
-                    val isRead = doc.getBoolean("isRead") ?: false
-
-                    AppNotification(
-                        id = id,
-                        customerId = customerId,
-                        title = title,
-                        message = message,
-                        type = type,
-                        referenceId = referenceId,
-                        status = status,
-                        timestamp = timestamp,
-                        isRead = isRead
-                    )
-                } catch (e: Exception) {
-                    null
-                }
-            }.sortedByDescending { it.timestamp }
-
-            for (notif in list) {
-                localStorage.saveNotification(notif)
-            }
-            list.ifEmpty { localStorage.loadNotifications(customerId) }
-        } catch (e: Exception) {
-            Log.w(TAG, "getNotifications failed, reading local", e)
-            localStorage.loadNotifications(customerId)
-        }
+        requireNotificationOwner(customerId)
+        val snapshot = notificationCollection(customerId).get(com.google.firebase.firestore.Source.SERVER).await()
+        requireNotificationOwner(customerId)
+        val list = snapshot.documents.mapNotNull { parseNotification(it, customerId) }.sortedByDescending { it.timestamp }
+        localStorage.replaceNotifications(customerId, list)
+        return list
     }
 
     override suspend fun createNotification(notification: AppNotification): Result<AppNotification> {
         val customerId = notification.customerId
-        if (customerId.isBlank()) return Result.failure(IllegalArgumentException("Customer ID required"))
-        localStorage.saveNotification(notification)
         return try {
-            val docRef = firestore.collection(COLLECTION_CUSTOMERS)
-                .document(customerId)
-                .collection(COLLECTION_NOTIFICATIONS)
-                .document(notification.id)
-
+            require(customerId.isNotBlank()) { "Customer ID required" }
+            val docRef = notificationCollection(customerId).document(notification.id)
             val data = hashMapOf(
                 "id" to notification.id,
                 "customerId" to customerId,
@@ -1876,68 +1833,64 @@ class FirestoreDataService(
                 "timestamp" to notification.timestamp,
                 "isRead" to notification.isRead
             )
-            docRef.set(data, SetOptions.merge()).await()
+            // Do not resurrect an existing notification or reset its read status.
+            firestore.runTransaction { transaction ->
+                if (!transaction.get(docRef).exists()) transaction.set(docRef, data)
+            }.await()
             Result.success(notification)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to write notification to Firestore, cached locally", e)
-            Result.success(notification)
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.w(TAG, "Notification write failed", e)
+            Result.failure(e)
         }
     }
 
-    override suspend fun markNotificationAsRead(id: String, customerId: String): Result<Boolean> {
-        if (customerId.isBlank()) return Result.failure(IllegalArgumentException("Customer ID required"))
-        localStorage.markNotificationAsRead(id, customerId)
-        return try {
-            val docRef = firestore.collection(COLLECTION_CUSTOMERS)
-                .document(customerId)
-                .collection(COLLECTION_NOTIFICATIONS)
-                .document(id)
-            docRef.update("isRead", true).await()
+    private suspend fun notificationMutation(customerId: String, block: suspend () -> Unit): Result<Boolean> =
+        try {
+            requireNotificationOwner(customerId)
+            kotlinx.coroutines.withTimeout(30000) { block() }
             Result.success(true)
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            Result.failure(IllegalStateException("Notification sync timed out. Check your connection and retry."))
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to update notification read state in Firestore", e)
-            Result.success(true)
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.w(TAG, "Notification sync failed", e)
+            Result.failure(e)
         }
-    }
 
-    override suspend fun markAllNotificationsAsRead(customerId: String): Result<Boolean> {
-        if (customerId.isBlank()) return Result.failure(IllegalArgumentException("Customer ID required"))
-        localStorage.markAllNotificationsAsRead(customerId)
-        return try {
-            val snapshot = firestore.collection(COLLECTION_CUSTOMERS)
-                .document(customerId)
-                .collection(COLLECTION_NOTIFICATIONS)
-                .whereEqualTo("isRead", false)
-                .get().await()
+    override suspend fun markNotificationAsRead(id: String, customerId: String): Result<Boolean> =
+        notificationMutation(customerId) {
+            val doc = notificationCollection(customerId).document(id)
+            firestore.runTransaction { transaction ->
+                val snapshot = transaction.get(doc)
+                if (snapshot.exists() && snapshot.getBoolean("isRead") != true) {
+                    transaction.update(doc, "isRead", true)
+                }
+            }.await()
+        }
 
-            for (doc in snapshot.documents) {
-                doc.reference.update("isRead", true).await()
+    override suspend fun markAllNotificationsAsRead(customerId: String): Result<Boolean> =
+        notificationMutation(customerId) {
+            val snapshot = notificationCollection(customerId).whereEqualTo("isRead", false)
+                .get(com.google.firebase.firestore.Source.SERVER).await()
+            for (chunk in snapshot.documents.chunked(400)) {
+                requireNotificationOwner(customerId)
+                val batch = firestore.batch()
+                chunk.forEach { batch.update(it.reference, "isRead", true) }
+                batch.commit().await()
             }
-            Result.success(true)
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to mark all notifications read in Firestore", e)
-            Result.success(true)
         }
-    }
 
-    override suspend fun clearNotifications(customerId: String): Result<Boolean> {
-        if (customerId.isBlank()) return Result.failure(IllegalArgumentException("Customer ID required"))
-        localStorage.clearNotifications(customerId)
-        return try {
-            val snapshot = firestore.collection(COLLECTION_CUSTOMERS)
-                .document(customerId)
-                .collection(COLLECTION_NOTIFICATIONS)
-                .get().await()
-
-            for (doc in snapshot.documents) {
-                doc.reference.delete().await()
+    override suspend fun clearNotifications(customerId: String): Result<Boolean> =
+        notificationMutation(customerId) {
+            val snapshot = notificationCollection(customerId).get(com.google.firebase.firestore.Source.SERVER).await()
+            for (chunk in snapshot.documents.chunked(400)) {
+                requireNotificationOwner(customerId)
+                val batch = firestore.batch()
+                chunk.forEach { batch.delete(it.reference) }
+                batch.commit().await()
             }
-            Result.success(true)
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to clear notifications in Firestore", e)
-            Result.success(true)
         }
-    }
 
     // -------------------------------------------------------------
     // REELS
