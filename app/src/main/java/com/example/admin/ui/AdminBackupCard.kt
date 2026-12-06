@@ -104,54 +104,49 @@ fun AdminBackupCard() {
     }
     var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var restorePassword by remember { mutableStateOf("") }
-    var restorePath by remember { mutableStateOf("") }
     var restoreConfirmed by remember { mutableStateOf(false) }
     val selectRestore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         restorePassword = ""
-        restorePath = ""
         restoreConfirmed = false
         restoreUri = uri
     }
     if (restoreUri != null) {
         AlertDialog(
             onDismissRequest = { restoreUri = null; restorePassword = "" },
-            title = { Text("Recover one missing catalog record") },
+            title = { Text("Recover all missing catalog records") },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).then(Modifier), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Verify the backup first. Enter the exact deleted document path. Existing records are skipped. Recovered products start inactive with zero stock. Orders and payments are excluded.")
-                    OutlinedTextField(restorePath, { restorePath = it }, label = { Text("products/ID or categories/ID") }, singleLine = true)
+                    Text("Verify the backup first. Product and category IDs are read automatically from the file. Existing records are skipped. Recovered products start inactive with zero stock. Orders, payments and other collections are excluded. Recovery can be partial if interrupted; retry safely with the same file.")
                     OutlinedTextField(restorePassword, { restorePassword = it }, label = { Text("Backup password") },
                         singleLine = true, visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                     Row {
                         Checkbox(checked = restoreConfirmed, onCheckedChange = { restoreConfirmed = it })
-                        Text("I confirm recovery of this missing record only.")
+                        Text("I confirm recovery of all missing products and categories only.")
                     }
                 }
             },
             confirmButton = {
-                TextButton(enabled = !busy && restoreConfirmed && restorePassword.length >= 12 &&
-                    Regex("^(products|categories)/[^/]+$").matches(restorePath.trim()), onClick = {
+                TextButton(enabled = !busy && restoreConfirmed && restorePassword.length >= 12, onClick = {
                     val uri = restoreUri ?: return@TextButton
-                    val path = restorePath.trim()
                     val secret = restorePassword.toCharArray()
                     restoreUri = null
                     restorePassword = ""
                     busy = true
                     scope.launch {
                         try {
-                            val recovered = com.example.admin.backup.CatalogRestore.restoreMissing(context.applicationContext, uri, secret, path)
+                            val recovered = com.example.admin.backup.CatalogRestore.restoreMissing(context.applicationContext, uri, secret)
                             result = "Recovery finished: ${recovered.created} created, ${recovered.skipped} existing skipped."
                         } catch (cancel: CancellationException) {
                             throw cancel
                         } catch (_: Exception) {
-                            result = "Recovery could not be confirmed. Check password, record ID and permissions. Refresh inventory before retrying."
+                            result = "Recovery interrupted or failed. Some records may already be recovered. Check password, file and permissions; refresh inventory and retry safely."
                         } finally {
                             secret.fill(0.toChar())
                             busy = false
                         }
                     }
-                }) { Text("Recover missing record") }
+                }) { Text("Recover missing catalog") }
             },
             dismissButton = { TextButton(onClick = { restoreUri = null; restorePassword = "" }) { Text("Cancel") } }
         )
@@ -171,7 +166,7 @@ fun AdminBackupCard() {
             OutlinedButton(enabled = !busy && !pending && !show, onClick = {
                 openBackup.launch(arrayOf("application/octet-stream", "*/*"))
             }) { Text("Verify Backup File") }
-            OutlinedButton(enabled = !busy && !pending && !show, onClick = { selectRestore.launch(arrayOf("*/*")) }) { Text("Recover Missing Product / Category") }
+            OutlinedButton(enabled = !busy && !pending && !show, onClick = { selectRestore.launch(arrayOf("*/*")) }) { Text("Restore All Missing Products / Categories") }
             if (busy) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 Text("Processing backup. Keep this screen open.", color = TextSecondary)
