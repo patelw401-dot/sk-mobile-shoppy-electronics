@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun SKMobileApp(
     shopViewModel: ShopViewModel = viewModel(),
-    adminViewModel: AdminViewModel = viewModel()
+    adminViewModel: AdminViewModel? = null
 ) {
     var showSplash by rememberSaveable { mutableStateOf(true) }
 
@@ -143,10 +143,9 @@ fun SKMobileApp(
 @Composable
 private fun SKMobileMainContent(
     shopViewModel: ShopViewModel,
-    adminViewModel: AdminViewModel
+    adminViewModel: AdminViewModel?
 ) {
     val shopUiState by shopViewModel.uiState.collectAsState()
-    val adminUiState by adminViewModel.uiState.collectAsState()
     val currentScreen = shopUiState.currentScreen
     var notificationDetail by remember(shopUiState.customerUid) { mutableStateOf<com.example.model.AppNotification?>(null) }
 
@@ -185,15 +184,17 @@ private fun SKMobileMainContent(
     }
 
     // Automatically navigate to Admin Dashboard when authenticated as an authorized administrator
-    LaunchedEffect(currentScreen, adminUiState.isAuthenticated) {
-        if (currentScreen == AppScreen.ADMIN_LOGIN && adminUiState.isAuthenticated) {
-            shopViewModel.navigateTo(AppScreen.ADMIN_DASHBOARD)
+    if (currentScreen == AppScreen.ADMIN_LOGIN || currentScreen == AppScreen.ADMIN_DASHBOARD) {
+        val activeAdminViewModel: AdminViewModel = adminViewModel ?: viewModel()
+        val adminUiState by activeAdminViewModel.uiState.collectAsState()
+        LaunchedEffect(currentScreen, adminUiState.isAuthenticated) {
+            if (currentScreen == AppScreen.ADMIN_LOGIN && adminUiState.isAuthenticated) {
+                shopViewModel.navigateTo(AppScreen.ADMIN_DASHBOARD)
+            }
         }
-    }
-
-    if (currentScreen == AppScreen.ADMIN_DASHBOARD) {
+        if (currentScreen == AppScreen.ADMIN_DASHBOARD) {
         AdminDashboardLayout(
-            adminViewModel = adminViewModel,
+            adminViewModel = activeAdminViewModel,
             uiState = adminUiState,
             onReturnToStore = { shopViewModel.navigateTo(AppScreen.HOME) }
         )
@@ -205,16 +206,18 @@ private fun SKMobileMainContent(
             onLoginSuccess = { shopViewModel.navigateTo(AppScreen.ADMIN_DASHBOARD) },
             onBackToStore = { shopViewModel.navigateTo(AppScreen.HOME) },
             onGoogleSignIn = { idToken, onComplete ->
-                adminViewModel.signInWithGoogleToken(idToken, onComplete)
+                activeAdminViewModel.signInWithGoogleToken(idToken, onComplete)
             },
             onGoogleSignInProvider = { activity, onComplete ->
-                adminViewModel.signInWithGoogleProvider(activity, onComplete)
+                activeAdminViewModel.signInWithGoogleProvider(activity, onComplete)
             },
             onEmailPasswordSignIn = { email, password, onComplete ->
-                adminViewModel.signInWithEmailPassword(email, password, onComplete)
+                activeAdminViewModel.signInWithEmailPassword(email, password, onComplete)
             }
         )
         return
+    }
+
     }
 
     ModalNavigationDrawer(
