@@ -61,7 +61,7 @@ fun AdminCustomersScreen(
     var selectedCustomerToView by remember { mutableStateOf<CustomerRecord?>(null) }
 
     if (selectedCustomerToView != null) {
-        val c = selectedCustomerToView!!
+        val c = customers.find { it.id == selectedCustomerToView?.id } ?: selectedCustomerToView!!
         AlertDialog(
             onDismissRequest = { selectedCustomerToView = null },
             containerColor = Color.White,
@@ -70,12 +70,12 @@ fun AdminCustomersScreen(
             },
             text = {
                 Column {
-                    Text(text = "Mobile: +91 ${c.mobileNumber}", fontSize = 13.sp, color = LightTextPrimary)
-                    Text(text = "Address: ${c.address}", fontSize = 12.sp, color = LightTextSecondary)
+                    Text(text = "Mobile: ${c.mobileNumber.ifBlank { "Not provided" }}", fontSize = 13.sp, color = LightTextPrimary)
+                    Text(text = "Address: ${c.address.ifBlank { "Not provided" }}", fontSize = 12.sp, color = LightTextSecondary)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(text = "Order History: ${c.totalOrders} Completed Orders", fontSize = 13.sp, color = LightTextPrimary)
                     Text(text = "Repair History: ${c.totalRepairs} Phone Repairs", fontSize = 13.sp, color = LightTextPrimary)
-                    Text(text = "Lifetime Spending: ${formatInr(c.totalSpending)}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = ShopPrimaryBlue)
+                    Text(text = "Verified order payments: ${formatInr(c.totalSpending)}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = ShopPrimaryBlue)
                     Text(text = "Last Store Interaction: ${c.lastActivity}", fontSize = 12.sp, color = LightTextSecondary)
                 }
             },
@@ -144,7 +144,7 @@ fun AdminCustomersScreen(
                                     maxLines = 1,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
-                                Text(text = "+91 ${customer.mobileNumber}", fontSize = 12.sp, color = LightTextSecondary)
+                                Text(text = customer.mobileNumber.ifBlank { "Not provided" }, fontSize = 12.sp, color = LightTextSecondary)
                             }
                         }
 

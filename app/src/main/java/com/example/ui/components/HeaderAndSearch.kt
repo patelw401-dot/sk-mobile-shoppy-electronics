@@ -45,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -294,6 +296,13 @@ fun AppHeader(
                 }
             }
 
+            val focusManager = LocalFocusManager.current
+            val keyboardController = LocalSoftwareKeyboardController.current
+            val submitSearch = {
+                keyboardController?.hide()
+                focusManager.clearFocus(force = true)
+                onSearchSubmit()
+            }
             key("search_bar") {
                 OutlinedTextField(
                     value = localSearchQuery,
@@ -321,7 +330,7 @@ fun AppHeader(
                             tint = GoldPrimary,
                             modifier = Modifier
                                 .size(20.dp)
-                                .clickable(onClick = onSearchSubmit)
+                                .clickable(onClick = submitSearch)
                         )
                     },
                     trailingIcon = {
@@ -345,7 +354,7 @@ fun AppHeader(
                             }
 
                             IconButton(
-                                onClick = onSearchSubmit,
+                                onClick = submitSearch,
                                 modifier = Modifier
                                     .size(32.dp)
                                     .testTag("search_submit_btn")
@@ -373,7 +382,7 @@ fun AppHeader(
                     ),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() })
+                    keyboardActions = KeyboardActions(onSearch = { submitSearch() })
                 )
             }
         }

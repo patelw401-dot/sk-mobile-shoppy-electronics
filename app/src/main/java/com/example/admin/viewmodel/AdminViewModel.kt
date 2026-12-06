@@ -71,6 +71,24 @@ data class AdminUiState(
     val deliveredOutstanding: Long get() = SalesAccounting.outstanding(orders)
     val oldPhonesPurchasedCount: Int get() = sellRequests.count { it.status == "Purchased" || it.status == "Accepted" }
     val oldPhonesPendingCount: Int get() = sellRequests.count { it.status != "Purchased" && it.status != "Rejected" }
+    val customerDetails: List<CustomerRecord>
+        get() {
+            val ordersByUid = orders.filter { it.customerUid.isNotBlank() }.groupBy { it.customerUid }
+            val repairsByUid = repairs.filter { it.customerUid.isNotBlank() }.groupBy { it.customerUid }
+            return customers.map { customer ->
+                val customerOrders = ordersByUid[customer.id].orEmpty()
+                val customerRepairs = repairsByUid[customer.id].orEmpty()
+                val latestOrder = customerOrders.maxByOrNull { it.recordedCreatedAt ?: 0L }
+                val latestRepair = customerRepairs.maxByOrNull { it.bookingTimestamp }
+                customer.copy(
+                    mobileNumber = customer.mobileNumber.ifBlank { latestOrder?.mobileNumber.orEmpty().ifBlank { latestRepair?.mobileNumber.orEmpty() } },
+                    address = customer.address.ifBlank { latestOrder?.address.orEmpty().ifBlank { latestRepair?.address.orEmpty() } },
+                    totalOrders = customerOrders.count { it.isDelivered && !it.isCancelled },
+                    totalRepairs = customerRepairs.size,
+                    totalSpending = SalesAccounting.received(customerOrders).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                )
+            }
+        }
     val totalCustomersCount: Int get() = customers.size
 }
 
