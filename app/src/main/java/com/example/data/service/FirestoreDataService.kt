@@ -425,9 +425,22 @@ class FirestoreDataService(
     override suspend fun getProducts(): List<Product> = catalogueReadMutex.withLock {
         if (catalogueServerReady) return@withLock _productsFlow.value
         try {
-            val snapshot = firestore.collection(COLLECTION_PRODUCTS).get(com.google.firebase.firestore.Source.SERVER).await()
+            // Page the fallback query by document ID; publish only a complete catalogue.
+            // The live listener remains authoritative for search and inventory.
+            val products = mutableListOf<Product>()
+            val baseQuery = firestore.collection(COLLECTION_PRODUCTS)
+                .orderBy(com.google.firebase.firestore.FieldPath.documentId())
+                .limit(50L)
+            var cursor: DocumentSnapshot? = null
+            while (true) {
+                val query = cursor?.let { baseQuery.startAfter(it) } ?: baseQuery
+                val page = query.get(com.google.firebase.firestore.Source.SERVER).await()
+                if (catalogueServerReady) return@withLock _productsFlow.value
+                products.addAll(page.documents.mapNotNull { parseProductDocument(it) })
+                if (page.size() < 50) break
+                cursor = page.documents.last()
+            }
             if (catalogueServerReady) return@withLock _productsFlow.value
-            val products = snapshot.documents.mapNotNull { parseProductDocument(it) }
             _productsFlow.value = products
             localStorage.saveProducts(products)
             products
