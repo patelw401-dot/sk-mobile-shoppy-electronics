@@ -298,7 +298,7 @@ fun AdminDashboardLayout(
 
                     AdminTab.CUSTOMERS -> {
                         AdminCustomersScreen(
-                            customers = uiState.customers
+                            customers = uiState.customerDetails
                         )
                     }
 
