@@ -29,7 +29,7 @@ jobs:
     needs: verify
     name: Build & Sign Release APK
     runs-on: ubuntu-latest
-    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/cloudflare-backend') || github.ref == 'refs/heads/main' && (github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(apk):'))
+    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feature/cloudflare-backend' || github.ref == 'refs/heads/fix/firestore-read-optimization')) || github.ref == 'refs/heads/main' && (github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(apk):'))
 
     steps:
       - name: Checkout repository
@@ -52,6 +52,16 @@ jobs:
         uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
         with:
           gradle-version: '9.3.1'
+
+      - name: Validate private build recipient certificate
+        if: github.ref != 'refs/heads/main'
+        env:
+          RECIPIENT: ${{ inputs.recipient_certificate }}
+        run: |
+          set -euo pipefail
+          test -n "$RECIPIENT" || { echo "::error::Private build requires recipient public certificate."; exit 1; }
+          printf '%s' "$RECIPIENT" | base64 -d > "$RUNNER_TEMP/recipient-check.pem"
+          openssl x509 -in "$RUNNER_TEMP/recipient-check.pem" -noout -checkend 0
 
       - name: Decode & Verify Release Keystore
         env:
@@ -156,7 +166,7 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
 
       - name: Verify production signature and encrypt private candidate
-        if: github.ref == 'refs/heads/feature/cloudflare-backend'
+        if: (github.ref == 'refs/heads/feature/cloudflare-backend' || github.ref == 'refs/heads/fix/firestore-read-optimization')
         env:
           RECIPIENT: ${{ inputs.recipient_certificate }}
         run: |
@@ -168,7 +178,7 @@ jobs:
           openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$apk" -out candidate.cms "$RUNNER_TEMP/recipient.pem"
           sha256sum "$apk"
       - name: Transfer encrypted candidate
-        if: github.ref == 'refs/heads/feature/cloudflare-backend'
+        if: (github.ref == 'refs/heads/feature/cloudflare-backend' || github.ref == 'refs/heads/fix/firestore-read-optimization')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: encrypted-production-candidate
