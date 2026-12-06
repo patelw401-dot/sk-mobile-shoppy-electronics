@@ -56,6 +56,52 @@ fun AdminBackupCard() {
             result = "Backup cancelled."
         }
     }
+    var previewUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var previewPassword by remember { mutableStateOf("") }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        previewPassword = ""
+        previewUri = uri
+    }
+    if (previewUri != null) {
+        AlertDialog(
+            onDismissRequest = { previewUri = null; previewPassword = "" },
+            title = { Text("Verify backup file") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Read-only preview. Nothing will be restored or overwritten.")
+                    OutlinedTextField(previewPassword, { previewPassword = it },
+                        label = { Text("Backup password") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = previewPassword.length >= 12 && !busy, onClick = {
+                    val uri = previewUri ?: return@TextButton
+                    val secret = previewPassword.toCharArray()
+                    previewPassword = ""
+                    previewUri = null
+                    busy = true
+                    scope.launch {
+                        try {
+                            val summary = com.example.admin.backup.BackupPreview.inspect(context.applicationContext, uri, secret)
+                            result = "Backup verified: ${summary.documentCount} documents. " +
+                                summary.collections.entries.joinToString(", ") { "${it.key}: ${it.value}" } +
+                                ". No database changes."
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            result = "Verification failed. Check password, backup integrity, project and file size."
+                        } finally {
+                            secret.fill(0.toChar())
+                            busy = false
+                        }
+                    }
+                }) { Text("Verify only") }
+            },
+            dismissButton = { TextButton(onClick = { previewUri = null; previewPassword = "" }) { Text("Cancel") } }
+        )
+    }
     Card(
         modifier = Modifier.fillMaxWidth().testTag("admin_backup_card"),
         colors = CardDefaults.cardColors(containerColor = BlackSurface)
@@ -68,9 +114,12 @@ fun AdminBackupCard() {
                 confirmation = ""
                 show = true
             }) { Text("Download Backup") }
+            OutlinedButton(enabled = !busy && !pending && !show, onClick = {
+                openBackup.launch(arrayOf("application/octet-stream", "*/*"))
+            }) { Text("Verify Backup File") }
             if (busy) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text("Creating encrypted backup. Keep this screen open.", color = TextSecondary)
+                Text("Processing backup. Keep this screen open.", color = TextSecondary)
             }
             if (result.isNotEmpty()) Text(result, color = TextMain)
         }
