@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 class FirestoreDataService(
@@ -78,6 +79,8 @@ class FirestoreDataService(
 
     // In-memory state flows for real-time reactivity
     private val _productsFlow = MutableStateFlow<List<Product>>(emptyList())
+    @Volatile private var catalogueServerReady = false
+    private val catalogueReadMutex = kotlinx.coroutines.sync.Mutex()
     private val _ordersFlow = MutableStateFlow<List<ShopOrder>>(emptyList())
     private val _orderSyncError = MutableStateFlow<String?>(null)
     private val _repairsFlow = MutableStateFlow<List<RepairBooking>>(emptyList())
@@ -388,13 +391,15 @@ class FirestoreDataService(
 
     private fun setupProductsListener() {
         firestore.collection(COLLECTION_PRODUCTS)
-            .addSnapshotListener { snapshot, error ->
+            .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
+                    catalogueServerReady = false
                     Log.w(TAG, "Products listener failed", error)
                     return@addSnapshotListener
                 }
 
                 if (snapshot != null) {
+                    if (snapshot.metadata.isFromCache && catalogueServerReady) return@addSnapshotListener
                     val productList = snapshot.documents.mapNotNull { parseProductDocument(it) }
                     Log.i(TAG, "Firestore /products snapshot received: ${snapshot.size()} docs, parsed ${productList.size} products")
 
@@ -405,16 +410,24 @@ class FirestoreDataService(
                         _productsFlow.value = emptyList()
                         localStorage.saveProducts(emptyList())
                     }
+                    if (!snapshot.metadata.isFromCache) catalogueServerReady = true
                 }
             }
     }
 
     override fun observeProducts(): Flow<List<Product>> = _productsFlow.asStateFlow()
 
-    override suspend fun getProducts(): List<Product> {
-        return try {
-            val snapshot = firestore.collection(COLLECTION_PRODUCTS).get().await()
-            snapshot.documents.mapNotNull { parseProductDocument(it) }
+    override suspend fun getProducts(): List<Product> = catalogueReadMutex.withLock {
+        if (catalogueServerReady) return@withLock _productsFlow.value
+        try {
+            val snapshot = firestore.collection(COLLECTION_PRODUCTS).get(com.google.firebase.firestore.Source.SERVER).await()
+            if (catalogueServerReady) return@withLock _productsFlow.value
+            val products = snapshot.documents.mapNotNull { parseProductDocument(it) }
+            _productsFlow.value = products
+            localStorage.saveProducts(products)
+            products
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "getProducts error, returning current catalogue", e)
             _productsFlow.value
