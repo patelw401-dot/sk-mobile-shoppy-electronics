@@ -41,7 +41,7 @@ object CatalogRestore {
     }
 
     // Deliberately limited to catalog recovery; never replays historical stock or transactions.
-    suspend fun restoreMissing(context: Context, source: Uri, password: CharArray): Result =
+    suspend fun restoreMissing(context: Context, source: Uri, password: CharArray, selectedPath: String): Result =
         withContext(Dispatchers.IO) {
             try {
                 val uid = FirebaseConfig.getAuth().currentUser?.uid ?: error("Sign in required")
@@ -67,6 +67,7 @@ object CatalogRestore {
                         val data = entry.getJSONObject("data")
                         require(data.has("map"))
                         if (parts[0] != "products" && parts[0] != "categories") continue
+                        if (path != selectedPath) continue
                         @Suppress("UNCHECKED_CAST")
                         val fields = (decode(data) as Map<String, Any?>).toMutableMap()
                         require((fields["name"] as? String)?.isNotBlank() == true)
@@ -82,9 +83,8 @@ object CatalogRestore {
                         }
                         candidates.add(path to fields)
                     }
-                    // One atomic transaction; reject larger restores instead of partially applying them.
-                    require(candidates.size <= 100) { "Restore limited to 100 catalog records per file" }
-                    if (candidates.isEmpty()) return@withContext Result(0, 0)
+                    // One explicitly selected record, even when the source backup has hundreds.
+                    require(candidates.size == 1) { "Selected catalog record not found" }
                     val db = FirebaseConfig.getFirestore(context)
                     checkOwner(uid)
                     db.runTransaction { transaction ->
