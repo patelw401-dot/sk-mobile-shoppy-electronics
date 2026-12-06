@@ -66,6 +66,39 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val pushPermission = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) com.example.notification.PushRegistration.sync(applicationContext)
+    }
+    private val pushAuthListener = com.google.firebase.auth.FirebaseAuth.AuthStateListener { auth ->
+        if (auth.currentUser != null) {
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                val prefs = getSharedPreferences("push_permission", MODE_PRIVATE)
+                if (!prefs.getBoolean("asked", false)) {
+                    prefs.edit().putBoolean("asked", true).apply()
+                    pushPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
+        com.example.notification.PushRegistration.sync(applicationContext)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (com.example.data.firebase.FirebaseConfig.isConfigured(this)) {
+            com.example.data.firebase.FirebaseConfig.getAuth().addAuthStateListener(pushAuthListener)
+        }
+    }
+
+    override fun onStop() {
+        if (com.example.data.firebase.FirebaseConfig.isConfigured(this)) {
+            com.example.data.firebase.FirebaseConfig.getAuth().removeAuthStateListener(pushAuthListener)
+        }
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LocalStorageManager.getInstance(applicationContext)
