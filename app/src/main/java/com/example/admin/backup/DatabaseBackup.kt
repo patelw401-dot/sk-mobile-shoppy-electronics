@@ -92,7 +92,6 @@ object DatabaseBackup {
                     }
                 }
                 val writer = JsonWriter(OutputStreamWriter(bounded, Charsets.UTF_8))
-                writer.serializeNulls = true
                 writer.beginObject()
                 writer.name("format").value(1L)
                 writer.name("project").value(com.google.firebase.FirebaseApp.getInstance().options.projectId)
