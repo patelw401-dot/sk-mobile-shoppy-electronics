@@ -119,9 +119,13 @@ fun AdminPurchaseCostPanel(uiState: AdminUiState) {
                     busy = true
                     message = null
                     try {
-                        if (product != null) store.saveProduct(product.id,value)
-                        else if (order != null) store.recordOrder(order,value)
-                        refresh()
+                        if (product != null) {
+                            store.saveProduct(product.id,value)
+                            ledger = ledger?.let { it.copy(products = it.products + (product.id to value)) }
+                        } else if (order != null) {
+                            store.recordOrder(order,value)
+                            ledger = ledger?.let { it.copy(orders = it.orders + (order.orderId to value)) }
+                        }
                         if (ledger != null) message = "Cost saved and verified."
                     } catch (e: TimeoutCancellationException) { message = "Save confirmation timed out. Refresh before retrying." }
                     catch (e: CancellationException) { throw e }

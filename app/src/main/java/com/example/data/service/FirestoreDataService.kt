@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 class FirestoreDataService(
@@ -78,6 +79,8 @@ class FirestoreDataService(
 
     // In-memory state flows for real-time reactivity
     private val _productsFlow = MutableStateFlow<List<Product>>(emptyList())
+    @Volatile private var catalogueServerReady = false
+    private val catalogueReadMutex = kotlinx.coroutines.sync.Mutex()
     private val _ordersFlow = MutableStateFlow<List<ShopOrder>>(emptyList())
     private val _orderSyncError = MutableStateFlow<String?>(null)
     private val _repairsFlow = MutableStateFlow<List<RepairBooking>>(emptyList())
@@ -88,12 +91,15 @@ class FirestoreDataService(
     private val _settingsFlow = MutableStateFlow<ShopSettings>(localStorage.loadSettings())
 
     private var ordersListener: ListenerRegistration? = null
+    private var listenerSession: Pair<String, Boolean>? = null
     private var repairsListener: ListenerRegistration? = null
     private var oldPhonesListener: ListenerRegistration? = null
     private var reelsListener: ListenerRegistration? = null
     private var categoriesListener: ListenerRegistration? = null
     private var repairServicesListener: ListenerRegistration? = null
     private var shopInfoListener: ListenerRegistration? = null
+    @Volatile private var shopInfoServerReady = false
+    private val shopInfoReadMutex = kotlinx.coroutines.sync.Mutex()
 
 
     init {
@@ -110,18 +116,19 @@ class FirestoreDataService(
             auth.addAuthStateListener { fbAuth ->
                 val user = fbAuth.currentUser
                 if (user != null) {
-                    serviceScope.launch {
+                    serviceScope.launch(Dispatchers.Main.immediate) {
                         val isAuthorized = AdminAuthService.verifyAdminAuthorization(user)
                         if (auth.currentUser?.uid != user.uid) return@launch
+                        val session = user.uid to isAuthorized
+                        if (listenerSession == session) return@launch
+                        detachAdminListeners()
+                        listenerSession = session
                         if (isAuthorized) {
-                            // Authenticated as verified admin: attach admin listeners & seed products/categories if empty
                             setupOrdersListener()
                             setupRepairsListener()
                             setupOldPhonesListener()
                             checkAndSeedCategoriesIfAdmin()
                         } else {
-                            // Normal customer: detach admin listeners to prevent PERMISSION_DENIED
-                            detachAdminListeners()
                             setupRepairsListener(user.uid)
                         }
                     }
@@ -136,6 +143,7 @@ class FirestoreDataService(
     }
 
     private fun detachAdminListeners() {
+        listenerSession = null
         ordersListener?.remove()
         ordersListener = null
         _ordersFlow.value = emptyList()
@@ -388,13 +396,15 @@ class FirestoreDataService(
 
     private fun setupProductsListener() {
         firestore.collection(COLLECTION_PRODUCTS)
-            .addSnapshotListener { snapshot, error ->
+            .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
+                    catalogueServerReady = false
                     Log.w(TAG, "Products listener failed", error)
                     return@addSnapshotListener
                 }
 
                 if (snapshot != null) {
+                    if (snapshot.metadata.isFromCache && catalogueServerReady) return@addSnapshotListener
                     val productList = snapshot.documents.mapNotNull { parseProductDocument(it) }
                     Log.i(TAG, "Firestore /products snapshot received: ${snapshot.size()} docs, parsed ${productList.size} products")
 
@@ -405,16 +415,37 @@ class FirestoreDataService(
                         _productsFlow.value = emptyList()
                         localStorage.saveProducts(emptyList())
                     }
+                    if (!snapshot.metadata.isFromCache) catalogueServerReady = true
                 }
             }
     }
 
     override fun observeProducts(): Flow<List<Product>> = _productsFlow.asStateFlow()
 
-    override suspend fun getProducts(): List<Product> {
-        return try {
-            val snapshot = firestore.collection(COLLECTION_PRODUCTS).get().await()
-            snapshot.documents.mapNotNull { parseProductDocument(it) }
+    override suspend fun getProducts(): List<Product> = catalogueReadMutex.withLock {
+        if (catalogueServerReady) return@withLock _productsFlow.value
+        try {
+            // Page the fallback query by document ID; publish only a complete catalogue.
+            // The live listener remains authoritative for search and inventory.
+            val products = mutableListOf<Product>()
+            val baseQuery = firestore.collection(COLLECTION_PRODUCTS)
+                .orderBy(com.google.firebase.firestore.FieldPath.documentId())
+                .limit(50L)
+            var cursor: DocumentSnapshot? = null
+            while (true) {
+                val query = cursor?.let { baseQuery.startAfter(it) } ?: baseQuery
+                val page = query.get(com.google.firebase.firestore.Source.SERVER).await()
+                if (catalogueServerReady) return@withLock _productsFlow.value
+                products.addAll(page.documents.mapNotNull { parseProductDocument(it) })
+                if (page.size() < 50) break
+                cursor = page.documents.last()
+            }
+            if (catalogueServerReady) return@withLock _productsFlow.value
+            _productsFlow.value = products
+            localStorage.saveProducts(products)
+            products
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "getProducts error, returning current catalogue", e)
             _productsFlow.value
@@ -1370,7 +1401,12 @@ class FirestoreDataService(
     }
 
     override suspend fun getCustomerById(id: String): CustomerRecord? {
-        return getCustomers().find { it.id == id }
+        val doc = firestore.collection(COLLECTION_CUSTOMERS).document(id)
+            .get(com.google.firebase.firestore.Source.SERVER).await()
+        if (!doc.exists()) return null
+        return CustomerRecord(doc.id, doc.getString("name") ?: "Customer", doc.getString("phone").orEmpty(),
+            doc.getString("address").orEmpty(), 0, 0, 0, doc.getString("lastActivity") ?: "Unknown",
+            email = doc.getString("email").orEmpty(), createdAt = orderTimestamp(doc.get("createdAt")) ?: 0L)
     }
 
     // -------------------------------------------------------------
@@ -1535,18 +1571,23 @@ class FirestoreDataService(
 
     private fun setupShopInfoListener() {
         shopInfoListener?.remove()
+        shopInfoServerReady = false
         shopInfoListener = firestore.collection(COLLECTION_SETTINGS)
             .document(DOC_SHOP_INFO)
-            .addSnapshotListener { snapshot, error ->
+            .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
+                    shopInfoServerReady = false
                     Log.w(TAG, "Shop info listener failed: ${error.message}")
                     return@addSnapshotListener
                 }
+                if (snapshot != null && !snapshot.metadata.isFromCache && !snapshot.exists()) shopInfoServerReady = false
                 if (snapshot != null && snapshot.exists()) {
+                    if (snapshot.metadata.isFromCache && shopInfoServerReady) return@addSnapshotListener
                     try {
                         val parsed = parseShopSettings(snapshot)
                         _settingsFlow.value = parsed
                         localStorage.saveSettings(parsed)
+                        if (!snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) shopInfoServerReady = true
                     } catch (e: Exception) {
                         Log.w(TAG, "Error parsing shop_info doc: ${e.message}", e)
                     }
@@ -1556,9 +1597,11 @@ class FirestoreDataService(
 
     override fun observeSettings(): Flow<ShopSettings> = _settingsFlow.asStateFlow()
 
-    override suspend fun getSettings(): ShopSettings {
-        return try {
+    override suspend fun getSettings(): ShopSettings = shopInfoReadMutex.withLock {
+        if (shopInfoServerReady) return@withLock _settingsFlow.value
+        try {
             val shopInfoDoc = firestore.collection(COLLECTION_SETTINGS).document(DOC_SHOP_INFO).get().await()
+            if (shopInfoServerReady) return@withLock _settingsFlow.value
             if (shopInfoDoc.exists()) {
                 val parsed = parseShopSettings(shopInfoDoc)
                 _settingsFlow.value = parsed
@@ -1575,6 +1618,8 @@ class FirestoreDataService(
                     _settingsFlow.value
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "getSettings failed, using cached/default: ${e.message}")
             _settingsFlow.value
