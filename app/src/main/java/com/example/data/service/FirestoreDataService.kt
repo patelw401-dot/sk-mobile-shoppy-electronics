@@ -91,6 +91,7 @@ class FirestoreDataService(
     private val _settingsFlow = MutableStateFlow<ShopSettings>(localStorage.loadSettings())
 
     private var ordersListener: ListenerRegistration? = null
+    private var listenerSession: Pair<String, Boolean>? = null
     private var repairsListener: ListenerRegistration? = null
     private var oldPhonesListener: ListenerRegistration? = null
     private var reelsListener: ListenerRegistration? = null
@@ -115,18 +116,19 @@ class FirestoreDataService(
             auth.addAuthStateListener { fbAuth ->
                 val user = fbAuth.currentUser
                 if (user != null) {
-                    serviceScope.launch {
+                    serviceScope.launch(Dispatchers.Main.immediate) {
                         val isAuthorized = AdminAuthService.verifyAdminAuthorization(user)
                         if (auth.currentUser?.uid != user.uid) return@launch
+                        val session = user.uid to isAuthorized
+                        if (listenerSession == session) return@launch
+                        detachAdminListeners()
+                        listenerSession = session
                         if (isAuthorized) {
-                            // Authenticated as verified admin: attach admin listeners & seed products/categories if empty
                             setupOrdersListener()
                             setupRepairsListener()
                             setupOldPhonesListener()
                             checkAndSeedCategoriesIfAdmin()
                         } else {
-                            // Normal customer: detach admin listeners to prevent PERMISSION_DENIED
-                            detachAdminListeners()
                             setupRepairsListener(user.uid)
                         }
                     }
@@ -141,6 +143,7 @@ class FirestoreDataService(
     }
 
     private fun detachAdminListeners() {
+        listenerSession = null
         ordersListener?.remove()
         ordersListener = null
         _ordersFlow.value = emptyList()
