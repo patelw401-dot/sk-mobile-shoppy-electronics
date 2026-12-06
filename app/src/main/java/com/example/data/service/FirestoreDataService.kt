@@ -1388,7 +1388,12 @@ class FirestoreDataService(
     }
 
     override suspend fun getCustomerById(id: String): CustomerRecord? {
-        return getCustomers().find { it.id == id }
+        val doc = firestore.collection(COLLECTION_CUSTOMERS).document(id)
+            .get(com.google.firebase.firestore.Source.SERVER).await()
+        if (!doc.exists()) return null
+        return CustomerRecord(doc.id, doc.getString("name") ?: "Customer", doc.getString("phone").orEmpty(),
+            doc.getString("address").orEmpty(), 0, 0, 0, doc.getString("lastActivity") ?: "Unknown",
+            email = doc.getString("email").orEmpty(), createdAt = orderTimestamp(doc.get("createdAt")) ?: 0L)
     }
 
     // -------------------------------------------------------------
