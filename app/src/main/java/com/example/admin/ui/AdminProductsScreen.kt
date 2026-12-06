@@ -99,12 +99,15 @@ fun AdminProductsScreen(
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    var stockFilter by remember { mutableStateOf("All") }
+    val lowCount = products.count { it.active && it.stock in 1..5 && it.inStock }
+    val outCount = products.count { it.active && (it.stock <= 0 || !it.inStock) }
     var selectedCategoryFilter by remember { mutableStateOf(ProductCategory.ALL) }
     var showAddDialog by remember { mutableStateOf(false) }
     var productToEdit by remember { mutableStateOf<Product?>(null) }
     var productToView by remember { mutableStateOf<Product?>(null) }
 
-    val filteredList = remember(products, selectedCategoryFilter, searchQuery) {
+    val filteredList = remember(products, selectedCategoryFilter, searchQuery, stockFilter) {
         val q = searchQuery.trim()
         products.filter { product ->
             val matchesCategory = selectedCategoryFilter == ProductCategory.ALL || product.category == selectedCategoryFilter
@@ -115,7 +118,12 @@ fun AdminProductsScreen(
                     product.category.name.contains(q, ignoreCase = true) ||
                     product.categorySlug.contains(q, ignoreCase = true) ||
                     product.description.contains(q, ignoreCase = true)
-            matchesCategory && matchesSearch
+            val matchesStock = when (stockFilter) {
+                "Low" -> product.active && product.stock in 1..5 && product.inStock
+                "Out" -> product.active && (product.stock <= 0 || !product.inStock)
+                else -> true
+            }
+            matchesCategory && matchesSearch && matchesStock
         }
     }
 
@@ -240,6 +248,16 @@ fun AdminProductsScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                Text("Inventory alerts (active products)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = LightTextPrimary)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("All" to "All", "Low" to "Low ($lowCount)", "Out" to "Out ($outCount)").forEach { (value, label) ->
+                        val selected = stockFilter == value
+                        Surface(modifier = Modifier.weight(1f).clickable { stockFilter = value }.testTag("stock_filter_$value"), shape = RoundedCornerShape(8.dp), color = if (selected) ShopPrimaryBlue else Color(0xFFF1F5F9)) {
+                            Text(label, modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp), color = if (selected) Color.White else LightTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
                 // Search Box inside stable key outside LazyColumn
                 key("search_bar") {
                     OutlinedTextField(
@@ -281,7 +299,7 @@ fun AdminProductsScreen(
                     com.example.ui.components.EmptyStateView(
                         icon = Icons.Default.Inventory2,
                         title = "No Products Found",
-                        message = if (searchQuery.isNotBlank()) "No products match '$searchQuery'." else "No products found in this category.",
+                        message = if (searchQuery.isNotBlank()) "No products match '$searchQuery'." else if (stockFilter != "All") "No matching stock alerts in loaded inventory." else "No products found in this category.",
                         actionLabel = "Add New Product",
                         onAction = { showAddDialog = true },
                         isDarkSurface = false,
@@ -373,9 +391,19 @@ fun AdminProductsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "• ${product.stockStatus}",
+                                        text = when {
+                                            !product.active -> "Inactive"
+                                            product.stock <= 0 || !product.inStock -> "Out of stock (${product.stock})"
+                                            product.stock <= 5 -> "Low stock (${product.stock})"
+                                            else -> "In stock (${product.stock})"
+                                        },
                                         fontSize = 10.sp,
-                                        color = Color(0xFF475569),
+                                        color = when {
+                                            !product.active -> LightTextSecondary
+                                            product.stock <= 0 || !product.inStock -> Color(0xFFB91C1C)
+                                            product.stock <= 5 -> Color(0xFFB45309)
+                                            else -> Color(0xFF166534)
+                                        },
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
