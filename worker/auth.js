@@ -19,12 +19,12 @@ export async function verifyFirebaseToken(request, env) {
   if(claims.firebase?.sign_in_provider==="password" && claims.email_verified!==true) throw new Error("Verify email");
   return claims;
 }
-export async function googleAccessToken(env) {
+export async function googleAccessToken(env, scope = "https://www.googleapis.com/auth/datastore") {
   const email=env.GOOGLE_SERVICE_ACCOUNT_EMAIL, pem=env.GOOGLE_PRIVATE_KEY;
   if(!email || !pem) throw new Error("Server credentials unavailable");
   const now=Math.floor(Date.now()/1000);
   const head=b64(enc.encode(JSON.stringify({alg:"RS256",typ:"JWT"})));
-  const body=b64(enc.encode(JSON.stringify({iss:email,scope:"https://www.googleapis.com/auth/datastore",aud:"https://oauth2.googleapis.com/token",iat:now,exp:now+300})));
+  const body=b64(enc.encode(JSON.stringify({iss:email,scope,aud:"https://oauth2.googleapis.com/token",iat:now,exp:now+300})));
   let key;
   try {
     const normalized = pem.trim().replace(/^"|"$/g, "").replace(/\\r\\n|\\n/g, "\n");
