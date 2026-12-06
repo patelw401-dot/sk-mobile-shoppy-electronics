@@ -15,6 +15,10 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
 class StoreMessagingService : FirebaseMessagingService() {
+    override fun onNewToken(token: String) {
+        PushRegistration.onToken(applicationContext, token)
+    }
+
     override fun onMessageReceived(message: RemoteMessage) {
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         if (message.data["customerId"] != uid) return
