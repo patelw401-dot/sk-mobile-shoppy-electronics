@@ -102,6 +102,60 @@ fun AdminBackupCard() {
             dismissButton = { TextButton(onClick = { previewUri = null; previewPassword = "" }) { Text("Cancel") } }
         )
     }
+    var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var restorePassword by remember { mutableStateOf("") }
+    var restorePath by remember { mutableStateOf("") }
+    var restoreConfirmed by remember { mutableStateOf(false) }
+    val selectRestore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        restorePassword = ""
+        restorePath = ""
+        restoreConfirmed = false
+        restoreUri = uri
+    }
+    if (restoreUri != null) {
+        AlertDialog(
+            onDismissRequest = { restoreUri = null; restorePassword = "" },
+            title = { Text("Recover one missing catalog record") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).then(Modifier), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Verify the backup first. Enter the exact deleted document path. Existing records are skipped. Recovered products start inactive with zero stock. Orders and payments are excluded.")
+                    OutlinedTextField(restorePath, { restorePath = it }, label = { Text("products/ID or categories/ID") }, singleLine = true)
+                    OutlinedTextField(restorePassword, { restorePassword = it }, label = { Text("Backup password") },
+                        singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                    Row {
+                        Checkbox(checked = restoreConfirmed, onCheckedChange = { restoreConfirmed = it })
+                        Text("I confirm recovery of this missing record only.")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && restoreConfirmed && restorePassword.length >= 12 &&
+                    Regex("^(products|categories)/[^/]+$").matches(restorePath.trim()), onClick = {
+                    val uri = restoreUri ?: return@TextButton
+                    val path = restorePath.trim()
+                    val secret = restorePassword.toCharArray()
+                    restoreUri = null
+                    restorePassword = ""
+                    busy = true
+                    scope.launch {
+                        try {
+                            val recovered = com.example.admin.backup.CatalogRestore.restoreMissing(context.applicationContext, uri, secret, path)
+                            result = "Recovery finished: ${recovered.created} created, ${recovered.skipped} existing skipped."
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            result = "Recovery could not be confirmed. Check password, record ID and permissions. Refresh inventory before retrying."
+                        } finally {
+                            secret.fill(0.toChar())
+                            busy = false
+                        }
+                    }
+                }) { Text("Recover missing record") }
+            },
+            dismissButton = { TextButton(onClick = { restoreUri = null; restorePassword = "" }) { Text("Cancel") } }
+        )
+    }
     Card(
         modifier = Modifier.fillMaxWidth().testTag("admin_backup_card"),
         colors = CardDefaults.cardColors(containerColor = BlackSurface)
@@ -117,6 +171,7 @@ fun AdminBackupCard() {
             OutlinedButton(enabled = !busy && !pending && !show, onClick = {
                 openBackup.launch(arrayOf("application/octet-stream", "*/*"))
             }) { Text("Verify Backup File") }
+            OutlinedButton(enabled = !busy && !pending && !show, onClick = { selectRestore.launch(arrayOf("*/*")) }) { Text("Recover Missing Product / Category") }
             if (busy) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 Text("Processing backup. Keep this screen open.", color = TextSecondary)
