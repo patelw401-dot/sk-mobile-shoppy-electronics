@@ -41,7 +41,7 @@ object CatalogRestore {
     }
 
     // Deliberately limited to catalog recovery; never replays historical stock or transactions.
-    suspend fun restoreMissing(context: Context, source: Uri, password: CharArray, selectedPath: String): Result =
+    suspend fun restoreMissing(context: Context, source: Uri, password: CharArray): Result =
         withContext(Dispatchers.IO) {
             try {
                 val uid = FirebaseConfig.getAuth().currentUser?.uid ?: error("Sign in required")
@@ -67,7 +67,6 @@ object CatalogRestore {
                         val data = entry.getJSONObject("data")
                         require(data.has("map"))
                         if (parts[0] != "products" && parts[0] != "categories") continue
-                        if (path != selectedPath) continue
                         @Suppress("UNCHECKED_CAST")
                         val fields = (decode(data) as Map<String, Any?>).toMutableMap()
                         require((fields["name"] as? String)?.isNotBlank() == true)
@@ -83,19 +82,30 @@ object CatalogRestore {
                         }
                         candidates.add(path to fields)
                     }
-                    // One explicitly selected record, even when the source backup has hundreds.
-                    require(candidates.size == 1) { "Selected catalog record not found" }
+                    // Validate every candidate before any writes. Categories first; each transaction
+                    // checks absence on the server and never overwrites a concurrent creation.
+                    val ordered = candidates.sortedBy { if (it.first.startsWith("categories/")) 0 else 1 }
                     val db = FirebaseConfig.getFirestore(context)
                     checkOwner(uid)
-                    db.runTransaction { transaction ->
+                    var created = 0
+                    var skipped = 0
+                    // One record per transaction keeps transaction size bounded even with large photos.
+                    // If interrupted, re-running is safe: already created records will be skipped.
+                    for ((path, fields) in ordered) {
                         checkOwner(uid)
-                        val missing = candidates.filter { (path, _) ->
-                            !transaction.get(db.document(path)).exists()
-                        }
-                        checkOwner(uid)
-                        for ((path, fields) in missing) transaction.set(db.document(path), fields)
-                        Result(missing.size, candidates.size - missing.size)
-                    }.await()
+                        val added = db.runTransaction { transaction ->
+                            checkOwner(uid)
+                            val ref = db.document(path)
+                            if (transaction.get(ref).exists()) false
+                            else {
+                                checkOwner(uid)
+                                transaction.set(ref, fields)
+                                true
+                            }
+                        }.await()
+                        if (added) created++ else skipped++
+                    }
+                    Result(created, skipped)
                 } finally {
                     bytes.fill(0)
                 }
