@@ -97,6 +97,8 @@ class FirestoreDataService(
     private var categoriesListener: ListenerRegistration? = null
     private var repairServicesListener: ListenerRegistration? = null
     private var shopInfoListener: ListenerRegistration? = null
+    @Volatile private var shopInfoServerReady = false
+    private val shopInfoReadMutex = kotlinx.coroutines.sync.Mutex()
 
 
     init {
@@ -1548,18 +1550,23 @@ class FirestoreDataService(
 
     private fun setupShopInfoListener() {
         shopInfoListener?.remove()
+        shopInfoServerReady = false
         shopInfoListener = firestore.collection(COLLECTION_SETTINGS)
             .document(DOC_SHOP_INFO)
-            .addSnapshotListener { snapshot, error ->
+            .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
+                    shopInfoServerReady = false
                     Log.w(TAG, "Shop info listener failed: ${error.message}")
                     return@addSnapshotListener
                 }
+                if (snapshot != null && !snapshot.metadata.isFromCache && !snapshot.exists()) shopInfoServerReady = false
                 if (snapshot != null && snapshot.exists()) {
+                    if (snapshot.metadata.isFromCache && shopInfoServerReady) return@addSnapshotListener
                     try {
                         val parsed = parseShopSettings(snapshot)
                         _settingsFlow.value = parsed
                         localStorage.saveSettings(parsed)
+                        if (!snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) shopInfoServerReady = true
                     } catch (e: Exception) {
                         Log.w(TAG, "Error parsing shop_info doc: ${e.message}", e)
                     }
@@ -1569,9 +1576,11 @@ class FirestoreDataService(
 
     override fun observeSettings(): Flow<ShopSettings> = _settingsFlow.asStateFlow()
 
-    override suspend fun getSettings(): ShopSettings {
-        return try {
+    override suspend fun getSettings(): ShopSettings = shopInfoReadMutex.withLock {
+        if (shopInfoServerReady) return@withLock _settingsFlow.value
+        try {
             val shopInfoDoc = firestore.collection(COLLECTION_SETTINGS).document(DOC_SHOP_INFO).get().await()
+            if (shopInfoServerReady) return@withLock _settingsFlow.value
             if (shopInfoDoc.exists()) {
                 val parsed = parseShopSettings(shopInfoDoc)
                 _settingsFlow.value = parsed
@@ -1588,6 +1597,8 @@ class FirestoreDataService(
                     _settingsFlow.value
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "getSettings failed, using cached/default: ${e.message}")
             _settingsFlow.value
