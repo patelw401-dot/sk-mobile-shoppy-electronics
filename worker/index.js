@@ -3,7 +3,7 @@ import {createRepair,updateRepairStatus} from "./repairs.js";
 import {firestore} from "./firestore.js";
 import {createOrder,cancelOrder,isStoreOwner,updateOrderStatus,StatusError} from "./orders.js";
 export default {
- async fetch(request,env) {
+ async fetch(request,env,ctx) {
   const url=new URL(request.url);
   const headers={"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
   const origin=request.headers.get("Origin");
@@ -46,7 +46,7 @@ export default {
     const raw=await request.text();
     if(raw.length>65536)return reply({error:"Request too large"},413);
     const input=JSON.parse(raw);
-    const db=await firestore(env);
+    const db=await firestore(env, task => ctx?.waitUntil(task));
     if(url.pathname==="/orders/offer" && !input.couponCode)return reply({error:"Coupon required"},400);
     const operation=url.pathname==="/repairs/status"?updateRepairStatus:url.pathname==="/repairs"?createRepair:statusRoute?updateOrderStatus:(["/orders","/orders/offer"].includes(url.pathname)?createOrder:cancelOrder);
     const result=await operation(db,claims.sub,input,claims);
