@@ -40,12 +40,13 @@ fun AdminBackupCard() {
             busy = true
             scope.launch {
                 try {
+                    require(secret.size >= 12) { "Backup password lost during file selection" }
                     val count = DatabaseBackup.export(context.applicationContext, uri, secret)
                     result = "Backup saved: $count documents."
                 } catch (cancel: CancellationException) {
                     throw cancel
-                } catch (_: Exception) {
-                    result = "Backup failed. Do not use the incomplete file. Check connection, permissions and size."
+                } catch (error: Exception) {
+                    result = "Backup failed: " + backupErrorReason(error) + ". Do not use the incomplete file."
                 } finally {
                     secret.fill(0.toChar())
                     busy = false
@@ -90,8 +91,8 @@ fun AdminBackupCard() {
                                 ". No database changes."
                         } catch (cancel: CancellationException) {
                             throw cancel
-                        } catch (_: Exception) {
-                            result = "Verification failed. Check password, backup integrity, project and file size."
+                        } catch (error: Exception) {
+                            result = "Verification failed: " + backupErrorReason(error)
                         } finally {
                             secret.fill(0.toChar())
                             busy = false
@@ -139,8 +140,8 @@ fun AdminBackupCard() {
                             result = "Recovery finished: ${recovered.created} created, ${recovered.skipped} existing skipped."
                         } catch (cancel: CancellationException) {
                             throw cancel
-                        } catch (_: Exception) {
-                            result = "Recovery interrupted or failed. Some records may already be recovered. Check password, file and permissions; refresh inventory and retry safely."
+                        } catch (error: Exception) {
+                            result = "Recovery failed: " + backupErrorReason(error) + ". Some records may already be recovered; refresh inventory before retrying."
                         } finally {
                             secret.fill(0.toChar())
                             busy = false
@@ -200,4 +201,31 @@ fun AdminBackupCard() {
             }
         )
     }
+}
+
+
+// Safe diagnostics: never display raw exception messages, paths, document data or credentials.
+private fun backupErrorReason(error: Exception): String {
+    val causes = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
+    val firestore = causes.filterIsInstance<com.google.firebase.firestore.FirebaseFirestoreException>().firstOrNull()
+    if (firestore != null) return when (firestore.code) {
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED -> "Firebase quota or resource limit reached (RESOURCE_EXHAUSTED)"
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED -> "Firebase permission denied (PERMISSION_DENIED)"
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAUTHENTICATED -> "Shop owner sign-in expired (UNAUTHENTICATED)"
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE -> "Firebase unavailable or network interrupted (UNAVAILABLE)"
+        else -> "Firebase request failed (" + firestore.code.name + ")"
+    }
+    if (causes.any { it is javax.crypto.AEADBadTagException || it is javax.crypto.BadPaddingException }) return "Wrong password or damaged encrypted file (AUTH_TAG)"
+    if (causes.any { it is java.io.EOFException }) return "Incomplete backup file (TRUNCATED)"
+    if (causes.any { it is java.io.FileNotFoundException || it is SecurityException }) return "File access denied or file unavailable (FILE_ACCESS)"
+    if (causes.any { it.message == "Backup password lost during file selection" }) return "Password was cleared during file selection; reopen backup and try again (PASSWORD_STATE)"
+    if (causes.any { it.message == "Backup exceeds size limit" || it.message == "Backup exceeds preview size limit" }) return "Backup exceeds 16 MB limit (SIZE_LIMIT)"
+    if (causes.any { it.message == "Unsupported Firestore field type" || it.message == "Unsupported catalog field type" }) return "Unsupported database field type (FIELD_TYPE)"
+    if (causes.any { it.message == "Unsupported backup format" }) return "Wrong or unsupported backup file format (FORMAT)"
+    if (causes.any { it.message == "Verified store owner required" || it.message == "Sign in required" }) return "Verified shop owner sign-in required (OWNER)"
+    if (causes.any { it is org.json.JSONException }) return "Invalid backup record structure (JSON)"
+    if (causes.any { it is java.io.IOException }) return "File read or write failed (IO)"
+    if (causes.any { it is java.security.GeneralSecurityException }) return "Encryption or decryption error (CRYPTO)"
+    if (causes.any { it is IllegalArgumentException || it is IllegalStateException }) return "Backup validation failed (VALIDATION)"
+    return "Unexpected backup operation error (UNKNOWN)"
 }
