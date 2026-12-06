@@ -89,6 +89,8 @@ dependencies {
   implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
+  // Activity Result permission contracts require Fragment 1.3+ when present transitively.
+  implementation("androidx.fragment:fragment:1.8.9")
   // implementation(libs.androidx.camera.camera2)
   // implementation(libs.androidx.camera.core)
   // implementation(libs.androidx.camera.lifecycle)
