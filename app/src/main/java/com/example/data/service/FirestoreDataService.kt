@@ -1392,21 +1392,29 @@ class FirestoreDataService(
         }
     }
 
-    override suspend fun getCustomers(): List<CustomerRecord> {
-        return firestore.collection(COLLECTION_CUSTOMERS).get(com.google.firebase.firestore.Source.SERVER).await().documents.map { doc ->
-            CustomerRecord(doc.id, doc.getString("name") ?: "Customer", doc.getString("phone").orEmpty(),
-                doc.getString("address").orEmpty(), 0, 0, 0, doc.getString("lastActivity") ?: "Unknown",
-                email = doc.getString("email").orEmpty(), createdAt = orderTimestamp(doc.get("createdAt")) ?: 0L)
-        }
+    private fun parseCustomerProfile(doc: DocumentSnapshot): CustomerRecord {
+        val loginAt = orderTimestamp(doc.get("lastLoginAt")) ?: 0L
+        val lastActivity = if (loginAt > 0L) {
+            java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.ENGLISH).apply {
+                timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+            }.format(java.util.Date(loginAt))
+        } else doc.getString("lastActivity") ?: "Unknown"
+        return CustomerRecord(doc.id, doc.getString("name")?.takeIf { it.isNotBlank() }
+            ?: doc.getString("displayName") ?: "Customer",
+            doc.getString("phoneNumber")?.takeIf { it.isNotBlank() } ?: doc.getString("phone").orEmpty(),
+            doc.getString("deliveryAddress")?.takeIf { it.isNotBlank() } ?: doc.getString("address").orEmpty(),
+            0, 0, 0, lastActivity, email = doc.getString("email").orEmpty(),
+            createdAt = orderTimestamp(doc.get("createdAt")) ?: 0L)
     }
+
+    override suspend fun getCustomers(): List<CustomerRecord> =
+        firestore.collection(COLLECTION_CUSTOMERS).get(com.google.firebase.firestore.Source.SERVER)
+            .await().documents.map { parseCustomerProfile(it) }
 
     override suspend fun getCustomerById(id: String): CustomerRecord? {
         val doc = firestore.collection(COLLECTION_CUSTOMERS).document(id)
             .get(com.google.firebase.firestore.Source.SERVER).await()
-        if (!doc.exists()) return null
-        return CustomerRecord(doc.id, doc.getString("name") ?: "Customer", doc.getString("phone").orEmpty(),
-            doc.getString("address").orEmpty(), 0, 0, 0, doc.getString("lastActivity") ?: "Unknown",
-            email = doc.getString("email").orEmpty(), createdAt = orderTimestamp(doc.get("createdAt")) ?: 0L)
+        return if (doc.exists()) parseCustomerProfile(doc) else null
     }
 
     // -------------------------------------------------------------
