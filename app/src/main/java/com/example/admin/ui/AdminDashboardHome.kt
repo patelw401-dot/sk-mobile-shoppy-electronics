@@ -136,6 +136,11 @@ fun AdminDashboardHome(
             Spacer(modifier = Modifier.height(14.dp))
         }
 
+        item {
+            AdminBackupCard()
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+
         // Summary Metric Cards in 2-Column Grid
         item {
             Text(
