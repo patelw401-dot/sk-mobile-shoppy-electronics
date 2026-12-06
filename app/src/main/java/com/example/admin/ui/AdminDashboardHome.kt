@@ -115,6 +115,27 @@ fun AdminDashboardHome(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
+        // Inventory warnings use the existing product stream, without additional queries.
+        item {
+            val low = uiState.products.count { it.active && it.inStock && it.stock in 1..5 }
+            val out = uiState.products.count { it.active && (!it.inStock || it.stock <= 0) }
+            Card(
+                modifier = Modifier.fillMaxWidth().clickable { onNavigateTab(AdminTab.PRODUCTS) }.testTag("admin_inventory_alerts"),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = BlackSurface),
+                border = BorderStroke(1.dp, if (out > 0) ColorError else if (low > 0) GoldHighlight else BlackBorder)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Inventory Alerts", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Low stock (1–5): $low", color = GoldHighlight, fontSize = 13.sp)
+                    Text("Out of stock / unavailable: $out", color = ColorError, fontSize = 13.sp)
+                    Text("Based on loaded active products. Tap to manage inventory.", color = TextSecondary, fontSize = 11.sp)
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+
         // Summary Metric Cards in 2-Column Grid
         item {
             Text(
