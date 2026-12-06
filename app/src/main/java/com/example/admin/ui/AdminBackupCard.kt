@@ -1,0 +1,104 @@
+package com.example.admin.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.example.admin.backup.DatabaseBackup
+import com.example.data.firebase.FirebaseConfig
+import com.example.ui.theme.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@Composable
+fun AdminBackupCard() {
+    val context = LocalContext.current
+    val owner = FirebaseConfig.getAuth().currentUser
+    if (owner?.isEmailVerified != true || owner.email != "skmobileshoppyandelectronics@gmail.com") return
+    val scope = rememberCoroutineScope()
+    var show by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var pending by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf("") }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val secret = password.toCharArray()
+        password = ""
+        confirmation = ""
+        pending = false
+        show = false
+        if (uri != null) {
+            busy = true
+            scope.launch {
+                try {
+                    val count = DatabaseBackup.export(context.applicationContext, uri, secret)
+                    result = "Backup saved: $count documents."
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    result = "Backup failed. Do not use the incomplete file. Check connection, permissions and size."
+                } finally {
+                    secret.fill(0.toChar())
+                    busy = false
+                }
+            }
+        } else {
+            secret.fill(0.toChar())
+            result = "Backup cancelled."
+        }
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("admin_backup_card"),
+        colors = CardDefaults.cardColors(containerColor = BlackSurface)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Database Backup", color = TextMain)
+            Text("Manual encrypted export of selected Firestore records. Uses server reads. Not a complete database snapshot.", color = TextSecondary)
+            Button(enabled = !busy && !pending, onClick = {
+                password = ""
+                confirmation = ""
+                show = true
+            }) { Text("Download Backup") }
+            if (busy) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text("Creating encrypted backup. Keep this screen open.", color = TextSecondary)
+            }
+            if (result.isNotEmpty()) Text(result, color = TextMain)
+        }
+    }
+    if (show) {
+        AlertDialog(
+            onDismissRequest = { if (!pending) { show = false; password = ""; confirmation = "" } },
+            title = { Text("Protect your backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Use a unique password of at least 12 characters. Keep it separately; it cannot be recovered. Excludes Auth accounts, Storage files and subcollections. Maximum export size: 16 MB.")
+                    OutlinedTextField(password, { password = it }, label = { Text("Backup password") },
+                        singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                    OutlinedTextField(confirmation, { confirmation = it }, label = { Text("Confirm password") },
+                        singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !pending && password.length >= 12 && password == confirmation, onClick = {
+                    pending = true
+                    launcher.launch("sk-mobile-backup-${System.currentTimeMillis()}.skbackup")
+                }) { Text("Choose save location") }
+            },
+            dismissButton = {
+                TextButton(enabled = !pending, onClick = { show = false; password = ""; confirmation = "" }) { Text("Cancel") }
+            }
+        )
+    }
+}
