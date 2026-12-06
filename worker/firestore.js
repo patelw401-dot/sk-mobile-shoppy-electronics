@@ -1,5 +1,6 @@
 import {googleAccessToken} from "./auth.js";
-export async function firestore(env) {
+import {committedPushEvents,deliverPush} from "./push.js";
+export async function firestore(env, schedulePush) {
  const token=await googleAccessToken(env);
  const root="projects/"+env.FIREBASE_PROJECT_ID+"/databases/"+env.FIRESTORE_DATABASE;
  const base="https://firestore.googleapis.com/v1/"+root+"/documents";
@@ -23,6 +24,15 @@ export async function firestore(env) {
    };
    const {writes,result}=await fn(get);
    await call(":commit",{transaction,writes});
+   if(env.ENABLE_BACKGROUND_PUSH==="true" && typeof schedulePush==="function") {
+    try {
+     const events=committedPushEvents(writes,root);
+     if(events.length) schedulePush(deliverPush(env,events,async uid=>{
+      const rows=await call(":batchGet",{documents:[name("customers",uid)]});
+      return rows[0]?.found||null;
+     }).catch(()=>console.warn("Background push unavailable")));
+    }catch{console.warn("Background push scheduling failed");}
+   }
    return result;
   }catch(e){try{await call(":rollback",{transaction});}catch{}throw e;}
  }};
