@@ -14,10 +14,16 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 @Composable
-fun rememberImageModel(src: String): Any {
-    return remember(src) {
-        resolveImageModel(src)
+fun rememberImageModel(src: String): Any? {
+    val trimmed = remember(src) { src.trim() }
+    val inline = trimmed.startsWith("data:image/", ignoreCase = true) &&
+        trimmed.contains("base64,", ignoreCase = true)
+    // Decode embedded photos off the UI thread; reset when a recycled card changes image.
+    val decoded = remember(trimmed) { androidx.compose.runtime.mutableStateOf<Any?>(null) }
+    androidx.compose.runtime.LaunchedEffect(trimmed) {
+        if (inline) decoded.value = withContext(Dispatchers.Default) { resolveImageModel(trimmed) }
     }
+    return if (inline) decoded.value else trimmed
 }
 
 fun resolveImageModel(src: String): Any {
