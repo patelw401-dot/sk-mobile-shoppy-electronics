@@ -710,7 +710,7 @@ class AdminViewModel(
             if (result.isSuccess) {
                 _uiState.update { it.copy(toastMessage = "Reel '${reel.title}' published successfully!") }
             } else {
-                _uiState.update { it.copy(toastMessage = "Reel saved: ${result.exceptionOrNull()?.message ?: "Local fallback active"}") }
+                _uiState.update { it.copy(toastMessage = "Reel publish failed: ${reelSyncError(result.exceptionOrNull())}") }
             }
         }
     }
@@ -721,7 +721,7 @@ class AdminViewModel(
             if (result.isSuccess) {
                 _uiState.update { it.copy(toastMessage = "Reel '${reel.title}' updated!") }
             } else {
-                _uiState.update { it.copy(toastMessage = "Reel updated locally") }
+                _uiState.update { it.copy(toastMessage = "Reel update failed: ${reelSyncError(result.exceptionOrNull())}") }
             }
         }
     }
@@ -748,5 +748,17 @@ class AdminViewModel(
 
     fun dismissToast() {
         _uiState.update { it.copy(toastMessage = null) }
+    }
+}
+
+
+private fun reelSyncError(error: Throwable?): String {
+    val code = (error as? com.google.firebase.firestore.FirebaseFirestoreException)?.code
+    return when (code) {
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED -> "Admin permission denied"
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED -> "Firebase quota reached"
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE -> "Network or Firebase unavailable"
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAUTHENTICATED -> "Sign in again"
+        else -> "Cloud save not confirmed. Retry after checking connection."
     }
 }
