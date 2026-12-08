@@ -1970,7 +1970,7 @@ class FirestoreDataService(
             .addSnapshotListener { snapshot, error ->
                 if (error != null) Log.w(TAG, "Reels listener failed", error)
                 if (snapshot != null) {
-                    _reelsFlow.value = snapshot.documents.mapNotNull(::parseReel)
+                    _reelsFlow.value = snapshot.documents.mapNotNull(::parseReel).filterNot(MockData::isLegacyDemoReel)
                     localStorage.saveReels(_reelsFlow.value)
                 }
             }
@@ -1981,7 +1981,7 @@ class FirestoreDataService(
     override fun observeAdminReels(): Flow<List<ReelItem>> = callbackFlow {
         val registration = firestore.collection(COLLECTION_REELS).addSnapshotListener { snapshot, error ->
             if (error != null) Log.w(TAG, "Admin reels listener failed", error)
-            if (snapshot != null) trySend(snapshot.documents.mapNotNull(::parseReel))
+            if (snapshot != null) trySend(snapshot.documents.mapNotNull(::parseReel).filterNot(MockData::isLegacyDemoReel))
         }
         awaitClose { registration.remove() }
     }
