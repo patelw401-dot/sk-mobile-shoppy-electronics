@@ -1989,13 +1989,8 @@ class FirestoreDataService(
     override suspend fun getReels(): List<ReelItem> = _reelsFlow.value
 
     override suspend fun createReel(reel: ReelItem): Result<ReelItem> {
-        val current = _reelsFlow.value.toMutableList()
-        current.removeAll { it.id == reel.id }
-        current.add(0, reel)
-        _reelsFlow.value = current
-        localStorage.saveReels(current)
-
         return try {
+            require(reel.videoUrl.startsWith("https://", ignoreCase = true)) { "A shared HTTPS video URL is required" }
             val map = mapOf(
                 "id" to reel.id,
                 "title" to reel.title,
@@ -2016,22 +2011,17 @@ class FirestoreDataService(
             )
             firestore.collection(COLLECTION_REELS).document(reel.id).set(map, SetOptions.merge()).await()
             Result.success(reel)
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
         } catch (e: Exception) {
-            Log.e(TAG, "createReel failed in Firestore, preserved in local storage: ${e.message}")
-            Result.success(reel)
+            Log.w(TAG, "Reel cloud save failed", e)
+            Result.failure(e)
         }
     }
 
     override suspend fun updateReel(reel: ReelItem): Result<ReelItem> {
-        val current = _reelsFlow.value.toMutableList()
-        val index = current.indexOfFirst { it.id == reel.id }
-        if (index >= 0) {
-            current[index] = reel
-            _reelsFlow.value = current
-            localStorage.saveReels(current)
-        }
-
         return try {
+            require(reel.videoUrl.startsWith("https://", ignoreCase = true)) { "A shared HTTPS video URL is required" }
             val map = mapOf(
                 "id" to reel.id,
                 "title" to reel.title,
@@ -2052,9 +2042,11 @@ class FirestoreDataService(
             )
             firestore.collection(COLLECTION_REELS).document(reel.id).set(map, SetOptions.merge()).await()
             Result.success(reel)
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
         } catch (e: Exception) {
-            Log.w(TAG, "updateReel failed in Firestore: ${e.message}")
-            Result.success(reel)
+            Log.w(TAG, "Reel cloud save failed", e)
+            Result.failure(e)
         }
     }
 
