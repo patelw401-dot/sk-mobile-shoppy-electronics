@@ -996,9 +996,10 @@ class LocalStorageManager(private val context: Context? = null) {
                 val list = mutableListOf<ReelItem>()
                 for (i in 0 until array.length()) {
                     val obj = array.getJSONObject(i)
-                    list.add(jsonToReel(obj))
+                    val reel = jsonToReel(obj)
+                    if (!MockData.isLegacyDemoReel(reel)) list.add(reel)
                 }
-                cachedReels = list
+                saveReels(list)
                 return list.toList()
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to parse stored reels: ${e.message}")
