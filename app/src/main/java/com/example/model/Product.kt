@@ -25,26 +25,32 @@ enum class ProductCategory(val displayName: String, val iconName: String) {
         }
 
     companion object {
+        // Only explicit legacy aliases are equivalent. Custom slugs stay distinct.
+        fun canonicalSlug(slug: String?): String {
+            val normalized = slug.orEmpty().trim().lowercase(java.util.Locale.ROOT)
+                .replace('_', '-').replace(Regex("\\s+"), "-")
+            return when (normalized) {
+                "mobile-phones", "mobile-phone", "smartphone", "phones" -> "smartphones"
+                "old-phone", "pre-owned" -> "old-phones"
+                "charger" -> "chargers"
+                "cables", "data-cable" -> "data-cables"
+                "headphones" -> "audio"
+                "repair-services", "mobile-repair" -> "repair"
+                else -> normalized
+            }
+        }
+
         fun fromSlug(slug: String?): ProductCategory {
-            if (slug.isNullOrBlank()) return MOBILE_PHONES
-            val norm = slug.lowercase().replace("_", "-").trim()
-            return when {
-                norm == "all" -> ALL
-                norm == "smartphones" || norm.contains("phone") || norm.contains("mobile") -> MOBILE_PHONES
-                norm == "old-phones" || norm.contains("pre-owned") -> OLD_PHONES
-                norm == "chargers" || norm.contains("charger") -> CHARGERS
-                norm == "cables" || norm == "data-cables" || norm.contains("cable") -> DATA_CABLES
-                norm == "audio" || norm == "headphones" || norm.contains("audio") || norm.contains("headphone") || norm.contains("earphone") -> HEADPHONES
-                norm == "bluetooth" || norm.contains("wireless") -> BLUETOOTH
-                norm == "accessories" || norm.contains("accessori") || norm.contains("case") -> ACCESSORIES
-                norm == "repair" || norm.contains("repair") -> REPAIR_SERVICES
-                else -> {
-                    try {
-                        valueOf(slug)
-                    } catch (e: Exception) {
-                        entries.find { it.name.equals(slug, ignoreCase = true) } ?: ACCESSORIES
-                    }
-                }
+            return when (canonicalSlug(slug)) {
+                "all" -> ALL
+                "smartphones" -> MOBILE_PHONES
+                "old-phones" -> OLD_PHONES
+                "chargers" -> CHARGERS
+                "data-cables" -> DATA_CABLES
+                "audio" -> HEADPHONES
+                "bluetooth" -> BLUETOOTH
+                "repair" -> REPAIR_SERVICES
+                else -> ACCESSORIES
             }
         }
     }
@@ -101,34 +107,12 @@ data class Product(
         get() = originalPrice - price
 
     fun categoryMatches(targetSlug: String): Boolean {
-        val target = targetSlug.lowercase().replace("_", "-").trim()
-        if (target == "all" || target.isBlank()) return true
-        val curSlug = categorySlug.lowercase().replace("_", "-").trim()
-        if (curSlug == target || curSlug.contains(target) || target.contains(curSlug)) return true
-        val curName = category.name.lowercase().replace("_", "-").trim()
-        val curDisplay = category.displayName.lowercase().replace("_", "-").trim()
-        if (target == "smartphones" || target == "mobile-phones") {
-            return curName.contains("phone") || curName.contains("mobile") || curDisplay.contains("phone") || curSlug.contains("phone") || curSlug.contains("smart")
-        }
-        if (target == "accessories") {
-            return curName.contains("accessori") || curDisplay.contains("accessori") || curSlug.contains("accessori") || curSlug.contains("cover") || curSlug.contains("case") || curSlug.contains("power") || curSlug.contains("guard")
-        }
-        if (target == "old-phones" || target == "old_phones") {
-            return curName.contains("old") || curSlug.contains("old") || curSlug.contains("pre-owned") || isPreOwned
-        }
-        if (target == "chargers") {
-            return curName.contains("charger") || curDisplay.contains("charger") || curSlug.contains("charger")
-        }
-        if (target == "cables" || target == "data-cables") {
-            return curName.contains("cable") || curDisplay.contains("cable") || curSlug.contains("cable")
-        }
-        if (target == "audio" || target == "headphones") {
-            return curName.contains("headphone") || curName.contains("audio") || curDisplay.contains("headphone") || curSlug.contains("audio") || curSlug.contains("headphone") || curSlug.contains("earphone")
-        }
-        if (target == "bluetooth" || target == "speakers") {
-            return curName.contains("bluetooth") || curSlug.contains("bluetooth") || curSlug.contains("speaker")
-        }
-        return curName == target || curDisplay == target || curName.contains(target) || curSlug == target
+        val target = ProductCategory.canonicalSlug(targetSlug)
+        if (target == "all") return true
+        if (target.isBlank()) return false
+        val assigned = ProductCategory.canonicalSlug(categorySlug)
+        return assigned.isNotBlank() && assigned == target
+
     }
 }
 
