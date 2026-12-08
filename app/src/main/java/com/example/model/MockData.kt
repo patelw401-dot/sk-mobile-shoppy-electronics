@@ -513,74 +513,15 @@ object MockData {
 
     val popularBrands = listOf("Apple", "Samsung", "OnePlus", "Xiaomi", "Realme", "Vivo", "Oppo", "Motorola", "boAt", "Noise")
 
-    val defaultReels = listOf(
-        ReelItem(
-            id = "reel-1",
-            title = "OnePlus Nord CE4 5G Unboxing & 100W Charging Test!",
-            caption = "⚡ Watch the 100W SUPERVOOC blast from 1% to 100% in under 30 minutes! Available in store now with official brand warranty & instant store discounts at SK Mobile Shoppy and Electronics Udgir.",
-            videoUrl = "raw://videoplayback",
-            thumbnailUrl = "https://images.unsplash.com/photo-1598327105666-5b89351aff97?w=800&q=80",
-            productId = "mob-1",
-            productName = "OnePlus Nord CE4 (8GB RAM, 128GB)",
-            productPrice = 24999,
-            productImage = "https://images.unsplash.com/photo-1598327105666-5b89351aff97?w=800&q=80",
-            likesCount = 142,
-            sharesCount = 38,
-            viewsCount = 1250,
-            isPublished = true,
-            uploadedAt = System.currentTimeMillis() - 86400000L * 2,
-            durationSeconds = 25
-        ),
-        ReelItem(
-            id = "reel-2",
-            title = "Samsung Galaxy M35 5G - Monster 6000mAh Battery!",
-            caption = "🔋 Heavy gaming & non-stop YouTube streaming! The 6000mAh battery handles it with ease. Knox security + 120Hz Super AMOLED screen. Come check it out in store!",
-            videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
-            thumbnailUrl = "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=800&q=80",
-            productId = "mob-2",
-            productName = "Samsung Galaxy M35 5G (6GB, 128GB)",
-            productPrice = 16999,
-            productImage = "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=800&q=80",
-            likesCount = 210,
-            sharesCount = 54,
-            viewsCount = 1890,
-            isPublished = true,
-            uploadedAt = System.currentTimeMillis() - 86400000L * 3,
-            durationSeconds = 15
-        ),
-        ReelItem(
-            id = "reel-3",
-            title = "iPhone 13 / 14 Display Replacement in 30 Minutes!",
-            caption = "🛠️ Broken or flickering screen? Our certified repair engineers in Udgir replace authentic OEM displays. Doorstep pickup & delivery available!",
-            videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
-            thumbnailUrl = "https://images.unsplash.com/photo-1563770660941-20978e870e26?w=800&q=80",
-            productId = null,
-            productName = null,
-            productPrice = null,
-            productImage = null,
-            likesCount = 328,
-            sharesCount = 89,
-            viewsCount = 3400,
-            isPublished = true,
-            uploadedAt = System.currentTimeMillis() - 86400000L * 5,
-            durationSeconds = 15
-        ),
-        ReelItem(
-            id = "reel-4",
-            title = "GaN 65W Fast Charger - Charge 3 Devices At Once!",
-            caption = "🚀 Laptop, Tablet, and Smartphone all charging super fast from a single pocket-sized adapter. Smart heat protection. Special discount price this week only!",
-            videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
-            thumbnailUrl = "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=800&q=80",
-            productId = "chg-1",
-            productName = "65W GaN Triple Port Fast Charger",
-            productPrice = 1999,
-            productImage = "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=800&q=80",
-            likesCount = 95,
-            sharesCount = 21,
-            viewsCount = 820,
-            isPublished = true,
-            uploadedAt = System.currentTimeMillis() - 86400000L * 7,
-            durationSeconds = 20
-        )
-    )
+    // Production starts empty; only shop-uploaded reels belong in the feed.
+    val defaultReels: List<ReelItem> = emptyList()
+
+    // Match the legacy seed identifiers AND original video URLs to preserve real uploads.
+    fun isLegacyDemoReel(reel: ReelItem): Boolean = when (reel.id) {
+        "reel-1" -> reel.videoUrl == "raw://videoplayback"
+        "reel-2" -> reel.videoUrl == "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
+        "reel-3" -> reel.videoUrl == "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4"
+        "reel-4" -> reel.videoUrl == "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4"
+        else -> false
+    }
 }
