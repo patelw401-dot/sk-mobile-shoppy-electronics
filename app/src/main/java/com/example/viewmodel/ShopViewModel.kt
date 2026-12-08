@@ -274,7 +274,7 @@ class ShopViewModel(
                 val published = allReels.filter { it.isPublished }
                 _uiState.update { state ->
                     state.copy(
-                        reels = if (published.isNotEmpty()) published else MockData.defaultReels
+                        reels = published.filterNot(MockData::isLegacyDemoReel)
                     )
                 }
             }
