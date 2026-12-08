@@ -151,10 +151,10 @@ data class ShopUiState(
     // Search query matching across name, category, and brand
     val filteredProducts: List<Product>
         get() {
-            var list = if (selectedCategorySlug == "all" || selectedCategory == ProductCategory.ALL) {
+            var list = if (ProductCategory.canonicalSlug(selectedCategorySlug) == "all") {
                 products
             } else {
-                products.filter { it.categoryMatches(selectedCategorySlug) || it.category == selectedCategory }
+                products.filter { it.categoryMatches(selectedCategorySlug) }
             }
 
             if (searchQuery.isNotBlank()) {
