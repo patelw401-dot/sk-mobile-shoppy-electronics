@@ -777,7 +777,7 @@ fun ReelEditDialog(
                     value = videoUrl,
                     onValueChange = { videoUrl = it },
                     label = { Text("Video URL / Path") },
-                    placeholder = { Text("e.g. raw://videoplayback or https://...") },
+                    placeholder = { Text("https://... (shared video URL)") },
                     singleLine = true,
                     enabled = !isUploading,
                     modifier = Modifier.fillMaxWidth(),
@@ -961,6 +961,11 @@ fun ReelEditDialog(
                         return@Button
                     }
 
+                    if (selectedVideoUri == null && !videoUrl.trim().startsWith("https://", ignoreCase = true)) {
+                        errorMessage = "Select a video or enter a shared HTTPS video URL."
+                        return@Button
+                    }
+
                     // If a new local video was selected, initiate Firebase Storage upload
                     if (selectedVideoUri != null) {
                         adminViewModel.setUploadingProgress(true, 0)
@@ -990,21 +995,7 @@ fun ReelEditDialog(
                                 )
                                 onSave(newReel)
                             } else {
-                                // Provide fallback option using the current URL
-                                errorMessage = uploadResult.exceptionOrNull()?.message ?: "Upload failed"
-                                Toast.makeText(context, "Storage upload notice: saving with direct URL fallback", Toast.LENGTH_SHORT).show()
-                                val fallbackReel = (reel ?: ReelItem(id = "reel-${System.currentTimeMillis()}")).copy(
-                                    title = title,
-                                    caption = caption,
-                                    videoUrl = videoUrl.ifBlank { "raw://videoplayback" },
-                                    thumbnailUrl = thumbnailUrl.ifBlank { selectedProduct?.images?.firstOrNull() ?: "" },
-                                    productId = selectedProduct?.id,
-                                    productName = selectedProduct?.name,
-                                    productPrice = selectedProduct?.price,
-                                    productImage = selectedProduct?.images?.firstOrNull(),
-                                    isPublished = isPublished
-                                )
-                                onSave(fallbackReel)
+                                errorMessage = uploadResult.exceptionOrNull()?.message ?: "Video upload failed. Please retry."
                             }
                         }
                     } else {
@@ -1012,7 +1003,7 @@ fun ReelEditDialog(
                         val updated = (reel ?: ReelItem(id = "reel-${System.currentTimeMillis()}")).copy(
                             title = title,
                             caption = caption,
-                            videoUrl = videoUrl,
+                            videoUrl = videoUrl.trim(),
                             thumbnailUrl = thumbnailUrl.ifBlank { selectedProduct?.images?.firstOrNull() ?: "" },
                             productId = selectedProduct?.id,
                             productName = selectedProduct?.name,
