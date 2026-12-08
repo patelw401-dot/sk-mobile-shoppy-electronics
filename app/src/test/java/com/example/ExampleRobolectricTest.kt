@@ -55,14 +55,12 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `verify default reels are non empty and valid`() {
-    val defaultReels = MockData.defaultReels
-    assertTrue("Default reels list should not be empty", defaultReels.isNotEmpty())
-    defaultReels.forEach { reel ->
-      assertTrue("Reel ID should not be blank", reel.id.isNotBlank())
-      assertTrue("Reel Title should not be blank", reel.title.isNotBlank())
-      assertTrue("Reel Video URL should not be blank", reel.videoUrl.isNotBlank())
-    }
+  fun `production reel feed starts empty and preserves real uploads`() {
+    assertTrue(MockData.defaultReels.isEmpty())
+    val demo = ReelItem(id = "reel-1", title = "Demo", videoUrl = "raw://videoplayback")
+    assertTrue(MockData.isLegacyDemoReel(demo))
+    assertFalse(MockData.isLegacyDemoReel(demo.copy(videoUrl = "https://example.com/shop.mp4")))
+    assertFalse(MockData.isLegacyDemoReel(demo.copy(id = "owner-upload")))
   }
 
   @Test
