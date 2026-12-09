@@ -1,5 +1,5 @@
 import {unpack,fields} from "./firestore.js";
-import {assertRazorpayTestConfig,fetchCapturedTestPayment,fetchTestOrderForRecovery,listCapturedTestPayments} from "./razorpay.js";
+import {isTestPayment,assertRazorpayTestConfig,fetchCapturedTestPayment,fetchTestOrderForRecovery,listCapturedTestPayments} from "./razorpay.js";
 import {recordCapturedPayment,fulfillCapturedTestOrder} from "./paymentSessions.js";
 
 const validSession=id=>typeof id==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id);
@@ -17,13 +17,13 @@ export async function verifyWebhookSignature(env,raw,signature){
 export async function recoverTestPayment(db,env,uid,id,deps={}){
  assertRazorpayTestConfig(env);
  const s=await readSession(db,id);
- if(s.customerId!==uid)throw new Error("Payment session unavailable");
+ if(s.customerId!==uid||s.testMode!==isTestPayment(env))throw new Error("Payment session unavailable");
  if(s.status==="fulfilled"||s.status==="captured_pending_fulfillment")return fulfillCapturedTestOrder(db,env,uid,{sessionId:id});
- if(s.status==="creating")return {sessionId:id,status:"creating",testMode:true};
+ if(s.status==="creating")return {sessionId:id,status:"creating",testMode:isTestPayment(env)};
  if(s.status!=="ready")throw new Error("Payment session not ready");
  const list=deps.list||listCapturedTestPayments,verify=deps.verify||fetchCapturedTestPayment;
  const ids=await list(env,s.gatewayOrderId);
- if(!ids.length)return {sessionId:id,status:"ready",testMode:true};
+ if(!ids.length)return {sessionId:id,status:"ready",testMode:isTestPayment(env)};
  if(ids.length!==1)throw new Error("Multiple captured payments require reconciliation");
  await recordCapturedPayment(db,env,uid,{sessionId:id,paymentId:ids[0]},(e,t,p)=>verify(e,t,p));
  return fulfillCapturedTestOrder(db,env,uid,{sessionId:id});
@@ -38,13 +38,13 @@ export async function handleTestWebhook(db,env,raw,signature,deps={}){
  const gatewayOrder=await lookup(env,p.order_id);
  if(gatewayOrder.id!==p.order_id)throw new Error("Gateway order mismatch");
  const id=gatewayOrder.receipt,s=await readSession(db,id);
- if(s.testMode!==true||s.amountPaise!==gatewayOrder.amount||gatewayOrder.currency!=="INR"||s.receipt!==id)throw new Error("Gateway session mismatch");
+ if(s.testMode!==isTestPayment(env)||s.amountPaise!==gatewayOrder.amount||gatewayOrder.currency!=="INR"||s.receipt!==id)throw new Error("Gateway session mismatch");
  if(s.status==="creating"){
   // Recover a lost create-order response only after independent captured-payment verification.
   await verify(env,{gatewayOrderId:p.order_id,amountPaise:s.amountPaise,currency:"INR"},p.id);
   await db.transaction(async get=>{
    const current=unpack(await get("paymentSessions",id));
-   if(current.customerId!==s.customerId||current.amountPaise!==s.amountPaise||current.receipt!==id||current.testMode!==true)throw new Error("Session changed");
+   if(current.customerId!==s.customerId||current.amountPaise!==s.amountPaise||current.receipt!==id||current.testMode!==isTestPayment(env))throw new Error("Session changed");
    if(current.status!=="creating"){
     if(current.gatewayOrderId!==p.order_id)throw new Error("Gateway session mismatch");
     return {writes:[],result:null};
