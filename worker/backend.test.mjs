@@ -46,7 +46,7 @@ test('online cancellation fails closed once provider creation begins or payment 
 });
 test('payment routes fail closed for production, wrong project, live keys and missing authentication',async()=>{
  const staging={FIREBASE_PROJECT_ID:'sk-mobile-staging',STAGING_FIREBASE_PROJECT_ID:'sk-mobile-staging',FIRESTORE_DATABASE:'(default)',ENABLE_STAGING_ORDERS:'true',ENABLE_TEST_PAYMENTS:'true',RAZORPAY_KEY_ID:'rzp_test_abc',RAZORPAY_KEY_SECRET:'fake-secret'};
- for(const path of ['/payments/create','/payments/verify']){
+ for(const path of ['/payments/create','/payments/verify','/payments/reconcile']){
   const req=()=>new Request('https://example.com'+path,{method:'POST',body:'{}'});
   assert.equal((await worker.fetch(req(),staging)).status,401);
   for(const config of [{...staging,ENABLE_TEST_PAYMENTS:'false'},{...staging,RAZORPAY_KEY_ID:'rzp_live_abc'},{...staging,FIREBASE_PROJECT_ID:'other'},{...staging,BACKEND_ENV:'production',ENABLE_PRODUCTION_ORDERS:'true'}])assert.equal((await worker.fetch(req(),config)).status,503);
