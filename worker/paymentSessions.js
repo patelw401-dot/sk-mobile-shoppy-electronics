@@ -94,6 +94,7 @@ export async function fulfillCapturedTestOrder(db,env,uid,input){
    return {writes:[],result:{sessionId:id,orderId,status:"fulfilled",testMode:true}};
   }
   if(s.status!=="captured_pending_fulfillment")throw new Error("Verified captured payment required");
+  if(s.refundState) return {writes:[],result:{sessionId:id,status:"refund_"+s.refundState,testMode:true}};
   if(!/^pay_[A-Za-z0-9]+$/.test(s.paymentId||""))throw new Error("Invalid stored payment");
   const receiptDoc=await get("paymentReceipts",s.paymentId),receipt=unpack(receiptDoc);
   if(!receiptDoc||receipt.sessionId!==id||receipt.customerId!==uid||receipt.gatewayOrderId!==s.gatewayOrderId||receipt.amountPaise!==s.amountPaise||receipt.currency!=="INR"||receipt.testMode!==true||receipt.fulfilledOrderId)throw new Error("Payment receipt conflict");
