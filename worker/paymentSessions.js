@@ -77,3 +77,51 @@ export async function recordCapturedPayment(db,env,uid,input,verify=verifyTestGa
   return {writes:[patch(db,id,{status,paymentId:confirmed.paymentId,capturedAt:now,updatedAt:now}),{update:{name:db.name("paymentReceipts",confirmed.paymentId),fields:fields({sessionId:id,customerId:uid,gatewayOrderId:current.gatewayOrderId,amountPaise:current.amountPaise,currency:"INR",testMode:true,capturedAt:now})},currentDocument:{exists:false}}],result:{sessionId:id,status,testMode:true}};
  });
 }
+
+// A captured receipt is necessary but not sufficient for order fulfillment.
+// All inventory, order, receipt and session writes commit together or none do.
+// Never call the gateway inside the Firestore transaction.
+export async function fulfillCapturedTestOrder(db,env,uid,input){
+ assertRazorpayTestConfig(env);requireId(uid);
+ const id=sessionId(input.sessionId);
+ return db.transaction(async get=>{
+  const s=owned(await get(collection,id),uid);
+  const orderId="TEST-RZP-"+id;
+  const existing=await get("orders",orderId);
+  if(s.status==="fulfilled"){
+   const prior=unpack(existing);
+   if(!existing||prior.customerId!==uid||prior.paymentGatewayRef!==s.paymentId||prior.paymentSessionId!==id||prior.testMode!==true)throw new Error("Fulfillment record conflict");
+   return {writes:[],result:{sessionId:id,orderId,status:"fulfilled",testMode:true}};
+  }
+  if(s.status!=="captured_pending_fulfillment")throw new Error("Verified captured payment required");
+  if(!/^pay_[A-Za-z0-9]+$/.test(s.paymentId||""))throw new Error("Invalid stored payment");
+  const receiptDoc=await get("paymentReceipts",s.paymentId),receipt=unpack(receiptDoc);
+  if(!receiptDoc||receipt.sessionId!==id||receipt.customerId!==uid||receipt.gatewayOrderId!==s.gatewayOrderId||receipt.amountPaise!==s.amountPaise||receipt.currency!=="INR"||receipt.testMode!==true||receipt.fulfilledOrderId)throw new Error("Payment receipt conflict");
+  const now=Date.now();
+  const blocked=reason=>({writes:[patch(db,id,{fulfillmentIssue:reason,updatedAt:now})],result:{sessionId:id,status:"captured_pending_fulfillment",reason,testMode:true}});
+  if(existing)return blocked("order_id_conflict");
+  const q=s.order;
+  if(!q||!Number.isSafeInteger(q.total)||q.total<1||q.total*100!==s.amountPaise||!Array.isArray(q.items)||!q.items.length||q.items.length>50)throw new Error("Invalid stored quote");
+  const quantities=new Map();
+  let subtotal=0;
+  for(const i of q.items){
+   const key=requireId(i.id);
+   if(!Number.isSafeInteger(i.quantity)||i.quantity<1||i.quantity>99||!Number.isSafeInteger(i.price)||i.price<1||i.subtotal!==i.price*i.quantity)throw new Error("Invalid stored item");
+   subtotal+=i.subtotal;quantities.set(key,(quantities.get(key)||0)+i.quantity);
+  }
+  if(!Number.isSafeInteger(subtotal)||subtotal!==q.subtotal||!Number.isSafeInteger(q.discount)||q.discount<0||q.deliveryCharge!==0||subtotal-q.discount!==q.total)throw new Error("Stored quote amount conflict");
+  const writes=[];
+  for(const [key,quantity] of quantities){
+   const doc=await get("products",key),p=unpack(doc);
+   if(!doc||p.active===false||p.isActive===false||p.inStock===false||!Number.isSafeInteger(p.stock)||p.stock<quantity)return blocked("stock_unavailable");
+   const cats=[p.categorySlug,p.category].filter(v=>typeof v==="string"&&v.trim()).map(v=>v.toLowerCase().replace(/[^a-z0-9]/g,""));
+   if(!cats.length||cats.some(v=>/^(new|old|used|secondhand|refurbished|preowned)?(smartphones?|mobilephones?|mobiles?|phones?)$|^preowned$/.test(v)))return blocked("product_unavailable");
+   writes.push({update:{name:db.name("products",key),fields:fields({stock:p.stock-quantity,inStock:p.stock>quantity})},updateMask:{fieldPaths:["stock","inStock"]},currentDocument:{exists:true}});
+  }
+  const order={...q,id:orderId,orderId,customerId:uid,pincode:q.pinCode,deliveryType:q.deliveryMethod,paymentMethod:"Razorpay Online (TEST)",paymentStatus:"Paid",transactionStatus:"Captured",bankSettlementStatus:"Test — no real settlement",paymentGatewayRef:s.paymentId,gatewayOrderId:s.gatewayOrderId,paymentSessionId:id,paidAmountPaise:s.amountPaise,paymentCollectedAt:s.capturedAt,testMode:true,idempotencyKey:id,orderStatus:"Order Placed",status:"Order Placed",orderDate:new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeZone:"Asia/Kolkata"}).format(now),stockTracking:true,stockDeducted:true,createdAt:now,updatedAt:now,statusHistory:[{status:"Order Placed",timestamp:now,note:"Verified Razorpay test capture",updatedBy:"Server"}]};
+  writes.push({update:{name:db.name("orders",orderId),fields:fields(order)},currentDocument:{exists:false}});
+  writes.push({update:{name:db.name("paymentReceipts",s.paymentId),fields:fields({fulfilledOrderId:orderId,fulfilledAt:now})},updateMask:{fieldPaths:["fulfilledOrderId","fulfilledAt"]},currentDocument:{exists:true}});
+  writes.push(patch(db,id,{status:"fulfilled",orderId,fulfillmentIssue:"",fulfilledAt:now,updatedAt:now}));
+  return {writes,result:{sessionId:id,orderId,status:"fulfilled",testMode:true}};
+ });
+}
