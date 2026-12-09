@@ -1,6 +1,16 @@
 // Server-only Razorpay adapter. Deliberately not exposed as a public route yet.
 // Caller must supply trusted, persisted order amounts and order IDs.
+export const isTestPayment=env=>env.BACKEND_ENV!=="production";
 export function assertRazorpayTestConfig(env) {
+  if (!isTestPayment(env)) {
+    if(env.FIREBASE_PROJECT_ID!=="gen-lang-client-0232823199" ||
+       env.FIRESTORE_DATABASE!=="ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87" ||
+       env.ENABLE_RAZORPAY_LIVE_API!=="true" ||
+       !/^rzp_live_[A-Za-z0-9]+$/.test(env.RAZORPAY_KEY_ID||"") ||
+       typeof env.RAZORPAY_KEY_SECRET!=="string" || !env.RAZORPAY_KEY_SECRET.length)
+      throw new Error("Razorpay live configuration unavailable");
+    return {id:env.RAZORPAY_KEY_ID,secret:env.RAZORPAY_KEY_SECRET};
+  }
   if (env.BACKEND_ENV === "production" || env.FIREBASE_PROJECT_ID !== "sk-mobile-staging" ||
       env.STAGING_FIREBASE_PROJECT_ID !== "sk-mobile-staging" || env.FIRESTORE_DATABASE !== "(default)" ||
       env.ENABLE_RAZORPAY_TEST !== "true" || !/^rzp_test_[A-Za-z0-9]+$/.test(env.RAZORPAY_KEY_ID || "") ||
@@ -48,9 +58,9 @@ export async function fetchCapturedTestPayment(env,trustedOrder,paymentId,transp
   const payment=await api(env,"payments/"+paymentId,undefined,transport);
   if(payment.id!==paymentId || payment.order_id!==trustedOrder.gatewayOrderId ||
      payment.amount!==trustedOrder.amountPaise || payment.currency!=="INR" ||
-     payment.status!=="captured" || payment.captured!==true)
+     payment.status!=="captured" || payment.captured!==true || Number(payment.amount_refunded||0)!==0)
     throw new Error("Payment not confirmed captured for this order");
-  return {gatewayOrderId:trustedOrder.gatewayOrderId,paymentId,amountPaise:payment.amount,currency:"INR",status:"captured",testMode:true};
+  return {gatewayOrderId:trustedOrder.gatewayOrderId,paymentId,amountPaise:payment.amount,currency:"INR",status:"captured",testMode:isTestPayment(env)};
 }
 
 export async function fetchTestOrderForRecovery(env,orderId,transport=fetch){
