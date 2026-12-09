@@ -1,11 +1,11 @@
-import {assertRazorpayTestConfig} from "./razorpay.js";
+import {isTestPayment,assertRazorpayTestConfig} from "./razorpay.js";
 import {startPaymentSession,recordCapturedPayment,fulfillCapturedTestOrder} from "./paymentSessions.js";
 import {recoverTestPayment,handleTestWebhook,verifyWebhookSignature} from "./paymentRecovery.js";
 import {requestTestRefund,recoverTestRefund} from "./paymentRefunds.js";
 import {verifyFirebaseToken} from "./auth.js";
 import {firestore} from "./firestore.js";
 import {isStoreOwner} from "./orders.js";
-export const paymentPaths=["/payments/test/start","/payments/test/verify","/payments/test/recover","/payments/test/refund","/payments/test/refund-status","/payments/test/webhook"];
+export const paymentPaths=["/payments/test/start","/payments/test/verify","/payments/test/recover","/payments/test/refund","/payments/test/refund-status","/payments/test/webhook","/payments/live/start","/payments/live/verify","/payments/live/recover","/payments/live/refund","/payments/live/refund-status","/payments/live/webhook"];
 async function readLimited(request){
  const reader=request.body?.getReader();
  if(!reader)throw new Error("Missing request body");
@@ -15,19 +15,20 @@ async function readLimited(request){
 }
 export async function paymentRoute(request,env,reply,deps={}){
  const path=new URL(request.url).pathname;
- try{assertRazorpayTestConfig(env);if(env.ENABLE_STAGING_ORDERS!=="true"||env.ENABLE_RAZORPAY_TEST_API!=="true")throw new Error("Disabled");}catch{return reply({error:"Test payment API disabled"},503);}
+ try{assertRazorpayTestConfig(env);if(isTestPayment(env)?(!path.startsWith("/payments/test/")||env.ENABLE_STAGING_ORDERS!=="true"||env.ENABLE_RAZORPAY_TEST_API!=="true"):(!path.startsWith("/payments/live/")||env.ENABLE_PRODUCTION_ORDERS!=="true"))throw new Error("Disabled");}catch{return reply({error:"Test payment API disabled"},503);}
  if(request.method!=="POST")return reply({error:"Method not allowed"},405);
  const openDb=deps.firestore||firestore;
- if(path==="/payments/test/webhook"){
+ if(path.endsWith("/webhook")){
   let raw;try{raw=await readLimited(request);}catch{return reply({error:"Invalid request body"},400);}
   const signature=request.headers.get("X-Razorpay-Signature");
   try{if(!await verifyWebhookSignature(env,raw,signature))return reply({error:"Invalid signature"},401);}catch{return reply({error:"Webhook unavailable"},503);}
   try{const db=await openDb(env);await handleTestWebhook(db,env,raw,signature);return reply({received:true});}catch{return reply({error:"Webhook processing incomplete"},503);}
  }
  let claims;try{claims=await (deps.auth||verifyFirebaseToken)(request,env);if(!claims?.sub)throw new Error("Missing subject");}catch{return reply({error:"Authentication failed"},401);}
+ if(!isTestPayment(env)&&path.endsWith("/start")&&env.ENABLE_RAZORPAY_LIVE_CHECKOUT!=="true")return reply({error:"Live checkout disabled"},503);
  if(path.includes("/refund")&&!isStoreOwner(claims))return reply({error:"Verified store owner required"},403);
  // Restrict staging checkout to explicitly approved test UIDs, not arbitrary public users.
- if(!path.includes("/refund")&&!String(env.RAZORPAY_TEST_UIDS||"").split(",").map(x=>x.trim()).filter(Boolean).includes(claims.sub))return reply({error:"Test customer not approved"},403);
+ if(!path.includes("/refund")&&!String((isTestPayment(env)?env.RAZORPAY_TEST_UIDS:env.RAZORPAY_LIVE_UIDS)||"").split(",").map(x=>x.trim()).filter(Boolean).includes(claims.sub))return reply({error:"Test customer not approved"},403);
  let input;try{input=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await readLimited(request)));if(!input||typeof input!=="object"||Array.isArray(input))throw new Error("Invalid input");}catch{return reply({error:"Invalid request body"},400);}
  try{
   const db=await openDb(env);let data;
