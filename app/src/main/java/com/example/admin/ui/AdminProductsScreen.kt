@@ -535,6 +535,7 @@ fun ProductFormDialog(
             if (initialProduct?.warrantyDuration.isNullOrBlank()) (initialProduct?.warranty ?: "1 Year Brand Warranty") else initialProduct.warrantyDuration
         )
     }
+    var showOriginalBadge by remember(initialProduct?.id) { mutableStateOf(initialProduct?.showOriginalBadge ?: false) }
     var hasReturnPolicy by remember(initialProduct?.id) { mutableStateOf(initialProduct?.hasReturnPolicy ?: true) }
     var returnTitle by remember(initialProduct?.id) {
         mutableStateOf(
@@ -932,6 +933,11 @@ fun ProductFormDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Text("100% Original / Brand New", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = LightTextPrimary)
+                    Switch(checked = showOriginalBadge, onCheckedChange = { showOriginalBadge = it }, modifier = Modifier.testTag("product_form_original_badge_switch"))
+                }
+                Text("Enable only for verified genuine, brand-new products.", fontSize = 11.sp, color = LightTextPrimary)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Has Return / Replacement Policy", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = LightTextPrimary)
                     Switch(
                         checked = hasReturnPolicy,
@@ -1014,6 +1020,7 @@ fun ProductFormDialog(
                         warrantyDuration = if (hasWarranty) warrantyDuration.trim() else "",
                         warrantyDescription = if (hasWarranty) "Official warranty backed with GST invoice" else "",
                         warranty = if (hasWarranty) (warrantyDuration.trim().ifBlank { "1 Year Brand Warranty" }) else "No Warranty",
+                        showOriginalBadge = showOriginalBadge,
                         hasReturnPolicy = hasReturnPolicy,
                         returnTitle = if (hasReturnPolicy) returnTitle.trim().ifBlank { "7-Day Return" } else "",
                         returnDescription = if (hasReturnPolicy) returnDescription.trim().ifBlank { "Hassle-free replacement at Udgir counter" } else "",
