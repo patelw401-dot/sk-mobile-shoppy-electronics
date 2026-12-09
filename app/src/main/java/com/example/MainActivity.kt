@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.unit.dp
@@ -13,6 +16,12 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
@@ -147,6 +156,30 @@ private fun SKMobileMainContent(
 ) {
     val shopUiState by shopViewModel.uiState.collectAsState()
     val currentScreen = shopUiState.currentScreen
+    val collapsibleHeader = currentScreen == AppScreen.HOME || currentScreen == AppScreen.PRODUCTS
+    var headerVisible by remember(currentScreen, shopUiState.selectedCategorySlug) { mutableStateOf(true) }
+    val scrollThreshold = with(LocalDensity.current) { 24.dp.toPx() }
+    val headerScrollConnection = remember(currentScreen, shopUiState.selectedCategorySlug, scrollThreshold) {
+        object : NestedScrollConnection {
+            private var dragDistance = 0f
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || kotlin.math.abs(available.y) <= kotlin.math.abs(available.x)) return Offset.Zero
+                val delta = available.y
+                if ((dragDistance > 0f && delta < 0f) || (dragDistance < 0f && delta > 0f)) dragDistance = 0f
+                dragDistance += delta
+                if (dragDistance <= -scrollThreshold && headerVisible) {
+                    headerVisible = false
+                    dragDistance = 0f
+                } else if (dragDistance >= scrollThreshold && !headerVisible) {
+                    headerVisible = true
+                    dragDistance = 0f
+                } else if ((headerVisible && dragDistance > 0f) || (!headerVisible && dragDistance < 0f)) {
+                    dragDistance = 0f
+                }
+                return Offset.Zero
+            }
+        }
+    }
     var notificationDetail by remember(shopUiState.customerUid) { mutableStateOf<com.example.model.AppNotification?>(null) }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -249,7 +282,9 @@ private fun SKMobileMainContent(
                 .background(BlackBackground),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                if (currentScreen == AppScreen.HOME || currentScreen == AppScreen.PRODUCTS) {
+                if (collapsibleHeader) {
+                    Box(Modifier.statusBarsPadding()) {
+                        AnimatedVisibility(visible = headerVisible, enter = expandVertically(), exit = shrinkVertically()) {
                     AppHeader(
                         cartCount = shopUiState.cartItemCount,
                         searchQuery = shopUiState.searchQuery,
@@ -263,6 +298,8 @@ private fun SKMobileMainContent(
                         notificationCount = shopUiState.unreadNotificationCount,
                         onNotificationClick = { shopViewModel.navigateTo(AppScreen.NOTIFICATIONS) }
                     )
+                        }
+                    }
                 }
             },
             bottomBar = {
@@ -278,6 +315,7 @@ private fun SKMobileMainContent(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
+                    .then(if (collapsibleHeader) Modifier.nestedScroll(headerScrollConnection) else Modifier)
             ) {
                 when (currentScreen) {
                     AppScreen.HOME -> {
@@ -323,6 +361,7 @@ private fun SKMobileMainContent(
                             homeSectionTitle = shopUiState.homeSectionTitle,
                             homeSectionProductIds = shopUiState.homeSectionProductIds,
                             onClearHomeSection = { shopViewModel.clearHomeSection() },
+                            headerVisible = headerVisible,
                             selectedCategory = shopUiState.selectedCategory,
                             selectedCategorySlug = shopUiState.selectedCategorySlug,
                             activeCategories = shopUiState.activeCategories,
