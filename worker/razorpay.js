@@ -1,6 +1,6 @@
 // Server-only Razorpay adapter. Deliberately not exposed as a public route yet.
 // Caller must supply trusted, persisted order amounts and order IDs.
-function config(env) {
+export function assertRazorpayTestConfig(env) {
   if (env.BACKEND_ENV === "production" || env.FIREBASE_PROJECT_ID !== "sk-mobile-staging" ||
       env.STAGING_FIREBASE_PROJECT_ID !== "sk-mobile-staging" || env.FIRESTORE_DATABASE !== "(default)" ||
       env.ENABLE_RAZORPAY_TEST !== "true" || !/^rzp_test_[A-Za-z0-9]+$/.test(env.RAZORPAY_KEY_ID || "") ||
@@ -11,7 +11,7 @@ function config(env) {
 const validId=(v,prefix)=>typeof v==="string" && new RegExp("^"+prefix+"_[A-Za-z0-9]{1,80}$").test(v);
 const validAmount=v=>Number.isSafeInteger(v) && v>=100 && v<=2147483647;
 async function api(env,path,body,transport=fetch) {
-  const {id,secret}=config(env);
+  const {id,secret}=assertRazorpayTestConfig(env);
   const response=await transport("https://api.razorpay.com/v1/"+path,{
     method:body===undefined?"GET":"POST",
     redirect:"error",
@@ -22,7 +22,7 @@ async function api(env,path,body,transport=fetch) {
   return response.json();
 }
 export async function createTestGatewayOrder(env, trustedAmountPaise, receipt, transport=fetch) {
-  const {id}=config(env);
+  const {id}=assertRazorpayTestConfig(env);
   if(!validAmount(trustedAmountPaise) || typeof receipt!=="string" || !/^[A-Za-z0-9_-]{1,40}$/.test(receipt))
     throw new Error("Invalid trusted order amount or receipt");
   const result=await api(env,"orders",{amount:trustedAmountPaise,currency:"INR",receipt,partial_payment:false},transport);
@@ -31,7 +31,7 @@ export async function createTestGatewayOrder(env, trustedAmountPaise, receipt, t
   return {gatewayOrderId:result.id,amountPaise:trustedAmountPaise,currency:"INR",clientKeyId:id,provider:"RAZORPAY"};
 }
 export async function verifyTestGatewayPayment(env, trustedOrder, paymentId, signature, transport=fetch) {
-  const {secret}=config(env);
+  const {secret}=assertRazorpayTestConfig(env);
   if(!validId(trustedOrder?.gatewayOrderId,"order") || !validAmount(trustedOrder.amountPaise) ||
      trustedOrder.currency!=="INR" || !validId(paymentId,"pay") || typeof signature!=="string" ||
      !/^[a-fA-F0-9]{64}$/.test(signature))throw new Error("Invalid payment verification input");
