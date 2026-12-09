@@ -14,13 +14,19 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.util.UUID
 
-/** Staging-only checkout transport. No merchant secrets or client-side paid status. */
+/** Mode-isolated checkout transport. No merchant secrets or client-side paid status. */
 class RazorpayTestClient(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("razorpay_test_pending", Context.MODE_PRIVATE)
+    val testMode = BuildConfig.STAGING_ORDER_API.isNotBlank()
+    private val prefs = context.applicationContext.getSharedPreferences(if (testMode) "razorpay_test_pending" else "razorpay_live_pending", Context.MODE_PRIVATE)
     private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
     private fun uid(): String {
-        check(BuildConfig.STAGING_ORDER_API == "https://sk-mobile-shoppy-electronics.patelw401.workers.dev")
-        check(FirebaseApp.getInstance().options.projectId == "sk-mobile-staging")
+        if (testMode) {
+            check(BuildConfig.ORDER_API == "https://sk-mobile-shoppy-electronics.patelw401.workers.dev")
+            check(FirebaseApp.getInstance().options.projectId == "sk-mobile-staging")
+        } else {
+            check(BuildConfig.ORDER_API == "https://sk-mobile-production.patelw401.workers.dev")
+            check(FirebaseApp.getInstance().options.projectId == "gen-lang-client-0232823199")
+        }
         return checkNotNull(FirebaseAuth.getInstance().currentUser).uid
     }
     fun pendingId(): String? = prefs.getString(uid(), null)
@@ -37,11 +43,11 @@ class RazorpayTestClient(context: Context) {
     }
     suspend fun call(path: String, payload: JSONObject): JSONObject {
         val user = uid()
-        check(path in listOf("start", "verify", "recover"))
+        check(path in listOf("start", "verify", "recover", "availability", "refund", "refund-status"))
         val token = checkNotNull(FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token)
         check(uid() == user)
         return withContext(Dispatchers.IO) {
-            val request = Request.Builder().url(BuildConfig.STAGING_ORDER_API + "/payments/test/" + path)
+            val request = Request.Builder().url(BuildConfig.ORDER_API + "/payments/" + (if (testMode) "test" else "live") + "/" + path)
                 .header("Authorization", "Bearer " + token)
                 .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
             http.newCall(request).execute().use { response ->
@@ -51,7 +57,7 @@ class RazorpayTestClient(context: Context) {
         }
     }
     fun clearFulfilled(id: String, result: JSONObject) {
-        check(result.optBoolean("testMode") && result.optString("sessionId") == id && result.optString("status") == "fulfilled")
+        check(result.has("testMode") && result.optBoolean("testMode") == testMode && result.optString("sessionId") == id && result.optString("status") == "fulfilled")
         val user = uid()
         check(prefs.getString(user, null) == id)
         check(prefs.edit().remove(user).remove(user + "_quote").commit())
