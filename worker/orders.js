@@ -3,7 +3,7 @@ const id=v=>{if(typeof v!=="string"||! /^[\w.-]{1,128}$/.test(v)||v==="."||v==="
 const text=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
 const patch=(name,data)=>({update:{name,fields:fields(data)},updateMask:{fieldPaths:Object.keys(data)},currentDocument:{exists:true}});
 // Separate trusted IDs avoid collisions with legacy client-generated notifications.
-const orderNotification=(db,uid,orderId,status,now,order)=>{
+export const orderNotification=(db,uid,orderId,status,now,order)=>{
  const items=Array.isArray(order?.items)?order.items:[];
  const names=items.slice(0,3).map(i=>text(i.name,100)||"Product").join(", ");
  const quantity=items.reduce((sum,i)=>sum+(Number.isSafeInteger(i.quantity)&&i.quantity>0?i.quantity:0),0);
@@ -13,14 +13,16 @@ const orderNotification=(db,uid,orderId,status,now,order)=>{
  const data={id:notificationId,customerId:uid,title:status==="Order Placed"?status:"Order Update: "+status,message:details+"Your order ("+orderId+") status: "+status+".",type:"ORDER",referenceId:orderId,status,timestamp:now,isRead:false};
  return {update:{name:db.name("customers/"+id(uid)+"/notifications",notificationId),fields:fields(data)}};
 };
-export async function createOrder(db,uid,input){
+export async function createOrder(db,uid,input,options={}){
  const orderId=id(input.orderId), customerName=text(input.customerName,120),phone=text(input.phone,30),address=text(input.address,600);
+ const online=input.paymentMethod==='Razorpay Test';
+ if(online && options.allowTestPayments!==true)throw new Error('Test payments unavailable');
  if(!customerName||phone.replace(/\D/g,"").length<10||!address||!Array.isArray(input.items)||!input.items.length||input.items.length>50)throw new Error("Invalid order");
  const quantities=new Map();
  const requested=input.items.map(i=>{const key=id(i.id),q=i.quantity;if(!Number.isSafeInteger(q)||q<1||q>99)throw new Error("Invalid quantity");quantities.set(key,(quantities.get(key)||0)+q);return {id:key,quantity:q,color:text(i.color,80)}});
  return db.transaction(async get=>{
   const existing=await get("orders",orderId);
-  if(existing){const o=unpack(existing);if(o.customerId!==uid)throw new Error("Order unavailable");return {writes:[],result:o}}
+  if(existing){const o=unpack(existing);if(o.customerId!==uid || (o.paymentMethod==='Razorpay Test')!==online)throw new Error("Order unavailable");return {writes:[],result:o}}
   const products=new Map(),writes=[];
   for(const [key,q] of quantities){
    const doc=await get("products",key),p=unpack(doc);
@@ -32,9 +34,10 @@ export async function createOrder(db,uid,input){
   const items=requested.map(i=>{const p=products.get(i.id);return {...i,price:p.price,subtotal:p.price*i.quantity,name:p.name||"Product",imageUrl:p.imageUrl||p.primaryImage||"",brand:p.brand||"",category:p.category||""}});
   const total=items.reduce((s,i)=>s+i.subtotal,0);if(!Number.isSafeInteger(total)||total>2147483647)throw new Error("Invalid total");
   const now=Date.now(),pinCode=text(input.pinCode,12),deliveryMethod=text(input.deliveryMethod,140);
-  const order={id:orderId,orderId,customerId:uid,customerName,phone,address,pinCode,pincode:pinCode,city:text(input.city,100),state:text(input.state,100),deliveryMethod,deliveryType:deliveryMethod,notes:text(input.notes,800),paymentMethod:input.paymentMethod==="UPI / QR Code on Delivery"?input.paymentMethod:"Cash on Delivery",paymentStatus:"Pending",idempotencyKey:orderId,orderStatus:"Order Placed",status:"Order Placed",orderDate:new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeZone:"Asia/Kolkata"}).format(now),items,subtotal:total,total,deliveryCharge:0,stockTracking:true,stockDeducted:true,createdAt:now,updatedAt:now,statusHistory:[{status:"Order Placed",timestamp:now,note:"Order placed",updatedBy:"Customer"}]};
+  const initialStatus=online?'Payment Pending':'Order Placed';
+  const order={id:orderId,orderId,customerId:uid,customerName,phone,address,pinCode,pincode:pinCode,city:text(input.city,100),state:text(input.state,100),deliveryMethod,deliveryType:deliveryMethod,notes:text(input.notes,800),paymentMethod:online?'Razorpay Test':input.paymentMethod==="UPI / QR Code on Delivery"?input.paymentMethod:"Cash on Delivery",paymentStatus:"Pending",idempotencyKey:orderId,orderStatus:initialStatus,status:initialStatus,orderDate:new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeZone:"Asia/Kolkata"}).format(now),items,subtotal:total,total,deliveryCharge:0,stockTracking:true,stockDeducted:true,createdAt:now,updatedAt:now,statusHistory:[{status:initialStatus,timestamp:now,note:online?'Awaiting payment verification':'Order placed',updatedBy:"Customer"}]};
   writes.push({update:{name:db.name("orders",orderId),fields:fields(order)},currentDocument:{exists:false}});
-  writes.push(orderNotification(db,uid,orderId,"Order Placed",now,order));
+  if(!online)writes.push(orderNotification(db,uid,orderId,"Order Placed",now,order));
   return {writes,result:order};
  });
 }
@@ -50,6 +53,9 @@ export async function cancelOrder(db,uid,input,claims={}){
   }
   const status=o.orderStatus||o.status;
   if(status==="Cancelled")return {writes:[],result:{cancelled:true}};
+  // A provider payment can arrive after cancellation; refunds and reconciliation
+  // must be designed before online orders can be cancelled safely.
+  if(o.paymentMethod==='Razorpay Test')throw new Error('Online order cancellation unavailable');
   if(status==="Delivered")throw new Error("Delivered order");
   const writes=[],quantities=new Map();
   if(o.stockDeducted===true){
@@ -89,6 +95,7 @@ export async function updateOrderStatus(db, uid, input, claims) {
   const doc = await get("orders", orderId);
   if (!doc) throw new StatusError("Order does not exist.");
   const order = unpack(doc);
+  if (order.paymentMethod === 'Razorpay Test' && order.paymentStatus !== 'Paid') throw new StatusError('Payment is not verified.');
   const current = stages.findIndex(group => group.includes(order.orderStatus || order.status));
   if (current < 0 || (target !== current && target !== current + 1))
    throw new StatusError("Invalid status transition. Refresh orders and select the next stage.");

@@ -2,6 +2,7 @@ import {verifyFirebaseToken} from "./auth.js";
 import {createRepair,updateRepairStatus} from "./repairs.js";
 import {firestore} from "./firestore.js";
 import {createOrder,cancelOrder,isStoreOwner,updateOrderStatus,StatusError} from "./orders.js";
+import {createTestPayment,verifyTestPayment,testPaymentsConfigured} from './payments.js';
 export default {
  async fetch(request,env) {
   const url=new URL(request.url);
@@ -13,7 +14,7 @@ export default {
   if(origin && origin!==allowed)return new Response(null,{status:403});
   if(origin){headers["Access-Control-Allow-Origin"]=origin;headers["Vary"]="Origin";}
   if(request.method==="OPTIONS"){
-   if(!origin || !["/orders","/orders/cancel","/orders/status","/repairs","/repairs/status","/auth-check"].includes(url.pathname))return new Response(null,{status:403});
+   if(!origin || !["/orders","/orders/cancel","/orders/status","/repairs","/repairs/status","/auth-check","/payments/create","/payments/verify"].includes(url.pathname))return new Response(null,{status:403});
    return new Response(null,{status:204,headers:{...headers,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Max-Age":"600"}});
   }
   const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
@@ -32,8 +33,10 @@ export default {
     return reply({firebaseConnected:false,stage:status?"firestore_read":stages[error.message]||"connection",...(status?{upstreamStatus:Number(status[1])}:{})},503);
    }
   }
-  const orderRoute=request.method==="POST" && ["/orders","/orders/cancel","/orders/status","/repairs","/repairs/status"].includes(url.pathname);
+  const paymentRoute=request.method==='POST' && ['/payments/create','/payments/verify'].includes(url.pathname);
+  const orderRoute=request.method==="POST" && ["/orders","/orders/cancel","/orders/status","/repairs","/repairs/status","/payments/create","/payments/verify"].includes(url.pathname);
   if(orderRoute && (production?env.ENABLE_PRODUCTION_ORDERS:env.ENABLE_STAGING_ORDERS)!=="true")return reply({error:"Backend not enabled"},503);
+  if(paymentRoute && !testPaymentsConfigured(env))return reply({error:'Test payments unavailable'},503);
   if(orderRoute || (request.method==="GET" && url.pathname==="/auth-check")){
    let claims;
    try {claims=await verifyFirebaseToken(request,env);}catch{return reply({error:"Authentication failed"},401);}
@@ -48,7 +51,7 @@ export default {
     const input=JSON.parse(raw);
     const db=await firestore(env);
     const operation=url.pathname==="/repairs/status"?updateRepairStatus:url.pathname==="/repairs"?createRepair:statusRoute?updateOrderStatus:(url.pathname==="/orders"?createOrder:cancelOrder);
-    const result=await operation(db,claims.sub,input,claims);
+    const result=paymentRoute?await (url.pathname==='/payments/create'?createTestPayment:verifyTestPayment)(db,claims.sub,input,env):url.pathname==='/orders'?await createOrder(db,claims.sub,input,{allowTestPayments:testPaymentsConfigured(env)}):await operation(db,claims.sub,input,claims);
     return reply({data:result});
    }catch(error){
     if(statusRoute){

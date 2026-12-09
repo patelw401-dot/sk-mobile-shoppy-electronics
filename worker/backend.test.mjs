@@ -22,6 +22,25 @@ function fakeDb(){
  }};
 }
 const input={orderId:'o',customerName:'Test',phone:'1234567890',address:'Test address',items:[{id:'p',quantity:2,price:1}]};
+test('test-payment orders are gated, pending, and cannot cancel or advance before payment',async()=>{
+ const db=fakeDb(),req={...input,paymentMethod:'Razorpay Test'};
+ await assert.rejects(createOrder(db,'u',req));
+ const o=await createOrder(db,'u',req,{allowTestPayments:true});
+ assert.equal(o.status,'Payment Pending');assert.equal(o.paymentStatus,'Pending');
+ assert.equal(db.data.has('customers/u/notifications/SERVER_ORD_o_ORDER_PLACED'),false);
+ await assert.rejects(createOrder(db,'u',input,{allowTestPayments:true}));
+ await assert.rejects(cancelOrder(db,'u',{orderId:'o'}));
+ await assert.rejects(updateOrderStatus(db,'owner',{orderId:'o',status:'Confirmed'},{email:'skmobileshoppyandelectronics@gmail.com',email_verified:true}),/Payment/);
+ assert.equal(db.data.get('products/p').stock,3);
+});
+test('payment routes fail closed for production, wrong project, live keys and missing authentication',async()=>{
+ const staging={FIREBASE_PROJECT_ID:'sk-mobile-staging',STAGING_FIREBASE_PROJECT_ID:'sk-mobile-staging',FIRESTORE_DATABASE:'(default)',ENABLE_STAGING_ORDERS:'true',ENABLE_TEST_PAYMENTS:'true',RAZORPAY_KEY_ID:'rzp_test_abc',RAZORPAY_KEY_SECRET:'fake-secret'};
+ for(const path of ['/payments/create','/payments/verify']){
+  const req=()=>new Request('https://example.com'+path,{method:'POST',body:'{}'});
+  assert.equal((await worker.fetch(req(),staging)).status,401);
+  for(const config of [{...staging,ENABLE_TEST_PAYMENTS:'false'},{...staging,RAZORPAY_KEY_ID:'rzp_live_abc'},{...staging,FIREBASE_PROJECT_ID:'other'},{...staging,BACKEND_ENV:'production',ENABLE_PRODUCTION_ORDERS:'true'}])assert.equal((await worker.fetch(req(),config)).status,503);
+ }
+});
 test('server price and stock, idempotent order and cancellation',async()=>{
  const db=fakeDb();const o=await createOrder(db,'u',input);assert.equal(o.total,200);assert.equal(db.data.get('products/p').stock,3);
  await createOrder(db,'u',input);assert.equal(db.data.get('products/p').stock,3);
