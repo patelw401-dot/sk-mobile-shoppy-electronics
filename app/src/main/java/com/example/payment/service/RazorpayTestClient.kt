@@ -24,11 +24,15 @@ class RazorpayTestClient(context: Context) {
         return checkNotNull(FirebaseAuth.getInstance().currentUser).uid
     }
     fun pendingId(): String? = prefs.getString(uid(), null)
-    fun newSession(): String {
+    fun sessionFor(payload: JSONObject): String {
         val user = uid()
-        check(prefs.getString(user, null) == null) { "Recover your existing payment first." }
+        val fingerprint = java.security.MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+        prefs.getString(user, null)?.let { existing ->
+            check(prefs.getString(user + "_quote", null) == fingerprint) { "Recover your previous checkout before changing your cart." }
+            return existing
+        }
         val id = UUID.randomUUID().toString()
-        check(prefs.edit().putString(user, id).commit())
+        check(prefs.edit().putString(user, id).putString(user + "_quote", fingerprint).commit())
         return id
     }
     suspend fun call(path: String, payload: JSONObject): JSONObject {
@@ -50,6 +54,6 @@ class RazorpayTestClient(context: Context) {
         check(result.optBoolean("testMode") && result.optString("sessionId") == id && result.optString("status") == "fulfilled")
         val user = uid()
         check(prefs.getString(user, null) == id)
-        check(prefs.edit().remove(user).commit())
+        check(prefs.edit().remove(user).remove(user + "_quote").commit())
     }
 }
