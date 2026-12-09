@@ -1,0 +1,58 @@
+import {unpack,fields} from "./firestore.js";
+import {assertRazorpayTestConfig,fetchCapturedTestPayment,fetchTestOrderForRecovery,listCapturedTestPayments} from "./razorpay.js";
+import {recordCapturedPayment,fulfillCapturedTestOrder} from "./paymentSessions.js";
+
+const validSession=id=>typeof id==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id);
+async function readSession(db,id){
+ if(!validSession(id))throw new Error("Invalid checkout ID");
+ return db.transaction(async get=>{const doc=await get("paymentSessions",id);if(!doc)throw new Error("Payment session unavailable");return {writes:[],result:unpack(doc)}});
+}
+export async function verifyWebhookSignature(env,raw,signature){
+ assertRazorpayTestConfig(env);
+ if(typeof env.RAZORPAY_WEBHOOK_SECRET!=="string"||env.RAZORPAY_WEBHOOK_SECRET.length<16||env.RAZORPAY_WEBHOOK_SECRET===env.RAZORPAY_KEY_SECRET)throw new Error("Webhook configuration unavailable");
+ if(!(raw instanceof Uint8Array)||raw.byteLength>65536||typeof signature!=="string"||! /^[a-fA-F0-9]{64}$/.test(signature))return false;
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.RAZORPAY_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+ return crypto.subtle.verify("HMAC",key,Uint8Array.from(signature.match(/../g),v=>parseInt(v,16)),raw);
+}
+export async function recoverTestPayment(db,env,uid,id,deps={}){
+ assertRazorpayTestConfig(env);
+ const s=await readSession(db,id);
+ if(s.customerId!==uid)throw new Error("Payment session unavailable");
+ if(s.status==="fulfilled"||s.status==="captured_pending_fulfillment")return fulfillCapturedTestOrder(db,env,uid,{sessionId:id});
+ if(s.status==="creating")return {sessionId:id,status:"creating",testMode:true};
+ if(s.status!=="ready")throw new Error("Payment session not ready");
+ const list=deps.list||listCapturedTestPayments,verify=deps.verify||fetchCapturedTestPayment;
+ const ids=await list(env,s.gatewayOrderId);
+ if(!ids.length)return {sessionId:id,status:"ready",testMode:true};
+ if(ids.length!==1)throw new Error("Multiple captured payments require reconciliation");
+ await recordCapturedPayment(db,env,uid,{sessionId:id,paymentId:ids[0]},(e,t,p)=>verify(e,t,p));
+ return fulfillCapturedTestOrder(db,env,uid,{sessionId:id});
+}
+export async function handleTestWebhook(db,env,raw,signature,deps={}){
+ if(!await verifyWebhookSignature(env,raw,signature))throw new Error("Invalid webhook signature");
+ const event=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));
+ if(event.event!=="payment.captured")return {ignored:true};
+ const p=event.payload?.payment?.entity;
+ if(!p||!/^pay_[A-Za-z0-9]{1,80}$/.test(p.id||"")||!/^order_[A-Za-z0-9]{1,80}$/.test(p.order_id||""))throw new Error("Invalid webhook event");
+ const lookup=deps.lookup||fetchTestOrderForRecovery,verify=deps.verify||fetchCapturedTestPayment;
+ const gatewayOrder=await lookup(env,p.order_id);
+ if(gatewayOrder.id!==p.order_id)throw new Error("Gateway order mismatch");
+ const id=gatewayOrder.receipt,s=await readSession(db,id);
+ if(s.testMode!==true||s.amountPaise!==gatewayOrder.amount||gatewayOrder.currency!=="INR"||s.receipt!==id)throw new Error("Gateway session mismatch");
+ if(s.status==="creating"){
+  // Recover a lost create-order response only after independent captured-payment verification.
+  await verify(env,{gatewayOrderId:p.order_id,amountPaise:s.amountPaise,currency:"INR"},p.id);
+  await db.transaction(async get=>{
+   const current=unpack(await get("paymentSessions",id));
+   if(current.customerId!==s.customerId||current.amountPaise!==s.amountPaise||current.receipt!==id||current.testMode!==true)throw new Error("Session changed");
+   if(current.status!=="creating"){
+    if(current.gatewayOrderId!==p.order_id)throw new Error("Gateway session mismatch");
+    return {writes:[],result:null};
+   }
+   const changes={gatewayOrderId:p.order_id,status:"ready",updatedAt:Date.now()};
+   return {writes:[{update:{name:db.name("paymentSessions",id),fields:fields(changes)},updateMask:{fieldPaths:Object.keys(changes)},currentDocument:{exists:true}}],result:null};
+  });
+ }else if(s.gatewayOrderId!==p.order_id)throw new Error("Gateway session mismatch");
+ await recordCapturedPayment(db,env,s.customerId,{sessionId:id,paymentId:p.id},(e,t,paymentId)=>verify(e,t,paymentId));
+ return fulfillCapturedTestOrder(db,env,s.customerId,{sessionId:id});
+}
