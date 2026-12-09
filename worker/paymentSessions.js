@@ -1,3 +1,4 @@
+import {orderNotification} from "./orders.js";
 import {fields,unpack} from "./firestore.js";
 import {priceOffer} from "./offerPricing.js";
 import {isTestPayment,assertRazorpayTestConfig,createTestGatewayOrder,verifyTestGatewayPayment} from "./razorpay.js";
@@ -122,6 +123,7 @@ export async function fulfillCapturedTestOrder(db,env,uid,input){
   }
   const order={...q,id:orderId,orderId,customerId:uid,pincode:q.pinCode,deliveryType:q.deliveryMethod,paymentMethod:isTestPayment(env)?"Razorpay Online (TEST)":"Razorpay Online",paymentStatus:"Paid",transactionStatus:"Captured",bankSettlementStatus:isTestPayment(env)?"Test — no real settlement":"Pending verification",paymentGatewayRef:s.paymentId,gatewayOrderId:s.gatewayOrderId,paymentSessionId:id,paidAmountPaise:s.amountPaise,paymentCollectedAt:s.capturedAt,paymentCollectedBy:"Razorpay",testMode:isTestPayment(env),idempotencyKey:id,orderStatus:"Order Placed",status:"Order Placed",orderDate:new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeZone:"Asia/Kolkata"}).format(now),stockTracking:true,stockDeducted:true,createdAt:now,updatedAt:now,statusHistory:[{status:"Order Placed",timestamp:now,note:"Verified Razorpay capture",updatedBy:"Server"}]};
   writes.push({update:{name:db.name("orders",orderId),fields:fields(order)},currentDocument:{exists:false}});
+  writes.push(orderNotification(db,uid,orderId,"Order Placed",now,order));
   writes.push({update:{name:db.name("paymentReceipts",s.paymentId),fields:fields({fulfilledOrderId:orderId,fulfilledAt:now})},updateMask:{fieldPaths:["fulfilledOrderId","fulfilledAt"]},currentDocument:{exists:true}});
   writes.push(patch(db,id,{status:"fulfilled",orderId,fulfillmentIssue:"",fulfilledAt:now,updatedAt:now}));
   return {writes,result:{sessionId:id,orderId,status:"fulfilled",testMode:isTestPayment(env)}};
