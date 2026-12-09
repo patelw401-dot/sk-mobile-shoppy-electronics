@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {fields,unpack} from "./firestore.js";
-import {startPaymentSession,recordCapturedPayment} from "./paymentSessions.js";
+import {startPaymentSession,recordCapturedPayment,fulfillCapturedTestOrder} from "./paymentSessions.js";
 const env={BACKEND_ENV:"staging",FIREBASE_PROJECT_ID:"sk-mobile-staging",STAGING_FIREBASE_PROJECT_ID:"sk-mobile-staging",FIRESTORE_DATABASE:"(default)",ENABLE_RAZORPAY_TEST:"true",RAZORPAY_KEY_ID:"rzp_test_Mock123",RAZORPAY_KEY_SECRET:"dummy-unit-test-secret"};
 const input={sessionId:"12345678-1234-4234-8234-123456789abc",customerName:"Test",phone:"1234567890",address:"Test address",items:[{id:"p",quantity:2,price:1}],total:1,paymentStatus:"Paid"};
 function fakeDb(){
@@ -73,4 +73,43 @@ test("coupon price comes from stored active offer and product, not customer amou
  await assert.rejects(startPaymentSession(db,env,"u",{...input,couponCode:"SAVE10",offerExpectedTotal:1},never));
  const result=await startPaymentSession(db,env,"u",{...input,couponCode:"SAVE10",offerExpectedTotal:180},gateway);
  assert.equal(result.amountPaise,18000);
+});
+
+const capture=async(db)=>{await startPaymentSession(db,env,"u",input,gateway);await recordCapturedPayment(db,env,"u",{sessionId:input.sessionId,paymentId:"pay_Test123"},verified)};
+test("only captured payment fulfills and stock is deducted exactly once",async()=>{
+ const db=fakeDb();await startPaymentSession(db,env,"u",input,gateway);
+ await assert.rejects(fulfillCapturedTestOrder(db,env,"u",input),/Verified captured/);
+ await recordCapturedPayment(db,env,"u",{sessionId:input.sessionId,paymentId:"pay_Test123"},verified);
+ await assert.rejects(fulfillCapturedTestOrder(db,env,"other",input),/unavailable/);
+ const result=await fulfillCapturedTestOrder(db,env,"u",input);
+ assert.equal(result.status,"fulfilled");
+ const order=db.data.get("orders/"+result.orderId);
+ assert.equal(order.paymentStatus,"Paid");assert.equal(order.paymentGatewayRef,"pay_Test123");
+ assert.equal(order.total,200);assert.equal(order.testMode,true);assert.equal(order.customerId,"u");
+ assert.equal(db.data.get("products/p").stock,3);
+ assert.equal(db.data.get("paymentReceipts/pay_Test123").fulfilledOrderId,result.orderId);
+ assert.deepEqual(await fulfillCapturedTestOrder(db,env,"u",input),result);
+ assert.equal(db.data.get("products/p").stock,3);
+});
+test("unavailable stock after capture is retained for reconciliation, not confirmed",async()=>{
+ const db=fakeDb();await capture(db);
+ db.data.get("products/p").stock=1;
+ const result=await fulfillCapturedTestOrder(db,env,"u",input);
+ assert.equal(result.status,"captured_pending_fulfillment");assert.equal(result.reason,"stock_unavailable");
+ assert.equal(db.data.get("products/p").stock,1);
+ assert.equal(db.data.has("orders/TEST-RZP-"+input.sessionId),false);
+ assert.equal(db.data.get("paymentReceipts/pay_Test123").fulfilledOrderId,undefined);
+ db.data.get("products/p").stock=5;
+ assert.equal((await fulfillCapturedTestOrder(db,env,"u",input)).status,"fulfilled");
+});
+test("missing receipt, existing order collision, and production reject unsafe fulfillment",async()=>{
+ const db=fakeDb();await capture(db);
+ await assert.rejects(fulfillCapturedTestOrder(db,{...env,BACKEND_ENV:"production"},"u",input));
+ db.data.set("orders/TEST-RZP-"+input.sessionId,{customerId:"other"});
+ assert.equal((await fulfillCapturedTestOrder(db,env,"u",input)).reason,"order_id_conflict");
+ assert.equal(db.data.get("products/p").stock,5);
+ db.data.delete("orders/TEST-RZP-"+input.sessionId);
+ db.data.delete("paymentReceipts/pay_Test123");
+ await assert.rejects(fulfillCapturedTestOrder(db,env,"u",input),/receipt conflict/);
+ assert.equal(db.data.get("products/p").stock,5);
 });
