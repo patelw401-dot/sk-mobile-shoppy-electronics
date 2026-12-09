@@ -1,0 +1,42 @@
+import {assertRazorpayTestConfig} from "./razorpay.js";
+import {startPaymentSession,recordCapturedPayment,fulfillCapturedTestOrder} from "./paymentSessions.js";
+import {recoverTestPayment,handleTestWebhook,verifyWebhookSignature} from "./paymentRecovery.js";
+import {requestTestRefund,recoverTestRefund} from "./paymentRefunds.js";
+import {verifyFirebaseToken} from "./auth.js";
+import {firestore} from "./firestore.js";
+import {isStoreOwner} from "./orders.js";
+export const paymentPaths=["/payments/test/start","/payments/test/verify","/payments/test/recover","/payments/test/refund","/payments/test/refund-status","/payments/test/webhook"];
+async function readLimited(request){
+ const reader=request.body?.getReader();
+ if(!reader)throw new Error("Missing request body");
+ const chunks=[];let length=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;length+=value.byteLength;if(length>65536){await reader.cancel();throw new Error("Body too large");}chunks.push(value);}}finally{reader.releaseLock();}
+ const raw=new Uint8Array(length);let offset=0;for(const c of chunks){raw.set(c,offset);offset+=c.length;}return raw;
+}
+export async function paymentRoute(request,env,reply,deps={}){
+ const path=new URL(request.url).pathname;
+ try{assertRazorpayTestConfig(env);if(env.ENABLE_STAGING_ORDERS!=="true"||env.ENABLE_RAZORPAY_TEST_API!=="true")throw new Error("Disabled");}catch{return reply({error:"Test payment API disabled"},503);}
+ if(request.method!=="POST")return reply({error:"Method not allowed"},405);
+ const openDb=deps.firestore||firestore;
+ if(path==="/payments/test/webhook"){
+  let raw;try{raw=await readLimited(request);}catch{return reply({error:"Invalid request body"},400);}
+  const signature=request.headers.get("X-Razorpay-Signature");
+  try{if(!await verifyWebhookSignature(env,raw,signature))return reply({error:"Invalid signature"},401);}catch{return reply({error:"Webhook unavailable"},503);}
+  try{const db=await openDb(env);await handleTestWebhook(db,env,raw,signature);return reply({received:true});}catch{return reply({error:"Webhook processing incomplete"},503);}
+ }
+ let claims;try{claims=await (deps.auth||verifyFirebaseToken)(request,env);if(!claims?.sub)throw new Error("Missing subject");}catch{return reply({error:"Authentication failed"},401);}
+ if(path.includes("/refund")&&!isStoreOwner(claims))return reply({error:"Verified store owner required"},403);
+ // Restrict staging checkout to explicitly approved test UIDs, not arbitrary public users.
+ if(!path.includes("/refund")&&!String(env.RAZORPAY_TEST_UIDS||"").split(",").map(x=>x.trim()).filter(Boolean).includes(claims.sub))return reply({error:"Test customer not approved"},403);
+ let input;try{input=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await readLimited(request)));if(!input||typeof input!=="object"||Array.isArray(input))throw new Error("Invalid input");}catch{return reply({error:"Invalid request body"},400);}
+ try{
+  const db=await openDb(env);let data;
+  if(path.endsWith("/start"))data=await startPaymentSession(db,env,claims.sub,input);
+  else if(path.endsWith("/verify")){await recordCapturedPayment(db,env,claims.sub,input);data=await fulfillCapturedTestOrder(db,env,claims.sub,input);}
+  else if(path.endsWith("/recover"))data=await recoverTestPayment(db,env,claims.sub,input.sessionId);
+  else if(path.endsWith("/refund"))data=await requestTestRefund(db,env,claims,input.sessionId);
+  else if(path.endsWith("/refund-status"))data=await recoverTestRefund(db,env,claims,input.sessionId);
+  else return reply({error:"Not found"},404);
+  return reply({data});
+ }catch{return reply({error:"Payment operation incomplete; recover existing session before retrying"},409);}
+}
