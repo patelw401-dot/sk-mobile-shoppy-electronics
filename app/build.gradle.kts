@@ -85,6 +85,12 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
+  // Pin the namespace-corrected SDK pair; checkout's POM otherwise resolves standard-core dynamically.
+  implementation("com.razorpay:checkout:1.6.41") {
+    exclude(group = "com.razorpay", module = "standard-core")
+  }
+  implementation("com.razorpay:standard-core:1.7.18") { version { strictly("1.7.18") } }
+  implementation("com.razorpay:core:1.0.18") { version { strictly("1.0.18") } }
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
