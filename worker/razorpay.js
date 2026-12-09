@@ -40,10 +40,28 @@ export async function verifyTestGatewayPayment(env, trustedOrder, paymentId, sig
   const bytes=Uint8Array.from(signature.match(/../g),v=>parseInt(v,16));
   const valid=await crypto.subtle.verify("HMAC",key,bytes,encoder.encode(trustedOrder.gatewayOrderId+"|"+paymentId));
   if(!valid)throw new Error("Invalid payment signature");
+  return fetchCapturedTestPayment(env,trustedOrder,paymentId,transport);
+}
+export async function fetchCapturedTestPayment(env,trustedOrder,paymentId,transport=fetch){
+  assertRazorpayTestConfig(env);
+  if(!validId(trustedOrder?.gatewayOrderId,"order")||!validAmount(trustedOrder.amountPaise)||trustedOrder.currency!=="INR"||!validId(paymentId,"pay"))throw new Error("Invalid payment recovery input");
   const payment=await api(env,"payments/"+paymentId,undefined,transport);
   if(payment.id!==paymentId || payment.order_id!==trustedOrder.gatewayOrderId ||
      payment.amount!==trustedOrder.amountPaise || payment.currency!=="INR" ||
      payment.status!=="captured" || payment.captured!==true)
     throw new Error("Payment not confirmed captured for this order");
   return {gatewayOrderId:trustedOrder.gatewayOrderId,paymentId,amountPaise:payment.amount,currency:"INR",status:"captured",testMode:true};
+}
+
+export async function fetchTestOrderForRecovery(env,orderId,transport=fetch){
+  if(!validId(orderId,"order"))throw new Error("Invalid gateway order");
+  const order=await api(env,"orders/"+orderId,undefined,transport);
+  if(order.id!==orderId||order.currency!=="INR"||!validAmount(order.amount)||typeof order.receipt!=="string")throw new Error("Invalid gateway order response");
+  return order;
+}
+export async function listCapturedTestPayments(env,orderId,transport=fetch){
+  if(!validId(orderId,"order"))throw new Error("Invalid gateway order");
+  const result=await api(env,"orders/"+orderId+"/payments",undefined,transport);
+  if(!Array.isArray(result.items))throw new Error("Invalid gateway payments response");
+  return result.items.filter(p=>p.status==="captured"&&p.captured===true&&p.order_id===orderId&&validId(p.id,"pay")).map(p=>p.id);
 }
