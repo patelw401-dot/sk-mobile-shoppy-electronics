@@ -232,7 +232,7 @@ test("all payment routes disabled in production and by default",async()=>{
 test("customer payment routes require auth and test allowlist; refund requires verified owner",async()=>{
  const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
  const noDb=async()=>assert.fail("DB must not be opened");
- for(const path of paymentPaths.filter(p=>!p.endsWith("webhook"))){
+ for(const path of paymentPaths.filter(p=>p.startsWith("/payments/test/")&&!p.endsWith("webhook"))){
   assert.equal((await worker.fetch(paymentReq(path),paymentEnv)).status,401);
   assert.equal((await paymentRoute(paymentReq(path),paymentEnv,reply,{auth:async()=>({sub:"unapproved"}),firestore:noDb})).status,403);
  }
@@ -242,4 +242,15 @@ test("customer payment routes require auth and test allowlist; refund requires v
 test("unsigned webhook rejected before database access",async()=>{
  const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
  assert.equal((await paymentRoute(paymentReq("/payments/test/webhook"),paymentEnv,reply,{firestore:async()=>assert.fail("DB must not be opened")})).status,401);
+});
+
+test("live endpoints require exact production configuration and explicit enable switch",async()=>{
+ const live={...paymentEnv,BACKEND_ENV:"production",FIREBASE_PROJECT_ID:"gen-lang-client-0232823199",FIRESTORE_DATABASE:"ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87",ENABLE_PRODUCTION_ORDERS:"true",ENABLE_RAZORPAY_LIVE_API:"true",ENABLE_RAZORPAY_LIVE_CHECKOUT:"false",RAZORPAY_KEY_ID:"rzp_live_Mock123",RAZORPAY_LIVE_UIDS:"approved"};
+ const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
+ const noDb=async()=>assert.fail("DB must not be opened");
+ assert.equal((await worker.fetch(paymentReq("/payments/test/start"),live)).status,503);
+ assert.equal((await worker.fetch(paymentReq("/payments/live/start"),{...live,RAZORPAY_KEY_ID:"rzp_test_Mock123"})).status,503);
+ assert.equal((await worker.fetch(paymentReq("/payments/live/start"),{...live,ENABLE_RAZORPAY_LIVE_API:"false"})).status,503);
+ assert.equal((await paymentRoute(paymentReq("/payments/live/start"),live,reply,{auth:async()=>({sub:"approved"}),firestore:noDb})).status,503);
+ assert.equal((await paymentRoute(paymentReq("/payments/live/start"),{...live,ENABLE_RAZORPAY_LIVE_CHECKOUT:"true"},reply,{auth:async()=>({sub:"other"}),firestore:noDb})).status,403);
 });
