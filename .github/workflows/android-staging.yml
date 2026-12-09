@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - feature/cloudflare-backend
+      - feature/razorpay-test-integration
     paths:
       - '.github/workflows/android-staging.yml'
       - 'app/**'
@@ -106,6 +107,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish staging update
+        if: github.ref == 'refs/heads/feature/cloudflare-backend'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_CODE: ${{ github.run_number }}
