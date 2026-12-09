@@ -5,7 +5,7 @@ import {requestTestRefund,recoverTestRefund} from "./paymentRefunds.js";
 import {verifyFirebaseToken} from "./auth.js";
 import {firestore} from "./firestore.js";
 import {isStoreOwner} from "./orders.js";
-export const paymentPaths=["/payments/test/start","/payments/test/verify","/payments/test/recover","/payments/test/refund","/payments/test/refund-status","/payments/test/webhook","/payments/live/start","/payments/live/verify","/payments/live/recover","/payments/live/refund","/payments/live/refund-status","/payments/live/webhook"];
+export const paymentPaths=["/payments/test/start","/payments/test/verify","/payments/test/recover","/payments/test/refund","/payments/test/refund-status","/payments/test/webhook","/payments/live/start","/payments/live/verify","/payments/live/recover","/payments/live/refund","/payments/live/refund-status","/payments/live/webhook","/payments/test/availability","/payments/live/availability"];
 async function readLimited(request){
  const reader=request.body?.getReader();
  if(!reader)throw new Error("Missing request body");
@@ -29,6 +29,7 @@ export async function paymentRoute(request,env,reply,deps={}){
  if(path.includes("/refund")&&!isStoreOwner(claims))return reply({error:"Verified store owner required"},403);
  // Restrict staging checkout to explicitly approved test UIDs, not arbitrary public users.
  if(!path.includes("/refund")&&!String((isTestPayment(env)?env.RAZORPAY_TEST_UIDS:env.RAZORPAY_LIVE_UIDS)||"").split(",").map(x=>x.trim()).filter(Boolean).includes(claims.sub))return reply({error:"Test customer not approved"},403);
+ if(path.endsWith("/availability"))return reply({data:{testMode:isTestPayment(env),checkoutEnabled:isTestPayment(env)||env.ENABLE_RAZORPAY_LIVE_CHECKOUT==="true"}});
  let input;try{input=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await readLimited(request)));if(!input||typeof input!=="object"||Array.isArray(input))throw new Error("Invalid input");}catch{return reply({error:"Invalid request body"},400);}
  try{
   const db=await openDb(env);let data;
