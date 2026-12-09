@@ -401,10 +401,10 @@ fun ProductDetailScreen(
                             val qualityLabel = when {
                                 product.conditionGrade != null -> product.conditionGrade
                                 product.isPreOwned -> "SK Certified Pre-Owned"
-                                product.category == ProductCategory.CHARGERS || product.category == ProductCategory.DATA_CABLES -> "100% Original OEM"
-                                else -> "100% Original Brand New"
+                                product.showOriginalBadge -> "100% Original Brand New"
+                                else -> null
                             }
-                            Surface(
+                            if (qualityLabel != null) Surface(
                                 color = Color(0xFFFEF3C7),
                                 shape = RoundedCornerShape(6.dp)
                             ) {
