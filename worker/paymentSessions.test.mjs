@@ -113,3 +113,43 @@ test("missing receipt, existing order collision, and production reject unsafe fu
  await assert.rejects(fulfillCapturedTestOrder(db,env,"u",input),/receipt conflict/);
  assert.equal(db.data.get("products/p").stock,5);
 });
+
+import {createHmac,webcrypto} from "node:crypto";
+import {handleTestWebhook,recoverTestPayment} from "./paymentRecovery.js";
+if(!globalThis.crypto)Object.defineProperty(globalThis,"crypto",{value:webcrypto});
+const webhookEnv={...env,RAZORPAY_WEBHOOK_SECRET:"separate-dummy-webhook-secret"};
+const raw=new TextEncoder().encode(JSON.stringify({event:"payment.captured",payload:{payment:{entity:{id:"pay_Test123",order_id:"order_Test123"}}}}));
+const sign=bytes=>createHmac("sha256",webhookEnv.RAZORPAY_WEBHOOK_SECRET).update(bytes).digest("hex");
+const deps={lookup:async()=>({id:"order_Test123",receipt:input.sessionId,amount:20000,currency:"INR"}),verify:verified,list:async()=>["pay_Test123"]};
+test("webhook rejects forged or modified raw body before lookup",async()=>{
+ const db=fakeDb();await startPaymentSession(db,env,"u",input,gateway);
+ await assert.rejects(handleTestWebhook(db,webhookEnv,raw,"0".repeat(64),{lookup:never}),/Invalid webhook signature/);
+ const modified=new TextEncoder().encode(new TextDecoder().decode(raw)+" ");
+ await assert.rejects(handleTestWebhook(db,webhookEnv,modified,sign(raw),{lookup:never}),/Invalid webhook signature/);
+ assert.equal(db.data.get("products/p").stock,5);
+});
+test("signed webhook independently verifies payment and fulfills once even on replay",async()=>{
+ const db=fakeDb();await startPaymentSession(db,env,"u",input,gateway);
+ const result=await handleTestWebhook(db,webhookEnv,raw,sign(raw),deps);
+ assert.equal(result.status,"fulfilled");
+ assert.deepEqual(await handleTestWebhook(db,webhookEnv,raw,sign(raw),deps),result);
+ assert.equal(db.data.get("products/p").stock,3);
+});
+test("signed webhook with mismatched gateway amount cannot fulfill",async()=>{
+ const db=fakeDb();await startPaymentSession(db,env,"u",input,gateway);
+ await assert.rejects(handleTestWebhook(db,webhookEnv,raw,sign(raw),{...deps,lookup:async()=>({id:"order_Test123",receipt:input.sessionId,amount:1,currency:"INR"})}),/mismatch/);
+ assert.equal(db.data.get("products/p").stock,5);
+});
+test("recovery without checkout signature uses server API, checks owner and never repeats stock deduction",async()=>{
+ const db=fakeDb();await startPaymentSession(db,env,"u",input,gateway);
+ await assert.rejects(recoverTestPayment(db,env,"other",input.sessionId,{list:never}),/unavailable/);
+ assert.equal((await recoverTestPayment(db,env,"u",input.sessionId,{list:async()=>[]})).status,"ready");
+ const result=await recoverTestPayment(db,env,"u",input.sessionId,deps);
+ assert.equal(result.status,"fulfilled");assert.deepEqual(await recoverTestPayment(db,env,"u",input.sessionId,{list:never}),result);
+ assert.equal(db.data.get("products/p").stock,3);
+});
+test("signed capture can reconcile a lost create response",async()=>{
+ const db=fakeDb();await assert.rejects(startPaymentSession(db,env,"u",input,async()=>{throw new Error("timeout")}));
+ assert.equal((await handleTestWebhook(db,webhookEnv,raw,sign(raw),deps)).status,"fulfilled");
+ assert.equal(db.data.get("products/p").stock,3);
+});
