@@ -1,0 +1,65 @@
+package com.example.payment.service
+
+import android.content.Context
+import com.example.BuildConfig
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.UUID
+
+/** Mode-isolated checkout transport. No merchant secrets or client-side paid status. */
+class RazorpayTestClient(context: Context) {
+    val testMode = BuildConfig.STAGING_ORDER_API.isNotBlank()
+    private val prefs = context.applicationContext.getSharedPreferences(if (testMode) "razorpay_test_pending" else "razorpay_live_pending", Context.MODE_PRIVATE)
+    private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+    private fun uid(): String {
+        if (testMode) {
+            check(BuildConfig.ORDER_API == "https://sk-mobile-shoppy-electronics.patelw401.workers.dev")
+            check(FirebaseApp.getInstance().options.projectId == "sk-mobile-staging")
+        } else {
+            check(BuildConfig.ORDER_API == "https://sk-mobile-production.patelw401.workers.dev")
+            check(FirebaseApp.getInstance().options.projectId == "gen-lang-client-0232823199")
+        }
+        return checkNotNull(FirebaseAuth.getInstance().currentUser).uid
+    }
+    fun pendingId(): String? = prefs.getString(uid(), null)
+    fun sessionFor(payload: JSONObject): String {
+        val user = uid()
+        val fingerprint = java.security.MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+        prefs.getString(user, null)?.let { existing ->
+            check(prefs.getString(user + "_quote", null) == fingerprint) { "Recover your previous checkout before changing your cart." }
+            return existing
+        }
+        val id = UUID.randomUUID().toString()
+        check(prefs.edit().putString(user, id).putString(user + "_quote", fingerprint).commit())
+        return id
+    }
+    suspend fun call(path: String, payload: JSONObject): JSONObject {
+        val user = uid()
+        check(path in listOf("start", "verify", "recover", "availability", "refund", "refund-status"))
+        val token = checkNotNull(FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token)
+        check(uid() == user)
+        return withContext(Dispatchers.IO) {
+            val request = Request.Builder().url(BuildConfig.ORDER_API + "/payments/" + (if (testMode) "test" else "live") + "/" + path)
+                .header("Authorization", "Bearer " + token)
+                .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
+            http.newCall(request).execute().use { response ->
+                check(response.isSuccessful) { "Payment service unavailable (" + response.code + "). Recover existing session." }
+                JSONObject(checkNotNull(response.body).string()).getJSONObject("data")
+            }
+        }
+    }
+    fun clearFulfilled(id: String, result: JSONObject) {
+        check(result.has("testMode") && result.optBoolean("testMode") == testMode && result.optString("sessionId") == id && result.optString("status") == "fulfilled")
+        val user = uid()
+        check(prefs.getString(user, null) == id)
+        check(prefs.edit().remove(user).remove(user + "_quote").commit())
+    }
+}

@@ -80,8 +80,11 @@ fun CheckoutScreen(
     ) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onPlaceOfferOrder: ((String, String, String, String, String, String, String, String, String, Int) -> Unit)? = null
+    onPlaceOfferOrder: ((String, String, String, String, String, String, String, String, String, Int) -> Unit)? = null,
+    onTestPayment: ((org.json.JSONObject, Long) -> Unit)? = null,
+    onRecoverTestPayment: (() -> Unit)? = null
 ) {
+    val onlinePaymentLabel = if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Razorpay Online (TEST)" else "Razorpay Online"
     val context = androidx.compose.ui.platform.LocalContext.current
     val offerStore = remember(context) { com.example.data.firebase.OfferBannerStore(context.applicationContext) }
     var offers by remember { mutableStateOf(emptyList<com.example.model.OfferBanner>()) }
@@ -351,7 +354,7 @@ fun CheckoutScreen(
                         )
 
                         Text(
-                            text = "Select payment mode for this demo order",
+                            text = if (onTestPayment != null && com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "TEST payment only; no real money" else "Select payment method",
                             fontSize = 11.sp,
                             color = TextSecondary
                         )
@@ -360,7 +363,7 @@ fun CheckoutScreen(
 
                         val paymentMethods = listOf(
                             Triple("Cash on Delivery", "Pay cash or scan UPI QR upon doorstep delivery in Udgir", Icons.Default.Money)
-                        )
+                        ) + if (onTestPayment != null) listOf(Triple(onlinePaymentLabel, if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Test checkout - no real money" else "Available only after store activation", Icons.Default.CreditCard)) else emptyList()
 
                         paymentMethods.forEach { (name, note, icon) ->
                             Row(
@@ -396,6 +399,9 @@ fun CheckoutScreen(
                 }
             }
 
+            if (onRecoverTestPayment != null) item {
+                Button(onClick = onRecoverTestPayment, enabled = !isSubmitting && isCustomerAuthenticated, modifier = Modifier.fillMaxWidth()) { Text("Recover Payment") }
+            }
             if (onPlaceOfferOrder != null) item {
                 OutlinedTextField(value = coupon, onValueChange = { coupon = it.take(40) }, label = { Text("Offer coupon code") }, singleLine = true, enabled = !isSubmitting, modifier = Modifier.fillMaxWidth(), colors = darkOutlinedTextFieldColors())
                 if (coupon.isNotBlank()) Text(if (couponDiscount > 0) "Coupon savings: " + formatInr(couponDiscount) else "Coupon unavailable for this cart", color = if (couponDiscount > 0) LightBlueAccentOnDark else ColorError)
@@ -538,7 +544,13 @@ fun CheckoutScreen(
                         addressError = !isAddressValid
 
                         if (isNameValid && isPhoneValid && isAddressValid) {
-                            if (coupon.isNotBlank() && couponDiscount > 0 && onPlaceOfferOrder != null) {
+                            if (selectedPaymentMethod == onlinePaymentLabel) {
+                                val items = org.json.JSONArray()
+                                cartItems.forEach { item -> items.put(org.json.JSONObject().put("id", item.product.id).put("quantity", item.quantity).put("color", item.selectedColor)) }
+                                val payload = org.json.JSONObject().put("customerName", name.trim()).put("phone", phone.trim()).put("address", address.trim()).put("city", city.trim()).put("state", state.trim()).put("pinCode", pinCode.trim()).put("deliveryMethod", selectedDeliveryOption).put("items", items)
+                                if (coupon.isNotBlank()) payload.put("couponCode", coupon.trim()).put("offerExpectedTotal", payable)
+                                onTestPayment?.invoke(payload, payable.toLong() * 100L)
+                            } else if (coupon.isNotBlank() && couponDiscount > 0 && onPlaceOfferOrder != null) {
                                 onPlaceOfferOrder(name, phone, address, city, state, pinCode, selectedDeliveryOption, selectedPaymentMethod, coupon.trim(), payable)
                             } else if (coupon.isBlank()) onPlaceOrder(
                                 name,
@@ -569,7 +581,7 @@ fun CheckoutScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Placing Order...", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
                     } else {
-                        Text("Place Order", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+                        Text(if (selectedPaymentMethod == onlinePaymentLabel) "Pay / Resume" else "Place Order", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
                     }
                 }
             }

@@ -89,7 +89,8 @@ service cloud.firestore {
           (request.resource.data.status != 'Cancelled' &&
             !(resource.data.get('orderStatus', resource.data.get('status', '')) in ['Cancelled', 'Delivered']))) &&
         (request.resource.data.get('paymentStatus', '') == resource.data.get('paymentStatus', '') ||
-          (request.resource.data.paymentStatus == 'Paid' &&
+          (resource.data.get('paymentGatewayRef', '') == '' &&
+            request.resource.data.paymentStatus == 'Paid' &&
             request.resource.data.paymentCollectedBy == request.auth.uid &&
             request.resource.data.paymentCollectedAt == request.time &&
             resource.data.get('orderStatus', '') != 'Cancelled'));

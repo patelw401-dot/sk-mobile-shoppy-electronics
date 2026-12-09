@@ -1,0 +1,215 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {fields,unpack} from "./firestore.js";
+import {startPaymentSession,recordCapturedPayment,fulfillCapturedTestOrder} from "./paymentSessions.js";
+const env={BACKEND_ENV:"staging",FIREBASE_PROJECT_ID:"sk-mobile-staging",STAGING_FIREBASE_PROJECT_ID:"sk-mobile-staging",FIRESTORE_DATABASE:"(default)",ENABLE_RAZORPAY_TEST:"true",RAZORPAY_KEY_ID:"rzp_test_Mock123",RAZORPAY_KEY_SECRET:"dummy-unit-test-secret"};
+const input={sessionId:"12345678-1234-4234-8234-123456789abc",customerName:"Test",phone:"1234567890",address:"Test address",items:[{id:"p",quantity:2,price:1}],total:1,paymentStatus:"Paid"};
+function fakeDb(){
+ const data=new Map([["products/p",{stock:5,price:100,inStock:true,category:"Chargers"}]]);
+ let queue=Promise.resolve();
+ return {data,name:(c,i)=>c+"/"+i,transaction(fn){
+ const run=queue.then(async()=>{
+  const {writes,result}=await fn(async(c,i)=>data.has(c+"/"+i)?{fields:fields(data.get(c+"/"+i))}:null);
+  for(const w of writes){const k=w.update.name;if(w.currentDocument?.exists===false&&data.has(k))throw new Error("exists");if(w.currentDocument?.exists===true&&!data.has(k))throw new Error("missing");}
+  for(const w of writes){const k=w.update.name,v=unpack(w.update);data.set(k,w.updateMask?{...data.get(k),...v}:v);}
+  return result;
+ });
+ queue=run.catch(()=>{});return run;
+ }};
+}
+const gateway=async(e,amountPaise,receipt)=>({gatewayOrderId:"order_Test123",amountPaise,currency:"INR"});
+const verified=async(e,s,paymentId)=>({gatewayOrderId:s.gatewayOrderId,amountPaise:s.amountPaise,currency:"INR",paymentId,status:"captured"});
+const never=async()=>assert.fail("Unexpected gateway call");
+test("trusted price, durable session, no stock deduction and same-ID replay",async()=>{
+ const db=fakeDb();let calls=0;
+ const first=await startPaymentSession(db,env,"u",input,async(...args)=>{calls++;return gateway(...args)});
+ assert.equal(first.amountPaise,20000);assert.equal(first.status,"ready");
+ assert.equal(db.data.get("products/p").stock,5);assert.equal(db.data.has("orders/"+input.sessionId),false);
+ assert.equal(db.data.get("paymentSessions/"+input.sessionId).customerId,"u");
+ assert.deepEqual(await startPaymentSession(db,env,"u",input,never),first);
+ assert.equal(calls,1);await assert.rejects(startPaymentSession(db,env,"other",input,never),/unavailable/);
+});
+test("ambiguous gateway failure leaves lock and prevents same-ID duplicate gateway creation",async()=>{
+ const db=fakeDb();
+ await assert.rejects(startPaymentSession(db,env,"u",input,async()=>{throw new Error("network")}),/network/);
+ assert.equal(db.data.get("paymentSessions/"+input.sessionId).status,"creating");
+ await assert.rejects(startPaymentSession(db,env,"u",input,never),/reconciliation/);
+});
+test("concurrent duplicate session requests invoke gateway once",async()=>{
+ const db=fakeDb();let calls=0;
+ const create=async(...args)=>{calls++;return gateway(...args)};
+ const outcomes=await Promise.allSettled([startPaymentSession(db,env,"u",input,create),startPaymentSession(db,env,"u",input,create)]);
+ assert.equal(calls,1);assert.ok(outcomes.some(x=>x.status==="fulfilled"));
+});
+test("production, invalid quantity, unavailable products, and phones fail before gateway",async()=>{
+ for(const change of [{items:[{id:"p",quantity:6}]},{items:[{id:"p",quantity:0}]},{sessionId:"../bad"}]){
+  const db=fakeDb();await assert.rejects(startPaymentSession(db,env,"u",{...input,...change},never));assert.equal(db.data.size,1);
+ }
+ const db=fakeDb();await assert.rejects(startPaymentSession(db,{...env,BACKEND_ENV:"production"},"u",input,never));assert.equal(db.data.size,1);
+ db.data.get("products/p").category="old-phones";
+ await assert.rejects(startPaymentSession(db,env,"u",input,never),/Coming Soon/);assert.equal(db.data.size,1);
+});
+test("capture is bound to owner, persisted once, not marked fulfilled",async()=>{
+ const db=fakeDb();await startPaymentSession(db,env,"u",input,gateway);
+ const pay={sessionId:input.sessionId,paymentId:"pay_Test123",signature:"test"};
+ await assert.rejects(recordCapturedPayment(db,env,"other",pay,never),/unavailable/);
+ await assert.rejects(recordCapturedPayment(db,env,"u",pay,async(...args)=>({...await verified(...args),amountPaise:1})),/Unexpected/);
+ const result=await recordCapturedPayment(db,env,"u",pay,verified);
+ assert.equal(result.status,"captured_pending_fulfillment");
+ assert.deepEqual(await recordCapturedPayment(db,env,"u",pay,never),result);
+ assert.equal(db.data.get("paymentReceipts/pay_Test123").amountPaise,20000);
+ assert.equal(db.data.get("products/p").stock,5);assert.equal(db.data.has("orders/"+input.sessionId),false);
+ await assert.rejects(recordCapturedPayment(db,env,"u",{...pay,paymentId:"pay_Other"},never),/already recorded/);
+});
+test("same captured payment cannot be recorded for another session",async()=>{
+ const db=fakeDb();await startPaymentSession(db,env,"u",input,gateway);
+ const other={...input,sessionId:"22345678-1234-4234-8234-123456789abc"};
+ await startPaymentSession(db,env,"u",other,gateway);
+ await recordCapturedPayment(db,env,"u",{sessionId:input.sessionId,paymentId:"pay_Test123"},verified);
+ await assert.rejects(recordCapturedPayment(db,env,"u",{sessionId:other.sessionId,paymentId:"pay_Test123"},verified),/conflict/);
+});
+test("coupon price comes from stored active offer and product, not customer amount",async()=>{
+ const db=fakeDb();db.data.set("settings/offer_banners",{banners:[{id:"offer1",active:true,startsAt:0,endsAt:0,action:"PRODUCT",couponCode:"SAVE10",couponPercent:10,productIds:["p"]}]});
+ await assert.rejects(startPaymentSession(db,env,"u",{...input,couponCode:"SAVE10",offerExpectedTotal:1},never));
+ const result=await startPaymentSession(db,env,"u",{...input,couponCode:"SAVE10",offerExpectedTotal:180},gateway);
+ assert.equal(result.amountPaise,18000);
+});
+
+const capture=async(db)=>{await startPaymentSession(db,env,"u",input,gateway);await recordCapturedPayment(db,env,"u",{sessionId:input.sessionId,paymentId:"pay_Test123"},verified)};
+test("only captured payment fulfills and stock is deducted exactly once",async()=>{
+ const db=fakeDb();await startPaymentSession(db,env,"u",input,gateway);
+ await assert.rejects(fulfillCapturedTestOrder(db,env,"u",input),/Verified captured/);
+ await recordCapturedPayment(db,env,"u",{sessionId:input.sessionId,paymentId:"pay_Test123"},verified);
+ await assert.rejects(fulfillCapturedTestOrder(db,env,"other",input),/unavailable/);
+ const result=await fulfillCapturedTestOrder(db,env,"u",input);
+ assert.equal(result.status,"fulfilled");
+ const order=db.data.get("orders/"+result.orderId);
+ assert.equal(order.paymentStatus,"Paid");assert.equal(order.paymentGatewayRef,"pay_Test123");
+ assert.equal(order.total,200);assert.equal(order.testMode,true);assert.equal(order.customerId,"u");
+ assert.equal(db.data.get("products/p").stock,3);
+ assert.equal(db.data.get("paymentReceipts/pay_Test123").fulfilledOrderId,result.orderId);
+ assert.deepEqual(await fulfillCapturedTestOrder(db,env,"u",input),result);
+ assert.equal(db.data.get("products/p").stock,3);
+});
+test("unavailable stock after capture is retained for reconciliation, not confirmed",async()=>{
+ const db=fakeDb();await capture(db);
+ db.data.get("products/p").stock=1;
+ const result=await fulfillCapturedTestOrder(db,env,"u",input);
+ assert.equal(result.status,"captured_pending_fulfillment");assert.equal(result.reason,"stock_unavailable");
+ assert.equal(db.data.get("products/p").stock,1);
+ assert.equal(db.data.has("orders/TEST-RZP-"+input.sessionId),false);
+ assert.equal(db.data.get("paymentReceipts/pay_Test123").fulfilledOrderId,undefined);
+ db.data.get("products/p").stock=5;
+ assert.equal((await fulfillCapturedTestOrder(db,env,"u",input)).status,"fulfilled");
+});
+test("missing receipt, existing order collision, and production reject unsafe fulfillment",async()=>{
+ const db=fakeDb();await capture(db);
+ await assert.rejects(fulfillCapturedTestOrder(db,{...env,BACKEND_ENV:"production"},"u",input));
+ db.data.set("orders/TEST-RZP-"+input.sessionId,{customerId:"other"});
+ assert.equal((await fulfillCapturedTestOrder(db,env,"u",input)).reason,"order_id_conflict");
+ assert.equal(db.data.get("products/p").stock,5);
+ db.data.delete("orders/TEST-RZP-"+input.sessionId);
+ db.data.delete("paymentReceipts/pay_Test123");
+ await assert.rejects(fulfillCapturedTestOrder(db,env,"u",input),/receipt conflict/);
+ assert.equal(db.data.get("products/p").stock,5);
+});
+
+import {createHmac,webcrypto} from "node:crypto";
+import {handleTestWebhook,recoverTestPayment} from "./paymentRecovery.js";
+if(!globalThis.crypto)Object.defineProperty(globalThis,"crypto",{value:webcrypto});
+const webhookEnv={...env,RAZORPAY_WEBHOOK_SECRET:"separate-dummy-webhook-secret"};
+const raw=new TextEncoder().encode(JSON.stringify({event:"payment.captured",payload:{payment:{entity:{id:"pay_Test123",order_id:"order_Test123"}}}}));
+const sign=bytes=>createHmac("sha256",webhookEnv.RAZORPAY_WEBHOOK_SECRET).update(bytes).digest("hex");
+const deps={lookup:async()=>({id:"order_Test123",receipt:input.sessionId,amount:20000,currency:"INR"}),verify:verified,list:async()=>["pay_Test123"]};
+test("webhook rejects forged or modified raw body before lookup",async()=>{
+ const db=fakeDb();await startPaymentSession(db,env,"u",input,gateway);
+ await assert.rejects(handleTestWebhook(db,webhookEnv,raw,"0".repeat(64),{lookup:never}),/Invalid webhook signature/);
+ const modified=new TextEncoder().encode(new TextDecoder().decode(raw)+" ");
+ await assert.rejects(handleTestWebhook(db,webhookEnv,modified,sign(raw),{lookup:never}),/Invalid webhook signature/);
+ assert.equal(db.data.get("products/p").stock,5);
+});
+test("signed webhook independently verifies payment and fulfills once even on replay",async()=>{
+ const db=fakeDb();await startPaymentSession(db,env,"u",input,gateway);
+ const result=await handleTestWebhook(db,webhookEnv,raw,sign(raw),deps);
+ assert.equal(result.status,"fulfilled");
+ assert.deepEqual(await handleTestWebhook(db,webhookEnv,raw,sign(raw),deps),result);
+ assert.equal(db.data.get("products/p").stock,3);
+});
+test("signed webhook with mismatched gateway amount cannot fulfill",async()=>{
+ const db=fakeDb();await startPaymentSession(db,env,"u",input,gateway);
+ await assert.rejects(handleTestWebhook(db,webhookEnv,raw,sign(raw),{...deps,lookup:async()=>({id:"order_Test123",receipt:input.sessionId,amount:1,currency:"INR"})}),/mismatch/);
+ assert.equal(db.data.get("products/p").stock,5);
+});
+test("recovery without checkout signature uses server API, checks owner and never repeats stock deduction",async()=>{
+ const db=fakeDb();await startPaymentSession(db,env,"u",input,gateway);
+ await assert.rejects(recoverTestPayment(db,env,"other",input.sessionId,{list:never}),/unavailable/);
+ assert.equal((await recoverTestPayment(db,env,"u",input.sessionId,{list:async()=>[]})).status,"ready");
+ const result=await recoverTestPayment(db,env,"u",input.sessionId,deps);
+ assert.equal(result.status,"fulfilled");assert.deepEqual(await recoverTestPayment(db,env,"u",input.sessionId,{list:never}),result);
+ assert.equal(db.data.get("products/p").stock,3);
+});
+test("signed capture can reconcile a lost create response",async()=>{
+ const db=fakeDb();await assert.rejects(startPaymentSession(db,env,"u",input,async()=>{throw new Error("timeout")}));
+ assert.equal((await handleTestWebhook(db,webhookEnv,raw,sign(raw),deps)).status,"fulfilled");
+ assert.equal(db.data.get("products/p").stock,3);
+});
+
+import {requestTestRefund,recoverTestRefund} from "./paymentRefunds.js";
+import {cancelOrder} from "./orders.js";
+const refundOwner={sub:"owner",email:"skmobileshoppyandelectronics@gmail.com",email_verified:true};
+const refundResult=(e,paymentId,amountPaise,receipt)=>({refundId:"rfnd_Test123",paymentId,amountPaise,receipt,status:"pending"});
+test("refund only for verified owner and captured test session, amount from receipt",async()=>{
+ const db=fakeDb();await capture(db);
+ await assert.rejects(requestTestRefund(db,env,{...refundOwner,email_verified:false},input.sessionId,never),/owner/);
+ const result=await requestTestRefund(db,env,refundOwner,input.sessionId,async(...args)=>refundResult(...args));
+ assert.equal(result.amountPaise,20000);assert.equal(result.status,"pending");
+ assert.deepEqual(await requestTestRefund(db,env,refundOwner,input.sessionId,never),result);
+ assert.equal((await fulfillCapturedTestOrder(db,env,"u",input)).status,"refund_pending");
+ assert.equal(db.data.get("products/p").stock,5);
+ const recovered=await recoverTestRefund(db,env,refundOwner,input.sessionId,async(...args)=>({...refundResult(...args),status:"processed"}));
+ assert.equal(recovered.status,"processed");
+ assert.equal((await fulfillCapturedTestOrder(db,env,"u",input)).status,"refund_processed");
+});
+test("fulfilled order must be cancelled before refund, stock restored once",async()=>{
+ const db=fakeDb();await capture(db);
+ const result=await fulfillCapturedTestOrder(db,env,"u",input);
+ await assert.rejects(requestTestRefund(db,env,refundOwner,input.sessionId,never),/Cancel eligible/);
+ await cancelOrder(db,"u",{orderId:result.orderId});
+ assert.equal(db.data.get("products/p").stock,5);
+ await requestTestRefund(db,env,refundOwner,input.sessionId,async(...args)=>({...refundResult(...args),status:"processed"}));
+ assert.equal(db.data.get("orders/"+result.orderId).paymentStatus,"Refunded");
+ assert.equal(db.data.get("products/p").stock,5);
+});
+test("refund timeout never retries POST, recovery uses original receipt",async()=>{
+ const db=fakeDb();await capture(db);
+ await assert.rejects(requestTestRefund(db,env,refundOwner,input.sessionId,async()=>{throw new Error("timeout")}),/timeout/);
+ assert.equal((await requestTestRefund(db,env,refundOwner,input.sessionId,never)).status,"creating");
+ assert.equal((await recoverTestRefund(db,env,refundOwner,input.sessionId,async()=>null)).status,"creating");
+ assert.equal((await recoverTestRefund(db,env,refundOwner,input.sessionId,async(...args)=>({...refundResult(...args),status:"processed"}))).status,"processed");
+});
+test("refund response mismatch cannot mark payment refunded",async()=>{
+ const db=fakeDb();await capture(db);
+ await assert.rejects(requestTestRefund(db,env,refundOwner,input.sessionId,async(...args)=>({...refundResult(...args),amountPaise:1})),/mismatch/);
+ assert.equal(db.data.get("paymentRefunds/pay_Test123").status,"creating");
+ await assert.rejects(requestTestRefund(db,{...env,BACKEND_ENV:"production"},refundOwner,input.sessionId,never));
+});
+
+const liveEnv={...env,BACKEND_ENV:"production",FIREBASE_PROJECT_ID:"gen-lang-client-0232823199",FIRESTORE_DATABASE:"ai-studio-android-skmobile-a123a057-4d09-88d8-cfb38e18df87",ENABLE_RAZORPAY_LIVE_API:"true",ENABLE_RAZORPAY_LIVE_CHECKOUT:"true",RAZORPAY_KEY_ID:"rzp_live_Mock123"};
+liveEnv.FIRESTORE_DATABASE="ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87";
+test("live pilot requires explicit activation, limits server-priced amount, isolates records and refunds",async()=>{
+ const db=fakeDb();
+ await assert.rejects(startPaymentSession(db,liveEnv,"u",input,never),/exceeds/);
+ db.data.get("products/p").price=5;
+ await assert.rejects(startPaymentSession(db,{...liveEnv,ENABLE_RAZORPAY_LIVE_CHECKOUT:"false"},"u",input,never),/disabled/);
+ const started=await startPaymentSession(db,liveEnv,"u",input,gateway);
+ assert.equal(started.testMode,false);assert.equal(started.amountPaise,1000);
+ await assert.rejects(startPaymentSession(db,env,"u",input,never),/unavailable/);
+ await recordCapturedPayment(db,liveEnv,"u",{sessionId:input.sessionId,paymentId:"pay_Test123"},verified);
+ const result=await fulfillCapturedTestOrder(db,liveEnv,"u",input);
+ assert.equal(result.testMode,false);assert.equal(result.orderId,"RZP-"+input.sessionId);
+ assert.equal(db.data.get("orders/"+result.orderId).paymentMethod,"Razorpay Online");
+ await cancelOrder(db,"u",{orderId:result.orderId});
+ const refund=await requestTestRefund(db,liveEnv,refundOwner,input.sessionId,async(...args)=>({...refundResult(...args),status:"processed"}));
+ assert.equal(refund.testMode,false);assert.equal(refund.status,"processed");
+ assert.equal(db.data.get("products/p").stock,5);
+});
