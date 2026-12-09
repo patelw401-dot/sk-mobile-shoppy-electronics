@@ -220,3 +220,26 @@ test('coupon endpoint respects production write gate',async()=>{
  const result=await worker.fetch(new Request('https://example.com/orders/offer',{method:'POST'}),{BACKEND_ENV:'production',ENABLE_PRODUCTION_ORDERS:'false'});
  assert.equal(result.status,503);
 });
+
+import {paymentPaths,paymentRoute} from "./paymentRoutes.js";
+const paymentEnv={BACKEND_ENV:"staging",FIREBASE_PROJECT_ID:"sk-mobile-staging",STAGING_FIREBASE_PROJECT_ID:"sk-mobile-staging",FIRESTORE_DATABASE:"(default)",ENABLE_STAGING_ORDERS:"true",ENABLE_RAZORPAY_TEST:"true",ENABLE_RAZORPAY_TEST_API:"true",RAZORPAY_KEY_ID:"rzp_test_Mock123",RAZORPAY_KEY_SECRET:"dummy-secret",RAZORPAY_TEST_UIDS:"approved",RAZORPAY_WEBHOOK_SECRET:"separate-dummy-webhook-secret"};
+const paymentReq=(path,body="{}")=>new Request("https://example.com"+path,{method:"POST",body});
+test("all payment routes disabled in production and by default",async()=>{
+ for(const path of paymentPaths)for(const override of [{BACKEND_ENV:"production"},{ENABLE_RAZORPAY_TEST_API:"false"},{ENABLE_STAGING_ORDERS:"false"},{FIREBASE_PROJECT_ID:"prod"}]){
+  assert.equal((await worker.fetch(paymentReq(path),{...paymentEnv,...override})).status,503);
+ }
+});
+test("customer payment routes require auth and test allowlist; refund requires verified owner",async()=>{
+ const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
+ const noDb=async()=>assert.fail("DB must not be opened");
+ for(const path of paymentPaths.filter(p=>!p.endsWith("webhook"))){
+  assert.equal((await worker.fetch(paymentReq(path),paymentEnv)).status,401);
+  assert.equal((await paymentRoute(paymentReq(path),paymentEnv,reply,{auth:async()=>({sub:"unapproved"}),firestore:noDb})).status,403);
+ }
+ assert.equal((await paymentRoute(paymentReq("/payments/test/start","x".repeat(65537)),paymentEnv,reply,{auth:async()=>({sub:"approved"}),firestore:noDb})).status,400);
+ assert.equal((await paymentRoute(paymentReq("/payments/test/start","null"),paymentEnv,reply,{auth:async()=>({sub:"approved"}),firestore:noDb})).status,400);
+});
+test("unsigned webhook rejected before database access",async()=>{
+ const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
+ assert.equal((await paymentRoute(paymentReq("/payments/test/webhook"),paymentEnv,reply,{firestore:async()=>assert.fail("DB must not be opened")})).status,401);
+});
