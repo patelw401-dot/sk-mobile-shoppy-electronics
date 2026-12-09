@@ -153,3 +153,43 @@ test("signed capture can reconcile a lost create response",async()=>{
  assert.equal((await handleTestWebhook(db,webhookEnv,raw,sign(raw),deps)).status,"fulfilled");
  assert.equal(db.data.get("products/p").stock,3);
 });
+
+import {requestTestRefund,recoverTestRefund} from "./paymentRefunds.js";
+import {cancelOrder} from "./orders.js";
+const refundOwner={sub:"owner",email:"skmobileshoppyandelectronics@gmail.com",email_verified:true};
+const refundResult=(e,paymentId,amountPaise,receipt)=>({refundId:"rfnd_Test123",paymentId,amountPaise,receipt,status:"pending"});
+test("refund only for verified owner and captured test session, amount from receipt",async()=>{
+ const db=fakeDb();await capture(db);
+ await assert.rejects(requestTestRefund(db,env,{...refundOwner,email_verified:false},input.sessionId,never),/owner/);
+ const result=await requestTestRefund(db,env,refundOwner,input.sessionId,async(...args)=>refundResult(...args));
+ assert.equal(result.amountPaise,20000);assert.equal(result.status,"pending");
+ assert.deepEqual(await requestTestRefund(db,env,refundOwner,input.sessionId,never),result);
+ assert.equal((await fulfillCapturedTestOrder(db,env,"u",input)).status,"refund_pending");
+ assert.equal(db.data.get("products/p").stock,5);
+ const recovered=await recoverTestRefund(db,env,refundOwner,input.sessionId,async(...args)=>({...refundResult(...args),status:"processed"}));
+ assert.equal(recovered.status,"processed");
+ assert.equal((await fulfillCapturedTestOrder(db,env,"u",input)).status,"refund_processed");
+});
+test("fulfilled order must be cancelled before refund, stock restored once",async()=>{
+ const db=fakeDb();await capture(db);
+ const result=await fulfillCapturedTestOrder(db,env,"u",input);
+ await assert.rejects(requestTestRefund(db,env,refundOwner,input.sessionId,never),/Cancel eligible/);
+ await cancelOrder(db,"u",{orderId:result.orderId});
+ assert.equal(db.data.get("products/p").stock,5);
+ await requestTestRefund(db,env,refundOwner,input.sessionId,async(...args)=>({...refundResult(...args),status:"processed"}));
+ assert.equal(db.data.get("orders/"+result.orderId).paymentStatus,"Refunded");
+ assert.equal(db.data.get("products/p").stock,5);
+});
+test("refund timeout never retries POST, recovery uses original receipt",async()=>{
+ const db=fakeDb();await capture(db);
+ await assert.rejects(requestTestRefund(db,env,refundOwner,input.sessionId,async()=>{throw new Error("timeout")}),/timeout/);
+ assert.equal((await requestTestRefund(db,env,refundOwner,input.sessionId,never)).status,"creating");
+ assert.equal((await recoverTestRefund(db,env,refundOwner,input.sessionId,async()=>null)).status,"creating");
+ assert.equal((await recoverTestRefund(db,env,refundOwner,input.sessionId,async(...args)=>({...refundResult(...args),status:"processed"}))).status,"processed");
+});
+test("refund response mismatch cannot mark payment refunded",async()=>{
+ const db=fakeDb();await capture(db);
+ await assert.rejects(requestTestRefund(db,env,refundOwner,input.sessionId,async(...args)=>({...refundResult(...args),amountPaise:1})),/mismatch/);
+ assert.equal(db.data.get("paymentRefunds/pay_Test123").status,"creating");
+ await assert.rejects(requestTestRefund(db,{...env,BACKEND_ENV:"production"},refundOwner,input.sessionId,never));
+});
