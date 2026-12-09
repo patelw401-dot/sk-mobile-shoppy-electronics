@@ -27,11 +27,22 @@ test('test-payment orders are gated, pending, and cannot cancel or advance befor
  await assert.rejects(createOrder(db,'u',req));
  const o=await createOrder(db,'u',req,{allowTestPayments:true});
  assert.equal(o.status,'Payment Pending');assert.equal(o.paymentStatus,'Pending');
+ assert.deepEqual(await createOrder(db,'u',req,{allowTestPayments:true}),o);
+ await assert.rejects(createOrder(db,'u',{...req,address:'Another address'},{allowTestPayments:true}),/match/);
+ await assert.rejects(createOrder(db,'u',{...req,items:[{id:'p',quantity:1}]},{allowTestPayments:true}),/match/);
  assert.equal(db.data.has('customers/u/notifications/SERVER_ORD_o_ORDER_PLACED'),false);
  await assert.rejects(createOrder(db,'u',input,{allowTestPayments:true}));
- await assert.rejects(cancelOrder(db,'u',{orderId:'o'}));
  await assert.rejects(updateOrderStatus(db,'owner',{orderId:'o',status:'Confirmed'},{email:'skmobileshoppyandelectronics@gmail.com',email_verified:true}),/Payment/);
  assert.equal(db.data.get('products/p').stock,3);
+ await cancelOrder(db,'u',{orderId:'o'});assert.equal(db.data.get('products/p').stock,5);
+});
+test('online cancellation fails closed once provider creation begins or payment succeeds',async()=>{
+ for(const payment of [{razorpayCreateState:'creating'},{razorpayCreateState:'created',razorpayOrderId:'order_abc'},{paymentStatus:'Paid'}]){
+  const db=fakeDb();await createOrder(db,'u',{...input,paymentMethod:'Razorpay Test'},{allowTestPayments:true});
+  Object.assign(db.data.get('orders/o'),payment);
+  await assert.rejects(cancelOrder(db,'u',{orderId:'o'}),/cancellation unavailable/);
+  assert.equal(db.data.get('products/p').stock,3);
+ }
 });
 test('payment routes fail closed for production, wrong project, live keys and missing authentication',async()=>{
  const staging={FIREBASE_PROJECT_ID:'sk-mobile-staging',STAGING_FIREBASE_PROJECT_ID:'sk-mobile-staging',FIRESTORE_DATABASE:'(default)',ENABLE_STAGING_ORDERS:'true',ENABLE_TEST_PAYMENTS:'true',RAZORPAY_KEY_ID:'rzp_test_abc',RAZORPAY_KEY_SECRET:'fake-secret'};

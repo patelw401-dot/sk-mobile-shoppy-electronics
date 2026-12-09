@@ -17,18 +17,37 @@ test('creation uses trusted total, saves one provider order and rejects other ow
  globalThis.fetch=async(_,o)=>{calls++;const request=JSON.parse(o.body);assert.equal(request.amount,10000);return Response.json({id:'order_abc',...request});};
  try{await assert.rejects(createTestPayment(d,'other',{orderId:'o'},env));const a=await createTestPayment(d,'u',{orderId:'o',amount:1},env);assert.equal(a.amount,10000);assert.deepEqual(await createTestPayment(d,'u',{orderId:'o'},env),a);assert.equal(calls,1);}finally{globalThis.fetch=old;}
 });
-test('ambiguous provider failure cannot create a duplicate',async()=>{
- const d=db();let calls=0;const old=globalThis.fetch;globalThis.fetch=async()=>{calls++;throw new Error('timeout');};
- try{await assert.rejects(createTestPayment(d,'u',{orderId:'o'},env));await assert.rejects(createTestPayment(d,'u',{orderId:'o'},env),/reconciliation/);assert.equal(calls,1);}finally{globalThis.fetch=old;}
+test('ambiguous provider failure never sends a duplicate creation',async()=>{
+ const d=db();let posts=0,gets=0;const old=globalThis.fetch;globalThis.fetch=async(_,options)=>{if(options.method==='POST'){posts++;throw new Error('timeout');}gets++;return Response.json({entity:'collection',count:0,items:[]});};
+ try{await assert.rejects(createTestPayment(d,'u',{orderId:'o'},env));await assert.rejects(createTestPayment(d,'u',{orderId:'o'},env),/reconciliation/);assert.equal(posts,1);assert.equal(gets,1);}finally{globalThis.fetch=old;}
+});
+test('lost creation response recovers only the exact matching provider order',async()=>{
+ const d=db();let request,posts=0;const old=globalThis.fetch;
+ globalThis.fetch=async(url,options)=>{if(options.method==='POST'){posts++;request=JSON.parse(options.body);throw new Error('response lost');}assert.match(url,/orders\?receipt=/);return Response.json({entity:'collection',count:2,items:[{id:'order_wrong',...request,receipt:request.receipt+'extra'},{id:'order_abc',...request}]});};
+ try{await assert.rejects(createTestPayment(d,'u',{orderId:'o'},env));assert.equal((await createTestPayment(d,'u',{orderId:'o'},env)).orderId,'order_abc');assert.equal(posts,1);assert.equal(d.data.get('orders/o').razorpayCreateState,'created');}finally{globalThis.fetch=old;}
+});
+test('recovery rejects ambiguous, truncated, or inconsistent responses',async()=>{
+ for(const variant of ['duplicate','truncated','badcount','wrongamount']) {
+  const d=db();let request;const old=globalThis.fetch;
+  globalThis.fetch=async(_,options)=>{if(options.method==='POST'){request=JSON.parse(options.body);throw new Error('response lost');}const item={id:'order_abc',...request};let items=[item];if(variant==='duplicate')items.push({...item,id:'order_other'});if(variant==='truncated')items=Array.from({length:100},()=>item);if(variant==='wrongamount')item.amount=1;return Response.json({entity:'collection',count:variant==='badcount'?2:items.length,items});};
+  try{await assert.rejects(createTestPayment(d,'u',{orderId:'o'},env));await assert.rejects(createTestPayment(d,'u',{orderId:'o'},env));assert.equal(d.data.get('orders/o').razorpayCreateState,'creating');}finally{globalThis.fetch=old;}
+ }
+});
+test('concurrent recovery accepts only the same finalized provider order',async()=>{
+ for(const same of [true,false]) {
+  const d=db();let request;const old=globalThis.fetch;
+  globalThis.fetch=async(_,options)=>{if(options.method==='POST'){request=JSON.parse(options.body);throw new Error('response lost');}Object.assign(d.data.get('orders/o'),{razorpayCreateState:'created',razorpayOrderId:same?'order_abc':'order_other'});return Response.json({entity:'collection',count:1,items:[{id:'order_abc',...request}]});};
+  try{await assert.rejects(createTestPayment(d,'u',{orderId:'o'},env));if(same)assert.equal((await createTestPayment(d,'u',{orderId:'o'},env)).orderId,'order_abc');else await assert.rejects(createTestPayment(d,'u',{orderId:'o'},env),/Order changed/);}finally{globalThis.fetch=old;}
+ }
 });
 test('valid signature and captured matching payment required; repeat is idempotent',async()=>{
  const d=db(),o=d.data.get('orders/o');Object.assign(o,{razorpayOrderId:'order_abc',razorpayCreateState:'created'});const sig=await signature();let calls=0;const old=globalThis.fetch;
- globalThis.fetch=async()=>{calls++;return Response.json({id:'pay_abc',order_id:'order_abc',amount:10000,currency:'INR',status:'captured',captured:true});};
+ globalThis.fetch=async()=>{calls++;return Response.json({id:'pay_abc',order_id:'order_abc',amount:10000,currency:'INR',status:'captured',captured:true,amount_refunded:0,refund_status:null});};
  try{await assert.rejects(verifyTestPayment(d,'u',{orderId:'o',paymentId:'pay_abc',signature:'0'.repeat(64)},env),/signature/);assert.equal(calls,0);assert.deepEqual(await verifyTestPayment(d,'u',{orderId:'o',paymentId:'pay_abc',signature:sig},env),{verified:true});assert.equal(o.paymentStatus,'Pending');assert.equal(d.data.get('orders/o').paymentStatus,'Paid');await verifyTestPayment(d,'u',{orderId:'o',paymentId:'pay_abc',signature:sig},env);assert.equal(calls,1);await assert.rejects(verifyTestPayment(d,'u',{orderId:'o',paymentId:'pay_other',signature:sig},env));}finally{globalThis.fetch=old;}
 });
 test('uncaptured, wrong amount, and production or live keys fail closed',async()=>{
- for(const change of [{status:'authorized',captured:false},{amount:1},{order_id:'order_wrong'},{currency:'USD'}]){
-  const d=db();Object.assign(d.data.get('orders/o'),{razorpayOrderId:'order_abc',razorpayCreateState:'created'});const old=globalThis.fetch;globalThis.fetch=async()=>Response.json({id:'pay_abc',order_id:'order_abc',amount:10000,currency:'INR',status:'captured',captured:true,...change});
+ for(const change of [{status:'authorized',captured:false},{amount:1},{order_id:'order_wrong'},{currency:'USD'},{amount_refunded:1,refund_status:'partial'},{amount_refunded:0,refund_status:'partial'},{amount_refunded:null},{refund_status:'full'}]){
+  const d=db();Object.assign(d.data.get('orders/o'),{razorpayOrderId:'order_abc',razorpayCreateState:'created'});const old=globalThis.fetch;globalThis.fetch=async()=>Response.json({id:'pay_abc',order_id:'order_abc',amount:10000,currency:'INR',status:'captured',captured:true,amount_refunded:0,refund_status:null,...change});
   try{await assert.rejects(verifyTestPayment(d,'u',{orderId:'o',paymentId:'pay_abc',signature:await signature()},env));assert.equal(d.data.get('orders/o').paymentStatus,'Pending');}finally{globalThis.fetch=old;}
  }
  for(const change of [{BACKEND_ENV:'production'},{RAZORPAY_KEY_ID:'rzp_live_abc'},{FIREBASE_PROJECT_ID:'other'},{ENABLE_TEST_PAYMENTS:'false'}]) await assert.rejects(createTestPayment(db(),'u',{orderId:'o'},{...env,...change}));
@@ -36,7 +55,7 @@ test('uncaptured, wrong amount, and production or live keys fail closed',async()
 test('order changes during verification cannot mark it paid',async()=>{
  for(const change of [{orderStatus:'Cancelled'},{total:1},{razorpayOrderId:'order_other'},{customerId:'other'}]){
   const d=db();Object.assign(d.data.get('orders/o'),{razorpayOrderId:'order_abc',razorpayCreateState:'created'});const old=globalThis.fetch;
-  globalThis.fetch=async()=>{Object.assign(d.data.get('orders/o'),change);return Response.json({id:'pay_abc',order_id:'order_abc',amount:10000,currency:'INR',status:'captured',captured:true});};
+  globalThis.fetch=async()=>{Object.assign(d.data.get('orders/o'),change);return Response.json({id:'pay_abc',order_id:'order_abc',amount:10000,currency:'INR',status:'captured',captured:true,amount_refunded:0,refund_status:null});};
   try{await assert.rejects(verifyTestPayment(d,'u',{orderId:'o',paymentId:'pay_abc',signature:await signature()},env));assert.equal(d.data.get('orders/o').paymentStatus,'Pending');}finally{globalThis.fetch=old;}
  }
 });

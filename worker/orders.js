@@ -22,7 +22,18 @@ export async function createOrder(db,uid,input,options={}){
  const requested=input.items.map(i=>{const key=id(i.id),q=i.quantity;if(!Number.isSafeInteger(q)||q<1||q>99)throw new Error("Invalid quantity");quantities.set(key,(quantities.get(key)||0)+q);return {id:key,quantity:q,color:text(i.color,80)}});
  return db.transaction(async get=>{
   const existing=await get("orders",orderId);
-  if(existing){const o=unpack(existing);if(o.customerId!==uid || (o.paymentMethod==='Razorpay Test')!==online)throw new Error("Order unavailable");return {writes:[],result:o}}
+  if(existing){
+   const o=unpack(existing);
+   if(o.customerId!==uid || (o.paymentMethod==='Razorpay Test')!==online)throw new Error("Order unavailable");
+   // A retry cannot silently reuse an online order for a different checkout.
+   if(online){
+    const original=Array.isArray(o.items)?o.items.map(i=>({id:i.id,quantity:i.quantity,color:i.color||''})):null;
+    if(JSON.stringify(original)!==JSON.stringify(requested) || o.customerName!==customerName || o.phone!==phone || o.address!==address ||
+       (o.pinCode||'')!==text(input.pinCode,12) || (o.city||'')!==text(input.city,100) || (o.state||'')!==text(input.state,100) ||
+       (o.deliveryMethod||'')!==text(input.deliveryMethod,140) || (o.notes||'')!==text(input.notes,800)) throw new Error('Checkout does not match original order');
+   }
+   return {writes:[],result:o};
+  }
   const products=new Map(),writes=[];
   for(const [key,q] of quantities){
    const doc=await get("products",key),p=unpack(doc);
@@ -53,9 +64,9 @@ export async function cancelOrder(db,uid,input,claims={}){
   }
   const status=o.orderStatus||o.status;
   if(status==="Cancelled")return {writes:[],result:{cancelled:true}};
-  // A provider payment can arrive after cancellation; refunds and reconciliation
-  // must be designed before online orders can be cancelled safely.
-  if(o.paymentMethod==='Razorpay Test')throw new Error('Online order cancellation unavailable');
+  // Once provider creation starts, a late payment is possible. Before the
+  // claim, transaction conflicts protect cancellation against a concurrent claim.
+  if(o.paymentMethod==='Razorpay Test' && (o.razorpayCreateState || o.razorpayOrderId || o.paymentStatus!=='Pending'))throw new Error('Online order cancellation unavailable');
   if(status==="Delivered")throw new Error("Delivered order");
   const writes=[],quantities=new Map();
   if(o.stockDeducted===true){

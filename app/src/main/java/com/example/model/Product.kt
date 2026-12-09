@@ -267,13 +267,8 @@ data class ShopOrder(
     val customerId: String get() = if (customerUid.isNotBlank()) customerUid else "CUST-${customerName.hashCode().let { if (it < 0) -it else it }}"
     val phone: String get() = mobileNumber
     val deliveryMethod: String get() = deliveryOption
-    val paymentStatus: String get() = if (transactionStatus.isNotBlank()) {
-        transactionStatus
-    } else if (paymentMethod == "Cash on Delivery" && status != "Delivered") {
-        "Pending"
-    } else {
-        "Paid"
-    }
+    // Delivery and the selected payment method do not prove payment.
+    val paymentStatus: String get() = transactionStatus.ifBlank { if (isCancelled) "Cancelled" else "Pending" }
     val orderStatus: String get() = status
     val deliveryCharge: Int get() = deliveryFee
     val total: Int get() = totalAmount
@@ -282,3 +277,4 @@ data class ShopOrder(
     val isCancelled: Boolean get() = trackingStage == OrderTrackingStage.CANCELLED
     val isDelivered: Boolean get() = trackingStage == OrderTrackingStage.DELIVERED
 }
+

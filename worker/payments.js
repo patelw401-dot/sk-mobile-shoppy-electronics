@@ -35,16 +35,30 @@ export async function createTestPayment(db, uid, input, env) {
   eligible(order, uid);
   if (order.razorpayOrderId) return {writes:[],result:{existing:true,id:order.razorpayOrderId,amount:order.total*100}};
   // An ambiguous provider response requires reconciliation, never a blind retry.
+  if (order.razorpayCreateState === 'creating' && order.razorpayReceipt === receipt) return {writes:[],result:{recover:true,amount:order.total*100}};
   if (order.razorpayCreateState) throw new Error('Payment creation requires reconciliation');
   return {writes:[patch(db.name('orders',orderId),{razorpayCreateState:'creating',razorpayReceipt:receipt})],result:{existing:false,amount:order.total*100}};
  });
  if (claim.existing) return {orderId:claim.id,amount:claim.amount,currency:'INR',keyId:env.RAZORPAY_KEY_ID};
- const created = await provider(env,'orders',{method:'POST',body:JSON.stringify({amount:claim.amount,currency:'INR',receipt})});
+ let created;
+ if (claim.recover) {
+  // Provider search is a substring search. Match the complete receipt, and
+  // fail closed for truncated, inconsistent or ambiguous result sets.
+  const response = await provider(env,'orders?receipt='+encodeURIComponent(receipt)+'&count=100&skip=0');
+  if (response.entity !== 'collection' || !Array.isArray(response.items) || response.count !== response.items.length || response.items.length >= 100) throw new Error('Payment creation requires reconciliation');
+  const matches=response.items.filter(item=>item?.receipt===receipt);
+  if (matches.length!==1) throw new Error('Payment creation requires reconciliation');
+  created=matches[0];
+ } else {
+  created=await provider(env,'orders',{method:'POST',body:JSON.stringify({amount:claim.amount,currency:'INR',receipt})});
+ }
  if (!/^order_[A-Za-z0-9]+$/.test(created.id || '') || created.amount !== claim.amount || created.currency !== 'INR' || created.receipt !== receipt) throw new Error('Invalid provider response');
  await db.transaction(async get => {
   const doc=await get('orders',orderId), order=doc && unpack(doc);
   eligible(order,uid);
-  if (order.razorpayCreateState !== 'creating' || order.razorpayReceipt !== receipt || order.total*100 !== claim.amount) throw new Error('Order changed');
+  if (order.razorpayReceipt !== receipt || order.total*100 !== claim.amount) throw new Error('Order changed');
+  if (order.razorpayCreateState === 'created' && order.razorpayOrderId === created.id) return {writes:[],result:true};
+  if (order.razorpayCreateState !== 'creating' || order.razorpayOrderId) throw new Error('Order changed');
   return {writes:[patch(db.name('orders',orderId),{razorpayOrderId:created.id,razorpayCreateState:'created'})],result:true};
  });
  return {orderId:created.id,amount:claim.amount,currency:'INR',keyId:env.RAZORPAY_KEY_ID};
@@ -68,7 +82,9 @@ export async function verifyTestPayment(db, uid, input, env) {
  const signature=Uint8Array.from(input.signature.match(/../g),x=>parseInt(x,16));
  if (!await crypto.subtle.verify('HMAC',key,signature,new TextEncoder().encode(snapshot.id+'|'+input.paymentId))) throw new Error('Invalid signature');
  const payment=await provider(env,'payments/'+input.paymentId);
- if(payment.id!==input.paymentId || payment.order_id!==snapshot.id || payment.amount!==snapshot.amount || payment.currency!=='INR' || payment.status!=='captured' || payment.captured!==true) throw new Error('Payment not captured');
+ // A partially refunded payment can still have status `captured`. Fail closed
+ // when refund fields are absent or indicate any refund/reconciliation.
+ if(payment.id!==input.paymentId || payment.order_id!==snapshot.id || payment.amount!==snapshot.amount || payment.currency!=='INR' || payment.status!=='captured' || payment.captured!==true || payment.amount_refunded!==0 || payment.refund_status!==null) throw new Error('Payment not captured in full');
  return db.transaction(async get=>{
   const doc=await get('orders',input.orderId), order=doc && unpack(doc);
   if (!order || order.customerId!==uid || order.paymentMethod!=='Razorpay Test') throw new Error('Order unavailable');
