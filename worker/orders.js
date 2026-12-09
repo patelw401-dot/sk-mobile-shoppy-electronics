@@ -4,7 +4,7 @@ const id=v=>{if(typeof v!=="string"||! /^[\w.-]{1,128}$/.test(v)||v==="."||v==="
 const text=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
 const patch=(name,data)=>({update:{name,fields:fields(data)},updateMask:{fieldPaths:Object.keys(data)},currentDocument:{exists:true}});
 // Separate trusted IDs avoid collisions with legacy client-generated notifications.
-const orderNotification=(db,uid,orderId,status,now,order)=>{
+export const orderNotification=(db,uid,orderId,status,now,order)=>{
  const items=Array.isArray(order?.items)?order.items:[];
  const names=items.slice(0,3).map(i=>text(i.name,100)||"Product").join(", ");
  const quantity=items.reduce((sum,i)=>sum+(Number.isSafeInteger(i.quantity)&&i.quantity>0?i.quantity:0),0);
@@ -53,13 +53,14 @@ export async function cancelOrder(db,uid,input,claims={}){
   const status=o.orderStatus||o.status;
   if(status==="Cancelled")return {writes:[],result:{cancelled:true}};
   if(status==="Delivered")throw new Error("Delivered order");
+  if(o.paymentGatewayRef && ["Shipped","Shipped / Out for Delivery"].includes(status))throw new Error("Online order already shipped; manual return required");
   const writes=[],quantities=new Map();
   if(o.stockDeducted===true){
    for(const i of o.items){const k=id(i.id);if(!Number.isSafeInteger(i.quantity)||i.quantity<1)throw new Error("Invalid stored quantity");quantities.set(k,(quantities.get(k)||0)+i.quantity)}
    for(const [k,q] of quantities){const p=await get("products",k);if(!p)throw new Error("Missing product");const stock=unpack(p).stock;if(!Number.isSafeInteger(stock)||stock<0||!Number.isSafeInteger(stock+q))throw new Error("Invalid stock");writes.push(patch(db.name("products",k),{stock:stock+q,inStock:true}))}
   }
   const now = Date.now();
-  const update = patch(db.name("orders", key), {orderStatus:"Cancelled",status:"Cancelled",cancellationReason:reason,updatedAt:now,stockDeducted:false});
+  const update = patch(db.name("orders", key), {orderStatus:"Cancelled",status:"Cancelled",cancellationReason:reason,updatedAt:now,stockDeducted:false,...(o.paymentGatewayRef&&o.paymentStatus==="Paid"?{paymentStatus:"Refund Required"}:{})});
   appendHistory(update, doc, {status:"Cancelled",timestamp:now,note:reason,updatedBy:admin?"Admin":"Customer"});
   writes.push(update);
   writes.push(orderNotification(db,o.customerId,key,"Cancelled",now,o));
