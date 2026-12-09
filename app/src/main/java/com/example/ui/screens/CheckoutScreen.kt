@@ -84,6 +84,7 @@ fun CheckoutScreen(
     onTestPayment: ((org.json.JSONObject, Long) -> Unit)? = null,
     onRecoverTestPayment: (() -> Unit)? = null
 ) {
+    val onlinePaymentLabel = if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Razorpay Online (TEST)" else "Razorpay Online"
     val context = androidx.compose.ui.platform.LocalContext.current
     val offerStore = remember(context) { com.example.data.firebase.OfferBannerStore(context.applicationContext) }
     var offers by remember { mutableStateOf(emptyList<com.example.model.OfferBanner>()) }
@@ -353,7 +354,7 @@ fun CheckoutScreen(
                         )
 
                         Text(
-                            text = if (onTestPayment != null) "TEST payment only; no real money" else "Select payment method",
+                            text = if (onTestPayment != null && com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "TEST payment only; no real money" else "Select payment method",
                             fontSize = 11.sp,
                             color = TextSecondary
                         )
@@ -362,7 +363,7 @@ fun CheckoutScreen(
 
                         val paymentMethods = listOf(
                             Triple("Cash on Delivery", "Pay cash or scan UPI QR upon doorstep delivery in Udgir", Icons.Default.Money)
-                        ) + if (onTestPayment != null) listOf(Triple("Razorpay Online (TEST)", "Test checkout - no real money", Icons.Default.CreditCard)) else emptyList()
+                        ) + if (onTestPayment != null) listOf(Triple(onlinePaymentLabel, if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Test checkout - no real money" else "Available only after store activation", Icons.Default.CreditCard)) else emptyList()
 
                         paymentMethods.forEach { (name, note, icon) ->
                             Row(
@@ -399,7 +400,7 @@ fun CheckoutScreen(
             }
 
             if (onRecoverTestPayment != null) item {
-                Button(onClick = onRecoverTestPayment, enabled = !isSubmitting && isCustomerAuthenticated, modifier = Modifier.fillMaxWidth()) { Text("Recover Test Payment") }
+                Button(onClick = onRecoverTestPayment, enabled = !isSubmitting && isCustomerAuthenticated, modifier = Modifier.fillMaxWidth()) { Text("Recover Payment") }
             }
             if (onPlaceOfferOrder != null) item {
                 OutlinedTextField(value = coupon, onValueChange = { coupon = it.take(40) }, label = { Text("Offer coupon code") }, singleLine = true, enabled = !isSubmitting, modifier = Modifier.fillMaxWidth(), colors = darkOutlinedTextFieldColors())
@@ -543,7 +544,7 @@ fun CheckoutScreen(
                         addressError = !isAddressValid
 
                         if (isNameValid && isPhoneValid && isAddressValid) {
-                            if (selectedPaymentMethod == "Razorpay Online (TEST)") {
+                            if (selectedPaymentMethod == onlinePaymentLabel) {
                                 val items = org.json.JSONArray()
                                 cartItems.forEach { item -> items.put(org.json.JSONObject().put("id", item.product.id).put("quantity", item.quantity).put("color", item.selectedColor)) }
                                 val payload = org.json.JSONObject().put("customerName", name.trim()).put("phone", phone.trim()).put("address", address.trim()).put("city", city.trim()).put("state", state.trim()).put("pinCode", pinCode.trim()).put("deliveryMethod", selectedDeliveryOption).put("items", items)
@@ -580,7 +581,7 @@ fun CheckoutScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Placing Order...", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
                     } else {
-                        Text(if (selectedPaymentMethod == "Razorpay Online (TEST)") "Pay / Resume Test" else "Place Order", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+                        Text(if (selectedPaymentMethod == onlinePaymentLabel) "Pay / Resume" else "Place Order", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
                     }
                 }
             }
