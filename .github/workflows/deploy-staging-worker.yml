@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/feature/cloudflare-backend'
+    if: github.ref == 'refs/heads/feature/cloudflare-backend' || github.ref == 'refs/heads/feature/razorpay-test-integration'
     runs-on: ubuntu-latest
     concurrency:
       group: deploy-staging-worker
@@ -30,3 +30,5 @@ jobs:
           --name sk-mobile-shoppy-electronics
           --keep-vars
           --var ENABLE_STAGING_ORDERS:true
+          --var ENABLE_RAZORPAY_TEST:false
+          --var ENABLE_RAZORPAY_TEST_API:false
