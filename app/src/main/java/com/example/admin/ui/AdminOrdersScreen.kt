@@ -283,6 +283,35 @@ fun AdminOrdersScreen(
                     Text(text = "Option: ${o.deliveryOption}", fontSize = 12.sp, color = LightTextSecondary)
                     AdminDeliverySchedule(o, onBusy = { savingSchedule = it })
                     Text(text = "Payment: ${o.paymentMethod} (${o.paymentStatus})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = LightTextPrimary)
+                    if (o.paymentGatewayRef.startsWith("pay_")) {
+                        Text("Transaction: " + o.paymentGatewayRef, fontSize = 11.sp, color = LightTextSecondary)
+                        val prefix = if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "TEST-RZP-" else "RZP-"
+                        if (o.orderId.startsWith(prefix) && o.isCancelled && com.example.BuildConfig.ORDER_API.isNotBlank()) {
+                            var refundBusy by remember(o.orderId) { mutableStateOf(false) }
+                            var refundInfo by remember(o.orderId) { mutableStateOf("") }
+                            val sessionId = o.orderId.removePrefix(prefix)
+                            fun refundAction(action: String) {
+                                if (refundBusy) return
+                                refundBusy = true
+                                scope.launch {
+                                    try {
+                                        val client = com.example.payment.service.RazorpayTestClient(context)
+                                        val result = client.call(action, org.json.JSONObject().put("sessionId", sessionId))
+                                        refundInfo = "Refund: " + result.getString("status") + " " + result.optString("refundId")
+                                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                    catch (e: Exception) { refundInfo = "Refund not confirmed. Check status before retrying." }
+                                    finally { refundBusy = false }
+                                }
+                            }
+                            OutlinedButton(enabled = !refundBusy, onClick = {
+                                android.app.AlertDialog.Builder(context).setTitle("Full refund")
+                                    .setMessage("Return the verified payment to its original payment method? " + formatInr(o.totalAmount))
+                                    .setNegativeButton("Cancel", null).setPositiveButton("Request refund") { _, _ -> refundAction("refund") }.show()
+                            }) { Text("Request Full Refund") }
+                            OutlinedButton(enabled = !refundBusy, onClick = { refundAction("refund-status") }) { Text("Check Refund Status") }
+                            if (refundInfo.isNotBlank()) Text(refundInfo, fontSize = 11.sp, color = LightTextPrimary)
+                        }
+                    }
                     Text(text = "Current Status: ${o.status}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ShopPrimaryBlue)
 
                     if (!o.cancellationReason.isNullOrBlank()) {
