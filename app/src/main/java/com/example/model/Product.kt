@@ -92,7 +92,8 @@ data class Product(
     val spinImages: List<String> = emptyList(),
     val featured: Boolean = isFeatured,
     val active: Boolean = true,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val showOriginalBadge: Boolean = false
 ) {
     val primaryImage: String
         get() = if (imageUrl.isNotBlank()) imageUrl else (images.firstOrNull() ?: "")
