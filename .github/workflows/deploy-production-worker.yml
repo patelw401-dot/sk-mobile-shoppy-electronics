@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/feature/cloudflare-backend' || github.ref == 'refs/heads/feature/offer-marketing-manager' || github.ref == 'refs/heads/feature/background-push-notifications'
+    if: github.ref == 'refs/heads/feature/cloudflare-backend' || github.ref == 'refs/heads/feature/offer-marketing-manager' || github.ref == 'refs/heads/feature/background-push-notifications' || github.ref == 'refs/heads/feature/razorpay-test-integration'
     runs-on: ubuntu-latest
     concurrency:
       group: deploy-production-worker
@@ -55,3 +55,15 @@ jobs:
           grep -Fx 'ENABLE_PRODUCTION_ORDERS = "true"' worker/wrangler.push-candidate.toml
           printf '\nENABLE_BACKGROUND_PUSH = "true"\n' >> worker/wrangler.push-candidate.toml
           npx --yes wrangler@4 versions upload --config worker/wrangler.push-candidate.toml --name sk-mobile-production --keep-vars --message "Background Push candidate"
+
+      - name: Upload payment candidate without switching live traffic
+        if: github.ref == 'refs/heads/feature/razorpay-test-integration'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          sed 's/^ENABLE_PRODUCTION_ORDERS = "false"$/ENABLE_PRODUCTION_ORDERS = "true"/' worker/wrangler.production.toml > worker/wrangler.payment-candidate.toml
+          grep -Fx 'ENABLE_RAZORPAY_LIVE_API = "false"' worker/wrangler.payment-candidate.toml
+          grep -Fx 'ENABLE_RAZORPAY_LIVE_CHECKOUT = "false"' worker/wrangler.payment-candidate.toml
+          npx --yes wrangler@4 versions upload --config worker/wrangler.payment-candidate.toml --name sk-mobile-production --keep-vars --var ENABLE_RAZORPAY_LIVE_API:false --var ENABLE_RAZORPAY_LIVE_CHECKOUT:false --message "Razorpay candidate - disabled"
