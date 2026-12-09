@@ -61,7 +61,7 @@ export async function recordCapturedPayment(db,env,uid,input,verify=verifyTestGa
  assertRazorpayTestConfig(env);requireId(uid);
  const id=sessionId(input.sessionId);
  const s=await db.transaction(async get=>({writes:[],result:owned(await get(collection,id),uid)}));
- if(s.status==="captured_pending_fulfillment"){
+ if(["captured_pending_fulfillment","fulfilled"].includes(s.status)){
   if(s.paymentId!==input.paymentId)throw new Error("Payment already recorded");
   return {sessionId:id,status:s.status,testMode:true};
  }
@@ -71,7 +71,7 @@ export async function recordCapturedPayment(db,env,uid,input,verify=verifyTestGa
  return db.transaction(async get=>{
   const current=owned(await get(collection,id),uid);
   const payment=await get("paymentReceipts",confirmed.paymentId);
-  if(current.status==="captured_pending_fulfillment"&&current.paymentId===confirmed.paymentId&&payment&&unpack(payment).sessionId===id)return {writes:[],result:{sessionId:id,status:current.status,testMode:true}};
+  if(["captured_pending_fulfillment","fulfilled"].includes(current.status)&&current.paymentId===confirmed.paymentId&&payment&&unpack(payment).sessionId===id)return {writes:[],result:{sessionId:id,status:current.status,testMode:true}};
   if(current.status!=="ready"||current.gatewayOrderId!==confirmed.gatewayOrderId||current.amountPaise!==confirmed.amountPaise||payment)throw new Error("Payment state conflict");
   const now=Date.now(),status="captured_pending_fulfillment";
   return {writes:[patch(db,id,{status,paymentId:confirmed.paymentId,capturedAt:now,updatedAt:now}),{update:{name:db.name("paymentReceipts",confirmed.paymentId),fields:fields({sessionId:id,customerId:uid,gatewayOrderId:current.gatewayOrderId,amountPaise:current.amountPaise,currency:"INR",testMode:true,capturedAt:now})},currentDocument:{exists:false}}],result:{sessionId:id,status,testMode:true}};
