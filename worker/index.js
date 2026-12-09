@@ -1,3 +1,4 @@
+import {paymentPaths,paymentRoute} from "./paymentRoutes.js";
 import {verifyFirebaseToken} from "./auth.js";
 import {createRepair,updateRepairStatus} from "./repairs.js";
 import {firestore} from "./firestore.js";
@@ -17,6 +18,7 @@ export default {
    return new Response(null,{status:204,headers:{...headers,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Max-Age":"600"}});
   }
   const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
+  if(paymentPaths.includes(url.pathname))return paymentRoute(request,env,reply);
   if(request.method==="GET" && url.pathname==="/health")return reply({status:"development",ready:false});
   if(request.method==="GET" && url.pathname==="/firebase-check"){
    const secret=production?env.PRODUCTION_DIAGNOSTIC_TOKEN:env.STAGING_DIAGNOSTIC_TOKEN;
