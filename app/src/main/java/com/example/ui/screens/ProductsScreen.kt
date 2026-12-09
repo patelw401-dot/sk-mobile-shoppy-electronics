@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -88,7 +91,8 @@ fun ProductsScreen(
     modifier: Modifier = Modifier,
     homeSectionTitle: String? = null,
     homeSectionProductIds: List<String>? = null,
-    onClearHomeSection: () -> Unit = {}
+    onClearHomeSection: () -> Unit = {},
+    headerVisible: Boolean = true
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
 
@@ -166,7 +170,8 @@ fun ProductsScreen(
             .background(com.example.ui.theme.BlackBackground)
             .testTag("products_catalog_screen")
     ) {
-        // Top Action Bar
+        // The shared scroll controller collapses both customer headers.
+        AnimatedVisibility(visible = headerVisible || sortedProducts.isEmpty(), enter = expandVertically(), exit = shrinkVertically()) {
         Surface(
             color = com.example.ui.theme.BlackSurface,
             border = androidx.compose.foundation.BorderStroke(1.dp, com.example.ui.theme.BlackBorder),
@@ -393,6 +398,8 @@ fun ProductsScreen(
                     }
                 }
             }
+        }
+
         }
 
         // Product Grid Content
