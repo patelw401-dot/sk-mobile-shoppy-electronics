@@ -65,3 +65,23 @@ export async function listCapturedTestPayments(env,orderId,transport=fetch){
   if(!Array.isArray(result.items))throw new Error("Invalid gateway payments response");
   return result.items.filter(p=>p.status==="captured"&&p.captured===true&&p.order_id===orderId&&validId(p.id,"pay")).map(p=>p.id);
 }
+
+function validateRefund(r,paymentId,amount,receipt){
+ if(!validId(r?.id,"rfnd")||r.payment_id!==paymentId||r.amount!==amount||r.currency!=="INR"||r.receipt!==receipt||!["pending","processed","failed"].includes(r.status))throw new Error("Unexpected refund response");
+ return {refundId:r.id,paymentId,amountPaise:amount,receipt,status:r.status};
+}
+export async function createTestFullRefund(env,paymentId,amount,receipt,transport=fetch){
+ assertRazorpayTestConfig(env);
+ if(!validId(paymentId,"pay")||!validAmount(amount)||typeof receipt!=="string"||! /^[A-Za-z0-9_-]{1,40}$/.test(receipt))throw new Error("Invalid refund request");
+ const r=await api(env,"payments/"+paymentId+"/refund",{amount,receipt,speed:"normal"},transport);
+ return validateRefund(r,paymentId,amount,receipt);
+}
+export async function findTestFullRefund(env,paymentId,amount,receipt,transport=fetch){
+ assertRazorpayTestConfig(env);
+ if(!validId(paymentId,"pay")||!validAmount(amount)||typeof receipt!=="string"||! /^[A-Za-z0-9_-]{1,40}$/.test(receipt))throw new Error("Invalid refund lookup");
+ const result=await api(env,"payments/"+paymentId+"/refunds?count=100",undefined,transport);
+ if(!Array.isArray(result.items))throw new Error("Invalid refund lookup response");
+ const matches=result.items.filter(r=>r.receipt===receipt);
+ if(matches.length>1)throw new Error("Multiple refunds require reconciliation");
+ return matches.length?validateRefund(matches[0],paymentId,amount,receipt):null;
+}
