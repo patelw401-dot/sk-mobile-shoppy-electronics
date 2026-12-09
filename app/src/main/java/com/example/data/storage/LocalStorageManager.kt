@@ -488,6 +488,7 @@ class LocalStorageManager(private val context: Context? = null) {
         obj.put("hasWarranty", p.hasWarranty)
         obj.put("warrantyDuration", p.warrantyDuration)
         obj.put("warrantyDescription", p.warrantyDescription)
+        obj.put("showOriginalBadge", p.showOriginalBadge)
         obj.put("hasReturnPolicy", p.hasReturnPolicy)
         obj.put("returnTitle", p.returnTitle)
         obj.put("returnDescription", p.returnDescription)
@@ -562,6 +563,7 @@ class LocalStorageManager(private val context: Context? = null) {
             hasWarranty = obj.optBoolean("hasWarranty", false),
             warrantyDuration = obj.optString("warrantyDuration", ""),
             warrantyDescription = obj.optString("warrantyDescription", ""),
+            showOriginalBadge = obj.optBoolean("showOriginalBadge", false),
             hasReturnPolicy = obj.optBoolean("hasReturnPolicy", true),
             returnTitle = obj.optString("returnTitle", "7-Day Return").ifBlank { "7-Day Return" },
             returnDescription = obj.optString("returnDescription", "Hassle-free replacement at Udgir counter").ifBlank { "Hassle-free replacement at Udgir counter" },
