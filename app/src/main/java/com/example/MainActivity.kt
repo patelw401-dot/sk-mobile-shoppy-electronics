@@ -95,28 +95,30 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
     }
 
     private fun showTestResult(id: String, result: JSONObject) {
-        check(result.optBoolean("testMode") && result.optString("sessionId") == id)
+        check(result.has("testMode") && result.optBoolean("testMode") == testClient.testMode && result.optString("sessionId") == id)
         when (result.optString("status")) {
             "fulfilled" -> {
                 testClient.clearFulfilled(id, result)
-                testNotice("Test payment verified", "Test order " + result.getString("orderId") + " created. View My Orders. Cart remains unchanged; do not submit it again unless intended.")
+                testNotice("Payment verified", "Order " + result.getString("orderId") + " created. View My Orders. Cart remains unchanged; do not submit it again unless intended.")
             }
-            "ready" -> testNotice("No captured payment yet", "You can resume the same test checkout with the original cart and details.")
+            "ready" -> testNotice("No captured payment yet", "You can resume the same checkout with the original cart and details.")
             "creating" -> testNotice("Payment session pending", "Do not start a new payment. Existing gateway session needs reconciliation.")
-            else -> testNotice("Payment status: " + result.optString("status"), "Do not pay again. Recover the existing test payment or contact the store owner.")
+            else -> testNotice("Payment status: " + result.optString("status"), "Do not pay again. Recover the existing payment or contact the store owner.")
         }
     }
 
     fun startTestCheckout(payload: JSONObject, expectedPaise: Long) {
-        if (BuildConfig.STAGING_ORDER_API.isBlank() || testPaymentBusy) return
+        if (BuildConfig.ORDER_API.isBlank() || testPaymentBusy) return
         testPaymentBusy = true
         lifecycleScope.launch {
             try {
+                val available = testClient.call("availability", JSONObject())
+                check(available.has("testMode") && available.optBoolean("testMode") == testClient.testMode && available.optBoolean("checkoutEnabled")) { "Online checkout is not enabled." }
                 val id = testClient.sessionFor(payload)
                 val user = checkNotNull(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser).uid
                 val result = testClient.call("start", JSONObject(payload.toString()).put("sessionId", id))
                 check(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == user)
-                check(result.optBoolean("testMode") && result.optString("sessionId") == id)
+                check(result.has("testMode") && result.optBoolean("testMode") == testClient.testMode && result.optString("sessionId") == id)
                 if (result.optString("status") != "ready") {
                     showTestResult(id, testClient.call("recover", JSONObject().put("sessionId", id)))
                     return@launch
@@ -124,14 +126,14 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                 val key = result.getString("clientKeyId")
                 val gatewayId = result.getString("gatewayOrderId")
                 val amount = result.getLong("amountPaise")
-                check(key.matches(Regex("rzp_test_[A-Za-z0-9]+")) && gatewayId.matches(Regex("order_[A-Za-z0-9]+")))
+                check(key.matches(Regex(if (testClient.testMode) "rzp_test_[A-Za-z0-9]+" else "rzp_live_[A-Za-z0-9]+")) && gatewayId.matches(Regex("order_[A-Za-z0-9]+")))
                 check(result.getString("currency") == "INR" && amount == expectedPaise && amount >= 100L) { "Server total differs. Do not pay; contact owner to reconcile this session." }
                 checkoutOwner = user
                 checkoutSession = id
                 val checkout = Checkout()
                 checkout.setKeyID(key)
-                checkout.open(this@MainActivity, JSONObject().put("name", "SK Mobile - TEST")
-                    .put("description", "Test payment only - no real charge")
+                checkout.open(this@MainActivity, JSONObject().put("name", if (testClient.testMode) "SK Mobile - TEST" else "SK Mobile Shoppy and Electronics")
+                    .put("description", if (testClient.testMode) "Test payment only - no real charge" else "Online order payment")
                     .put("order_id", gatewayId).put("currency", "INR").put("amount", amount)
                     .put("retry", JSONObject().put("enabled", false)))
                 return@launch
@@ -139,7 +141,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
             catch (e: Exception) {
                 checkoutOwner = null
                 checkoutSession = null
-                testNotice("Test checkout not started", "Check test configuration or recover the existing session. No order has been confirmed by the app.")
+                testNotice("Online checkout unavailable", "Check payment activation or recover the existing session. No order has been confirmed by the app.")
             } finally {
                 if (checkoutSession == null) testPaymentBusy = false
             }
@@ -147,7 +149,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
     }
 
     fun recoverTestCheckout() {
-        if (BuildConfig.STAGING_ORDER_API.isBlank() || testPaymentBusy) return
+        if (BuildConfig.ORDER_API.isBlank() || testPaymentBusy) return
         testPaymentBusy = true
         lifecycleScope.launch {
             try {
@@ -167,7 +169,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         checkoutSession = null
         if (id == null || owner == null || com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid != owner) {
             testPaymentBusy = false
-            testNotice("Payment verification needed", "Sign into the original test account and use Recover Test Payment.")
+            testNotice("Payment verification needed", "Sign into the original account and use Recover Payment.")
             return
         }
         testPaymentBusy = true
@@ -189,7 +191,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         checkoutOwner = null
         checkoutSession = null
         testPaymentBusy = false
-        testNotice("Test checkout closed or failed", "No order confirmed by the app. Recover Test Payment before resuming the same checkout.")
+        testNotice("Checkout closed or failed", "No order confirmed by the app. Recover Test Payment before resuming the same checkout.")
     }
 
     private val pushPermission = registerForActivityResult(
@@ -562,10 +564,10 @@ private fun SKMobileMainContent(
                             isCustomerAuthenticated = shopUiState.isCustomerAuthenticated,
                             onSignInRequired = { shopViewModel.setLoginSheetVisible(true) },
                             isSubmitting = shopUiState.isSubmittingOrder || (context as? MainActivity)?.testPaymentBusy == true,
-                            onTestPayment = if (BuildConfig.STAGING_ORDER_API.isNotBlank() && context is MainActivity) {
+                            onTestPayment = if (BuildConfig.ORDER_API.isNotBlank() && context is MainActivity) {
                                 { payload, amount -> context.startTestCheckout(payload, amount) }
                             } else null,
-                            onRecoverTestPayment = if (BuildConfig.STAGING_ORDER_API.isNotBlank() && context is MainActivity) {
+                            onRecoverTestPayment = if (BuildConfig.ORDER_API.isNotBlank() && context is MainActivity) {
                                 { context.recoverTestCheckout() }
                             } else null,
                             onPlaceOrder = { name, phone, address, city, state, pin, delivery, payment ->
