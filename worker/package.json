@@ -1,1 +1,1 @@
-{"private":true,"type":"module","scripts":{"test":"node --test backend.test.mjs push.test.mjs razorpay.test.mjs"}}
+{"private":true,"type":"module","scripts":{"test":"node --test backend.test.mjs push.test.mjs razorpay.test.mjs paymentSessions.test.mjs"}}
