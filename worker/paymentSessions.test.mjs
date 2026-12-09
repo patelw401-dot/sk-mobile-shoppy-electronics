@@ -193,3 +193,23 @@ test("refund response mismatch cannot mark payment refunded",async()=>{
  assert.equal(db.data.get("paymentRefunds/pay_Test123").status,"creating");
  await assert.rejects(requestTestRefund(db,{...env,BACKEND_ENV:"production"},refundOwner,input.sessionId,never));
 });
+
+const liveEnv={...env,BACKEND_ENV:"production",FIREBASE_PROJECT_ID:"gen-lang-client-0232823199",FIRESTORE_DATABASE:"ai-studio-android-skmobile-a123a057-4d09-88d8-cfb38e18df87",ENABLE_RAZORPAY_LIVE_API:"true",ENABLE_RAZORPAY_LIVE_CHECKOUT:"true",RAZORPAY_KEY_ID:"rzp_live_Mock123"};
+liveEnv.FIRESTORE_DATABASE="ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87";
+test("live pilot requires explicit activation, limits server-priced amount, isolates records and refunds",async()=>{
+ const db=fakeDb();
+ await assert.rejects(startPaymentSession(db,liveEnv,"u",input,never),/exceeds/);
+ db.data.get("products/p").price=5;
+ await assert.rejects(startPaymentSession(db,{...liveEnv,ENABLE_RAZORPAY_LIVE_CHECKOUT:"false"},"u",input,never),/disabled/);
+ const started=await startPaymentSession(db,liveEnv,"u",input,gateway);
+ assert.equal(started.testMode,false);assert.equal(started.amountPaise,1000);
+ await assert.rejects(startPaymentSession(db,env,"u",input,never),/unavailable/);
+ await recordCapturedPayment(db,liveEnv,"u",{sessionId:input.sessionId,paymentId:"pay_Test123"},verified);
+ const result=await fulfillCapturedTestOrder(db,liveEnv,"u",input);
+ assert.equal(result.testMode,false);assert.equal(result.orderId,"RZP-"+input.sessionId);
+ assert.equal(db.data.get("orders/"+result.orderId).paymentMethod,"Razorpay Online");
+ await cancelOrder(db,"u",{orderId:result.orderId});
+ const refund=await requestTestRefund(db,liveEnv,refundOwner,input.sessionId,async(...args)=>({...refundResult(...args),status:"processed"}));
+ assert.equal(refund.testMode,false);assert.equal(refund.status,"processed");
+ assert.equal(db.data.get("products/p").stock,5);
+});
