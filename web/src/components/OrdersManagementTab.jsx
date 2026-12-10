@@ -180,6 +180,7 @@ export default function OrdersManagementTab({ currentUser, onShowToast, products
 
   return (
     <div className="space-y-6">
+      {owner&&<section className="border border-[#333] rounded-xl p-3 space-y-2"><h3 className="font-bold">Online payment reconciliation</h3><p className="text-xs text-gray-400">For captured payments without an order, use the exact payment session ID. Full refund only after server eligibility checks; never assume bank credit.</p><input aria-label="Payment session ID" className="bg-[#222] border border-[#444] rounded p-2 w-full" value={refundSession} onChange={e=>setRefundSession(e.target.value.trim())}/><div className="flex flex-wrap gap-2"><button type="button" className="outline-gold-btn" disabled={refundBusy||!refundSession} onClick={()=>refundAction(refundSession,'refund')}>Request full refund</button><button type="button" className="outline-gold-btn" disabled={refundBusy||!refundSession} onClick={()=>refundAction(refundSession,'refund-status')}>Check refund status</button></div>{refundMessage&&<p role="status" className="text-sm break-words">{refundMessage}</p>}</section>}
       {/* KPI Counters */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
         <div className="p-3.5 rounded-xl bg-[#141414] border border-[#242424]">
