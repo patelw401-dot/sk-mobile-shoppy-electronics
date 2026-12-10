@@ -824,13 +824,14 @@ async function callCustomerOrder(name, payload) {
 }
 
 export async function createCustomerOrderInFirestore(orderData, currentUser) {
-  if (!currentUser?.uid) throw new Error('Sign in to place an order.');
-  const { data: order } = await callCustomerOrder('createStoreOrder', {
+  if (!currentUser?.uid || auth.currentUser?.uid !== currentUser.uid) throw new Error('Sign in to place an order.');
+  const { data: order } = await callCustomerOrder(orderData.couponCode ? 'createOfferOrder' : 'createStoreOrder', {
     ...orderData,
     deliveryMethod: orderData.deliveryType,
     pinCode: orderData.pincode,
     items: orderData.items.map(({ id, quantity, selectedColor }) => ({ id, quantity, color: selectedColor || '' }))
   });
+  if (!order || order.id !== orderData.orderId || order.customerId !== currentUser.uid) throw new Error('Order confirmation unavailable. Check My Orders before retrying.');
   return { success: true, orderId: order.id, order };
 }
 
