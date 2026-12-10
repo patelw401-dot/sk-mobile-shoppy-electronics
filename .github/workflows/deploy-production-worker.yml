@@ -64,7 +64,6 @@ jobs:
         run: |
           set -euo pipefail
           sed 's/^ENABLE_PRODUCTION_ORDERS = "false"$/ENABLE_PRODUCTION_ORDERS = "true"/' worker/wrangler.production.toml > worker/wrangler.payment-candidate.toml
-          printf '\nENABLE_BACKGROUND_PUSH = "true"\n' >> worker/wrangler.payment-candidate.toml
           grep -Fx 'ENABLE_RAZORPAY_LIVE_API = "false"' worker/wrangler.payment-candidate.toml
           grep -Fx 'ENABLE_RAZORPAY_LIVE_CHECKOUT = "false"' worker/wrangler.payment-candidate.toml
           npx --yes wrangler@4 versions upload --config worker/wrangler.payment-candidate.toml --name sk-mobile-production --keep-vars --var ENABLE_RAZORPAY_LIVE_API:false --var ENABLE_RAZORPAY_LIVE_CHECKOUT:false --message "Razorpay candidate - disabled"
