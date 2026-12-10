@@ -917,6 +917,7 @@ export async function recordOrderPayment(orderId, user) {
     const snapshot = await transaction.get(orderRef);
     if (!snapshot.exists()) throw new Error('Order does not exist.');
     const order = snapshot.data();
+    if (order.paymentGatewayRef || order.paymentSessionId) throw new Error('Gateway payment must be verified by Razorpay.');
     if (order.paymentStatus === 'Paid') return;
     if (order.orderStatus === 'Cancelled' || order.status === 'Cancelled') {
       throw new Error('Payment cannot be recorded for a cancelled order.');
