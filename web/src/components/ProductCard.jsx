@@ -15,9 +15,9 @@ export default function ProductCard({ product, onSelect, onAction, onAddToCart, 
     <div className="luxury-card flex flex-col justify-between group hover:border-[#D4AF37]/50 relative">
       {/* Top Badges */}
       <div className="flex items-center justify-between mb-3 gap-2">
-        {product.badge ? (
+        {product.showOriginalBadge === true || (product.badge && !/original|brand new/i.test(product.badge)) ? (
           <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/30">
-            {product.badge}
+            {product.showOriginalBadge === true ? '100% Original Brand New' : product.badge}
           </span>
         ) : (
           <span className="text-[10px] uppercase font-semibold text-gray-500">
@@ -80,9 +80,9 @@ export default function ProductCard({ product, onSelect, onAction, onAddToCart, 
         <div className="flex items-center gap-1.5 text-xs text-amber-400 mb-2">
           <div className="flex items-center">
             <Star size={13} className="fill-amber-400 text-amber-400" />
-            <span className="ml-1 font-bold text-gray-200">{product.rating || '4.6'}</span>
+            <span className="ml-1 font-bold text-gray-200">{Number(product.reviewCount)>0 ? Number(product.rating || 0).toFixed(1) : 'Not rated'}</span>
           </div>
-          <span className="text-gray-500 text-[11px]">({product.reviewCount || 120} reviews)</span>
+          <span className="text-gray-500 text-[11px]">({Number(product.reviewCount) || 0} reviews)</span>
         </div>
 
         {/* Product Warranty Badge (displayed only when enabled by admin with exact duration) */}
@@ -98,20 +98,6 @@ export default function ProductCard({ product, onSelect, onAction, onAddToCart, 
           <div className="flex items-center gap-1.5 text-[11px] text-emerald-400 mb-2 bg-emerald-950/30 px-2 py-0.5 rounded border border-emerald-800/30 self-start">
             <BatteryCharging size={13} />
             <span>Battery Health: {product.batteryHealth}</span>
-          </div>
-        )}
-
-        {/* Specs Highlights */}
-        {product.specs && typeof product.specs === 'object' && !Array.isArray(product.specs) && (
-          <div className="space-y-1 mb-4 text-[11px] text-gray-400">
-            {Object.entries(product.specs).slice(0, 2).map(([key, value]) => (
-              <div key={key} className="flex justify-between border-b border-[#1F1F1F] pb-0.5">
-                <span className="text-gray-500">{key}:</span>
-                <span className="text-gray-300 font-medium truncate max-w-[170px]">
-                  {typeof value === 'object' ? JSON.stringify(value) : String(value)}
-                </span>
-              </div>
-            ))}
           </div>
         )}
 
