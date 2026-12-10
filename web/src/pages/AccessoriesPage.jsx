@@ -35,7 +35,7 @@ export default function AccessoriesPage({ onShowToast, onAddToCart, onBuyNow, on
       if (result.success && !result.isEmpty && result.data.length > 0) {
         // Filter for accessory products
         const accessoriesList = result.data.filter(p => {
-          if (p.active === false || !(Number(p.price)>0)) return false;
+          if (p.active === false || p.isActive === false || !Number.isSafeInteger(p.price) || p.price<=0) return false;
           const cat = (p.categorySlug || p.category || '').toLowerCase();
           return cat.includes('charger') || 
                  cat.includes('cable') || 
