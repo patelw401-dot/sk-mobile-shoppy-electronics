@@ -107,7 +107,8 @@ fun MyOrdersScreen(
     products: List<Product> = emptyList(),
     modifier: Modifier = Modifier,
     repairs: List<RepairBooking> = emptyList(),
-    onTrackRepair: () -> Unit = onBrowseShop
+    onTrackRepair: () -> Unit = onBrowseShop,
+    onRecoverPayment: (() -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
 
@@ -197,6 +198,9 @@ fun MyOrdersScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            if (onRecoverPayment != null) {
+                androidx.compose.material3.TextButton(onClick = onRecoverPayment, modifier = Modifier.fillMaxWidth()) { Text("Recover Online Payment", color = GoldPrimary) }
+            }
             // Search Input
             OutlinedTextField(
                 value = searchQuery,
