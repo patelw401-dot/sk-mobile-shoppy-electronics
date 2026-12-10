@@ -29,7 +29,7 @@ export default function RazorpayPilot({uid,prepare,onPending,onComplete}){
  const [available,setAvailable]=useState(false),[pending,setPending]=useState(()=>pendingPayment(uid)),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const lock=useRef(false);
  useEffect(()=>{let alive=true;setAvailable(false);setPending(pendingPayment(uid));if(uid&&enabled)callPayment(uid,'availability',{}).then(async d=>{const remote=await callPayment(uid,'pending',{});if(alive){if(validId(remote.sessionId)){localStorage.setItem(key(uid),remote.sessionId);setPending(remote.sessionId);}setAvailable(d.checkoutEnabled===true);}}).catch(()=>{});return()=>{alive=false;};},[uid]);
- useEffect(()=>{onPending?.(!!pending);},[pending,onPending]);
+ useEffect(()=>{onPending?.(!!pending||busy);},[pending,busy,onPending]);
  function save(id){localStorage.setItem(key(uid),id);if(localStorage.getItem(key(uid))!==id)throw Error('Cannot securely retain payment session.');setPending(id);onPending?.(true);}
  async function finish(result,id,fresh=false){
   if(result.sessionId!==id)throw Error('Session mismatch.');
