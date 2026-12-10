@@ -16,8 +16,16 @@ export async function verifyWebhookSignature(env,raw,signature){
 }
 export async function recoverTestPayment(db,env,uid,id,deps={}){
  assertRazorpayTestConfig(env);
- const s=await readSession(db,id);
+ if(!validSession(id)||typeof uid!=="string"||! /^[\w-]{1,128}$/.test(uid))throw new Error("Invalid checkout ID");
+ const s=await db.transaction(async get=>{
+  const doc=await get("paymentSessions",id);
+  if(doc)return {writes:[],result:unpack(doc)};
+  // Close the unused client ID before allowing it to be cleared.
+  const session={id,customerId:uid,testMode:isTestPayment(env),status:"abandoned",createdAt:Date.now()};
+  return {writes:[{update:{name:db.name("paymentSessions",id),fields:fields(session)},currentDocument:{exists:false}}],result:session};
+ });
  if(s.customerId!==uid||s.testMode!==isTestPayment(env))throw new Error("Payment session unavailable");
+ if(s.status==="abandoned")return {sessionId:id,status:"abandoned",testMode:isTestPayment(env)};
  if(s.status==="fulfilled"||s.status==="captured_pending_fulfillment")return fulfillCapturedTestOrder(db,env,uid,{sessionId:id});
  if(s.status==="creating")return {sessionId:id,status:"creating",testMode:isTestPayment(env)};
  if(s.status!=="ready")throw new Error("Payment session not ready");
