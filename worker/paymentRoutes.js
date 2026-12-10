@@ -4,8 +4,8 @@ import {recoverTestPayment,handleTestWebhook,verifyWebhookSignature} from "./pay
 import {requestTestRefund,recoverTestRefund} from "./paymentRefunds.js";
 import {verifyFirebaseToken} from "./auth.js";
 import {firestore} from "./firestore.js";
-import {isStoreOwner} from "./orders.js";
-export const paymentPaths=["/payments/test/start","/payments/test/verify","/payments/test/recover","/payments/test/refund","/payments/test/refund-status","/payments/test/webhook","/payments/live/start","/payments/live/verify","/payments/live/recover","/payments/live/refund","/payments/live/refund-status","/payments/live/webhook","/payments/test/availability","/payments/live/availability","/payments/live/pending","/payments/test/pending"];
+import {isStoreOwner,cancelOrder} from "./orders.js";
+export const paymentPaths=["/payments/test/start","/payments/test/verify","/payments/test/recover","/payments/test/refund","/payments/test/refund-status","/payments/test/webhook","/payments/live/start","/payments/live/verify","/payments/live/recover","/payments/live/refund","/payments/live/refund-status","/payments/live/webhook","/payments/test/availability","/payments/live/availability","/payments/live/pending","/payments/test/pending","/payments/live/cancel","/payments/test/cancel"];
 async function readLimited(request){
  const reader=request.body?.getReader();
  if(!reader)throw new Error("Missing request body");
@@ -28,12 +28,17 @@ export async function paymentRoute(request,env,reply,deps={}){
  if(!isTestPayment(env)&&path.endsWith("/start")&&env.ENABLE_RAZORPAY_LIVE_CHECKOUT!=="true")return reply({error:"Live checkout disabled"},503);
  if(path.includes("/refund")&&!isStoreOwner(claims))return reply({error:"Verified store owner required"},403);
  // Restrict staging checkout to explicitly approved test UIDs, not arbitrary public users.
- if(!path.includes("/refund")&&!String((isTestPayment(env)?env.RAZORPAY_TEST_UIDS:env.RAZORPAY_LIVE_UIDS)||"").split(",").map(x=>x.trim()).filter(Boolean).includes(claims.sub))return reply({error:"Test customer not approved"},403);
+ if(!path.includes("/refund")&&!(path.endsWith("/cancel")&&isStoreOwner(claims))&&!String((isTestPayment(env)?env.RAZORPAY_TEST_UIDS:env.RAZORPAY_LIVE_UIDS)||"").split(",").map(x=>x.trim()).filter(Boolean).includes(claims.sub))return reply({error:"Test customer not approved"},403);
  if(path.endsWith("/availability"))return reply({data:{testMode:isTestPayment(env),checkoutEnabled:isTestPayment(env)||env.ENABLE_RAZORPAY_LIVE_CHECKOUT==="true"}});
  let input;try{input=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await readLimited(request)));if(!input||typeof input!=="object"||Array.isArray(input))throw new Error("Invalid input");}catch{return reply({error:"Invalid request body"},400);}
  try{
   const db=await openDb(env);let data;
-  if(path.endsWith("/pending"))data=await pendingPaymentSession(db,env,claims.sub);
+  if(path.endsWith("/cancel")){
+   const prefix=isTestPayment(env)?"TEST-RZP-":"RZP-";
+   if(typeof input.orderId!=="string"||!input.orderId.startsWith(prefix)||! /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(input.orderId.slice(prefix.length)))throw new Error("Invalid online order");
+   data={...await cancelOrder(db,claims.sub,input,claims),testMode:isTestPayment(env)};
+  }
+  else if(path.endsWith("/pending"))data=await pendingPaymentSession(db,env,claims.sub);
   else if(path.endsWith("/start"))data=await startPaymentSession(db,env,claims.sub,input);
   else if(path.endsWith("/verify")){await recordCapturedPayment(db,env,claims.sub,input);data=await fulfillCapturedTestOrder(db,env,claims.sub,input);}
   else if(path.endsWith("/recover"))data=await recoverTestPayment(db,env,claims.sub,input.sessionId);
