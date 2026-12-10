@@ -79,6 +79,8 @@ class FirestoreDataService(
 
     // In-memory state flows for real-time reactivity
     private val _productsFlow = MutableStateFlow<List<Product>>(emptyList())
+    @Volatile private var productsListener: ListenerRegistration? = null
+    private val catalogueStatus = MutableStateFlow<String?>(null)
     @Volatile private var catalogueServerReady = false
     private val catalogueReadMutex = kotlinx.coroutines.sync.Mutex()
     private val _ordersFlow = MutableStateFlow<List<ShopOrder>>(emptyList())
@@ -298,10 +300,10 @@ class FirestoreDataService(
     // -------------------------------------------------------------
     private fun parseProductDocument(doc: DocumentSnapshot): Product? {
         return try {
-            val id = doc.getString("id")?.takeIf { it.isNotBlank() } ?: doc.id
-            val name = (doc.getString("name") ?: doc.getString("title"))?.takeIf { it.isNotBlank() } ?: return null
-            val brand = doc.getString("brand")?.takeIf { it.isNotBlank() } ?: "Generic"
-            val catStr = doc.getString("category") ?: doc.getString("categorySlug") ?: "smartphones"
+            val id = doc.id
+            val name = ((doc.get("name") as? String) ?: (doc.get("title") as? String))?.takeIf { it.isNotBlank() } ?: return null
+            val brand = (doc.get("brand") as? String)?.takeIf { it.isNotBlank() } ?: "Generic"
+            val catStr = (doc.get("categorySlug") as? String)?.takeIf { it.isNotBlank() } ?: (doc.get("category") as? String) ?: ""
             val category = ProductCategory.fromSlug(catStr)
             val categorySlug = catStr.lowercase().trim()
             val price = extractInt(doc, "price", 0)
@@ -309,24 +311,24 @@ class FirestoreDataService(
             val originalPrice = if (rawOriginalPrice > 0) rawOriginalPrice else price
             val rating = extractFloat(doc, "rating", 4.5f)
             val reviewCount = extractInt(doc, "reviewCount", 0)
-            val description = doc.getString("description") ?: ""
+            val description = (doc.get("description") as? String) ?: ""
             val stock = (doc.get("stock") as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 && it <= Int.MAX_VALUE && it % 1.0 == 0.0 }?.toInt() ?: 0
-            val sku = doc.getString("sku")?.takeIf { it.isNotBlank() } ?: "SKM-$id"
+            val sku = (doc.get("sku") as? String)?.takeIf { it.isNotBlank() } ?: "SKM-$id"
             val active = extractBoolean(doc, "active", true) && extractBoolean(doc, "isActive", true)
             val inStock = active && stock > 0 && extractBoolean(doc, "inStock", stock > 0)
             val featured = extractBoolean(doc, "featured", extractBoolean(doc, "isFeatured", false))
             val isBestSeller = extractBoolean(doc, "isBestSeller", false)
-            val highlightBadge = doc.getString("badge")?.takeIf { it.isNotBlank() }
-                ?: doc.getString("highlightBadge")?.takeIf { it.isNotBlank() }
+            val highlightBadge = (doc.get("badge") as? String)?.takeIf { it.isNotBlank() }
+                ?: (doc.get("highlightBadge") as? String)?.takeIf { it.isNotBlank() }
             val isPreOwned = extractBoolean(doc, "isPreOwned", category == ProductCategory.OLD_PHONES)
-            val conditionGrade = doc.getString("conditionGrade")?.takeIf { it.isNotBlank() }
-            val batteryHealth = doc.getString("batteryHealth")?.takeIf { it.isNotBlank() }
+            val conditionGrade = (doc.get("conditionGrade") as? String)?.takeIf { it.isNotBlank() }
+            val batteryHealth = (doc.get("batteryHealth") as? String)?.takeIf { it.isNotBlank() }
             val stockStatus = if (!active) "Inactive" else if (inStock) (if (stock in 1..3) "Only $stock left" else "In Stock ($stock units)") else "Out of Stock"
             val createdAt = extractLong(doc, "createdAt", System.currentTimeMillis())
             val releaseOrder = extractInt(doc, "releaseOrder", (createdAt / 1000L).toInt())
 
             // Images: prioritize imageUrl, fallback to images array
-            val singleImageUrl = doc.getString("imageUrl") ?: doc.getString("image") ?: doc.getString("primaryImage") ?: ""
+            val singleImageUrl = (doc.get("imageUrl") as? String) ?: (doc.get("image") as? String) ?: (doc.get("primaryImage") as? String) ?: ""
             val imagesList = extractStringList(doc, "images")
             val finalImages = if (imagesList.isNotEmpty()) {
                 imagesList
@@ -339,14 +341,14 @@ class FirestoreDataService(
 
             // Warranty
             val hasWarranty = extractBoolean(doc, "hasWarranty", false)
-            val warrantyDuration = doc.getString("warrantyDuration") ?: doc.getString("warranty") ?: ""
-            val warrantyDescription = doc.getString("warrantyDescription") ?: ""
+            val warrantyDuration = (doc.get("warrantyDuration") as? String) ?: (doc.get("warranty") as? String) ?: ""
+            val warrantyDescription = (doc.get("warrantyDescription") as? String) ?: ""
 
             // Return Policy
             val hasReturnPolicy = extractBoolean(doc, "hasReturnPolicy", true)
-            val returnTitle = doc.getString("returnTitle")?.takeIf { it.isNotBlank() }
+            val returnTitle = (doc.get("returnTitle") as? String)?.takeIf { it.isNotBlank() }
                 ?: if (hasReturnPolicy) "7-Day Return" else ""
-            val returnDescription = doc.getString("returnDescription")?.takeIf { it.isNotBlank() }
+            val returnDescription = (doc.get("returnDescription") as? String)?.takeIf { it.isNotBlank() }
                 ?: if (hasReturnPolicy) "Hassle-free replacement at Udgir counter" else ""
 
             // Specifications
@@ -374,7 +376,7 @@ class FirestoreDataService(
                 hasWarranty = hasWarranty,
                 warrantyDuration = warrantyDuration,
                 warrantyDescription = warrantyDescription,
-                showOriginalBadge = doc.getBoolean("showOriginalBadge") == true,
+                showOriginalBadge = extractBoolean(doc, "showOriginalBadge", false),
                 hasReturnPolicy = hasReturnPolicy,
                 returnTitle = returnTitle,
                 returnDescription = returnDescription,
@@ -395,30 +397,39 @@ class FirestoreDataService(
         }
     }
 
+    override fun observeCatalogueError(): Flow<String?> = catalogueStatus.asStateFlow()
+
+    @Synchronized
     private fun setupProductsListener() {
-        firestore.collection(COLLECTION_PRODUCTS)
+        productsListener?.remove()
+        productsListener = firestore.collection(COLLECTION_PRODUCTS)
             .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
                     catalogueServerReady = false
+                    catalogueStatus.value = "Products could not sync. Check your connection and retry."
                     Log.w(TAG, "Products listener failed", error)
                     return@addSnapshotListener
                 }
-
-                if (snapshot != null) {
-                    if (snapshot.metadata.isFromCache && catalogueServerReady) return@addSnapshotListener
+                if (snapshot != null && !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) {
                     val productList = snapshot.documents.mapNotNull { parseProductDocument(it) }
-                    Log.i(TAG, "Firestore /products snapshot received: ${snapshot.size()} docs, parsed ${productList.size} products")
-
-                    if (productList.isNotEmpty()) {
-                        _productsFlow.value = productList
-                        localStorage.saveProducts(productList)
-                    } else if (snapshot.isEmpty) {
-                        _productsFlow.value = emptyList()
-                        localStorage.saveProducts(emptyList())
+                    if (productList.size != snapshot.size()) {
+                        catalogueServerReady = false
+                        catalogueStatus.value = "Some product records could not be read. Retry catalogue sync."
+                        if (productList.isNotEmpty()) _productsFlow.value = productList
+                        return@addSnapshotListener
                     }
-                    if (!snapshot.metadata.isFromCache) catalogueServerReady = true
+                    _productsFlow.value = productList
+                    localStorage.saveProducts(productList)
+                    catalogueServerReady = true
+                    catalogueStatus.value = null
                 }
             }
+    }
+
+    override suspend fun retryCatalogue(): List<Product> {
+        catalogueServerReady = false
+        setupProductsListener()
+        return getProducts()
     }
 
     override fun observeProducts(): Flow<List<Product>> = _productsFlow.asStateFlow()
@@ -437,17 +448,22 @@ class FirestoreDataService(
                 val query = cursor?.let { baseQuery.startAfter(it) } ?: baseQuery
                 val page = query.get(com.google.firebase.firestore.Source.SERVER).await()
                 if (catalogueServerReady) return@withLock _productsFlow.value
-                products.addAll(page.documents.mapNotNull { parseProductDocument(it) })
+                val parsed = page.documents.mapNotNull { parseProductDocument(it) }
+                if (parsed.size != page.size()) throw IllegalStateException("Catalogue contains unreadable product records")
+                products.addAll(parsed)
                 if (page.size() < 50) break
                 cursor = page.documents.last()
             }
             if (catalogueServerReady) return@withLock _productsFlow.value
             _productsFlow.value = products
             localStorage.saveProducts(products)
+            catalogueServerReady = true
+            catalogueStatus.value = null
             products
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
+            catalogueStatus.value = "Products could not sync. Check your connection and retry."
             Log.w(TAG, "getProducts error, returning current catalogue", e)
             _productsFlow.value
         }

@@ -16,7 +16,8 @@ import {
   Package,
   Download,
   Search,
-  Tag
+  Tag,
+  Bell
 } from 'lucide-react';
 import { isUserAdmin, DEFAULT_SHOP_INFO, formatShopInfo } from '../firebase';
 
@@ -25,6 +26,7 @@ export default function Navbar({
   setActivePage, 
   currentUser, 
   cartCount = 0,
+  unreadNotifications = 0,
   allProducts = [],
   onSelectProduct,
   shopInfo = DEFAULT_SHOP_INFO
@@ -59,7 +61,9 @@ export default function Navbar({
 
   const navItems = [
     { id: 'home', label: 'Home', icon: Sparkles },
-    { id: 'products', label: 'Smartphones', icon: Smartphone },
+    { id: 'products', label: 'Shop', icon: Smartphone },
+    { id: 'reels', label: 'Reels', icon: Sparkles },
+    ...(currentUser ? [{ id: 'my-orders', label: 'My Orders', icon: Package }] : []),
     { id: 'accessories', label: 'Accessories', icon: Headphones },
     { id: 'repairs', label: 'Repair Booking', icon: Wrench },
     { id: 'app-download', label: 'Download App', icon: Download, badge: 'APK' },
@@ -256,6 +260,7 @@ export default function Navbar({
             )}
           </div>
 
+          {currentUser && <button type="button" onClick={()=>handleNavClick('notifications')} aria-label={'Notifications: '+unreadNotifications+' unread'} className="relative p-2 rounded-lg border border-[#333]"><Bell size={18}/>{unreadNotifications>0&&<span className="absolute -top-1 -right-1 rounded-full bg-[#D4AF37] text-black text-[10px] px-1 font-bold">{unreadNotifications>99?'99+':unreadNotifications}</span>}</button>}
           {currentUser ? (
             <button
               onClick={() => handleNavClick('login')}

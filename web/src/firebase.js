@@ -1,7 +1,7 @@
 import { stagingConfig, sendStagingOrder } from './stagingOrders';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getFirestore, collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, query, orderBy, where, serverTimestamp, onSnapshot, runTransaction } from 'firebase/firestore';
+import { getFirestore, collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, query, orderBy, where, serverTimestamp, onSnapshot, runTransaction, deleteField } from 'firebase/firestore';
 import { 
   getAuth, 
   onIdTokenChanged,
@@ -193,19 +193,20 @@ export async function fetchFirestoreProducts() {
       const data = doc.data();
       const priceNum = typeof data.price === 'number' ? data.price : (parseInt(data.price, 10) || 0);
       const origPriceNum = typeof data.originalPrice === 'number' ? data.originalPrice : (data.originalPrice ? parseInt(data.originalPrice, 10) : undefined);
-      const stockNum = typeof data.stock === 'number' ? data.stock : (data.stock !== undefined ? parseInt(data.stock, 10) : 10);
+      const stockNum = typeof data.stock === 'number' ? data.stock : (data.stock !== undefined ? parseInt(data.stock, 10) : 0);
       const inStockBool = data.inStock !== undefined ? Boolean(data.inStock) : stockNum > 0;
 
       items.push({
         id: doc.id,
         ...data,
-        category: (data.category || '').toLowerCase(),
+        category: String(data.categorySlug || data.category || '').toLowerCase(),
+        categorySlug: String(data.categorySlug || data.category || '').toLowerCase(),
         price: priceNum,
         originalPrice: origPriceNum,
         stock: stockNum,
         inStock: inStockBool,
-        rating: data.rating || 4.7,
-        reviewCount: data.reviewCount || 12,
+        rating: Number(data.rating) || 0,
+        reviewCount: Number(data.reviewCount) || 0,
         brand: data.brand || 'Generic',
         name: data.name || 'Product',
         description: data.description || '',
@@ -213,6 +214,7 @@ export async function fetchFirestoreProducts() {
         badge: data.badge || (data.isFeatured ? 'Featured' : (data.isBestSeller ? 'Best Seller' : '')),
         isFeatured: Boolean(data.isFeatured),
         isBestSeller: Boolean(data.isBestSeller),
+        showOriginalBadge: data.showOriginalBadge === true,
         hasWarranty: Boolean(data.hasWarranty),
         warrantyDuration: data.hasWarranty ? (data.warrantyDuration || '') : '',
         warrantyDescription: data.hasWarranty ? (data.warrantyDescription || '') : '',
@@ -265,7 +267,7 @@ export function subscribeToFirestoreProducts(onSuccess, onError) {
       const data = docSnap.data();
       const priceNum = typeof data.price === 'number' ? data.price : (parseInt(data.price, 10) || 0);
       const origPriceNum = typeof data.originalPrice === 'number' ? data.originalPrice : (data.originalPrice ? parseInt(data.originalPrice, 10) : undefined);
-      const stockNum = typeof data.stock === 'number' ? data.stock : (data.stock !== undefined ? parseInt(data.stock, 10) : 10);
+      const stockNum = typeof data.stock === 'number' ? data.stock : (data.stock !== undefined ? parseInt(data.stock, 10) : 0);
       const inStockBool = data.inStock !== undefined ? Boolean(data.inStock) : stockNum > 0;
       const catSlug = (data.categorySlug || data.category || 'smartphones').toLowerCase();
       const singleImg = data.imageUrl || data.image || data.primaryImage || '';
@@ -280,8 +282,8 @@ export function subscribeToFirestoreProducts(onSuccess, onError) {
         originalPrice: origPriceNum,
         stock: stockNum,
         inStock: inStockBool,
-        rating: data.rating || 4.7,
-        reviewCount: data.reviewCount || 12,
+        rating: Number(data.rating) || 0,
+        reviewCount: Number(data.reviewCount) || 0,
         brand: data.brand || 'SK Mobile',
         name: data.name || 'Product',
         description: data.description || '',
@@ -290,6 +292,7 @@ export function subscribeToFirestoreProducts(onSuccess, onError) {
         badge: data.badge || (data.isFeatured ? 'Featured' : (data.isBestSeller ? 'Best Seller' : '')),
         isFeatured: Boolean(data.isFeatured || data.featured),
         isBestSeller: Boolean(data.isBestSeller),
+        showOriginalBadge: data.showOriginalBadge === true,
         hasWarranty: Boolean(data.hasWarranty),
         warrantyDuration: data.hasWarranty ? (data.warrantyDuration || data.warranty || '') : '',
         warrantyDescription: data.hasWarranty ? (data.warrantyDescription || '') : '',
@@ -360,7 +363,7 @@ export async function saveRepairBookingToFirestore(bookingData, currentUser) {
   // ['Requested', 'Submitted Successfully', 'Appointment Booked', 'Pickup Scheduled', 'Pending']
   const validStatus = bookingData.pickupRequired ? 'Pickup Scheduled' : 'Appointment Booked';
 
-  const docId = bookingData.bookingId || `SKM-REP-${Date.now().toString().slice(-6)}`;
+  const docId = bookingData.bookingId || 'SKM-REP-' + crypto.randomUUID();
   const docRef = doc(db, 'repairBookings', docId);
 
   const payload = {
@@ -376,7 +379,8 @@ export async function saveRepairBookingToFirestore(bookingData, currentUser) {
     repairStatus: validStatus,
     notes: (bookingData.additionalDetails || bookingData.notes || '').trim(),
     preferredSlot: (bookingData.preferredSlot || '').trim(),
-    estimatedCost: (bookingData.estimatedCost || '₹499 - ₹1,499 (Final quote on diagnosis)').trim(),
+    estimatedCost: '',
+    preferredDate: (bookingData.preferredSlot || '').trim(),
     createdAt: serverTimestamp()
   };
 
@@ -609,7 +613,7 @@ export async function fetchAdminProducts() {
       const data = d.data();
       const priceNum = typeof data.price === 'number' ? data.price : (parseInt(data.price, 10) || 0);
       const origPriceNum = typeof data.originalPrice === 'number' ? data.originalPrice : (data.originalPrice ? parseInt(data.originalPrice, 10) : undefined);
-      const stockNum = typeof data.stock === 'number' ? data.stock : (data.stock !== undefined ? parseInt(data.stock, 10) : 10);
+      const stockNum = typeof data.stock === 'number' ? data.stock : (data.stock !== undefined ? parseInt(data.stock, 10) : 0);
       const inStockBool = data.inStock !== undefined ? Boolean(data.inStock) : stockNum > 0;
 
       items.push({
@@ -617,13 +621,13 @@ export async function fetchAdminProducts() {
         ...data,
         name: data.name || 'Unnamed Product',
         brand: data.brand || 'Generic',
-        category: (data.category || 'smartphones').toLowerCase(),
+        category: (data.categorySlug || data.category || '').toLowerCase(),
         price: priceNum,
         originalPrice: origPriceNum,
         stock: stockNum,
         inStock: inStockBool,
-        rating: data.rating || 4.7,
-        reviewCount: data.reviewCount || 10,
+        rating: Number(data.rating) || 0,
+        reviewCount: Number(data.reviewCount) || 0,
         description: data.description || '',
         imageUrl: data.imageUrl || data.image || '',
         badge: data.badge || (data.isFeatured ? 'Featured' : (data.isBestSeller ? 'Best Seller' : '')),
@@ -666,13 +670,14 @@ export async function saveAdminProductToFirestore(productData, currentUser) {
 
   if (!name) throw new Error('Product name is required.');
   if (!brand) throw new Error('Brand name is required.');
-  if (price <= 0) throw new Error('Selling price must be greater than zero.');
+  if (!Number.isSafeInteger(price) || price <= 0) throw new Error('Selling price must be greater than zero.');
 
   const docId = (productData.id || '').trim() || `prod-${Date.now().toString()}`;
   const docRef = doc(db, 'products', docId);
 
   const origPrice = productData.originalPrice ? (typeof productData.originalPrice === 'number' ? productData.originalPrice : parseFloat(productData.originalPrice)) : null;
   const stock = typeof productData.stock === 'number' ? productData.stock : (parseInt(productData.stock, 10) >= 0 ? parseInt(productData.stock, 10) : 0);
+  if (!Number.isSafeInteger(stock) || stock < 0) throw new Error('Stock must be a nonnegative whole number.');
   const inStock = stock > 0;
   const discount = origPrice && origPrice > price ? Math.round(((origPrice - price) / origPrice) * 100) : 0;
   const hasWarranty = Boolean(productData.hasWarranty);
@@ -684,9 +689,7 @@ export async function saveAdminProductToFirestore(productData, currentUser) {
 
   const catSlug = (productData.category || productData.categorySlug || 'smartphones').toLowerCase();
   const singleImage = (productData.imageUrl || productData.image || '').trim();
-  const imageList = Array.isArray(productData.images) && productData.images.length > 0
-    ? productData.images
-    : (singleImage ? [singleImage] : []);
+  const imageList = [...new Set([singleImage, ...(Array.isArray(productData.images) ? productData.images.filter((_,i)=>i>0 || !singleImage) : [])].filter(Boolean))];
 
   const payload = {
     id: docId,
@@ -704,6 +707,7 @@ export async function saveAdminProductToFirestore(productData, currentUser) {
     isFeatured: Boolean(productData.isFeatured),
     featured: Boolean(productData.isFeatured),
     isBestSeller: Boolean(productData.isBestSeller),
+    ...(typeof productData.showOriginalBadge === 'boolean' ? {showOriginalBadge: productData.showOriginalBadge} : {}),
     hasWarranty,
     warrantyDuration,
     warrantyDescription,
@@ -711,8 +715,7 @@ export async function saveAdminProductToFirestore(productData, currentUser) {
     hasReturnPolicy,
     returnTitle,
     returnDescription,
-    rating: productData.rating || 4.7,
-    reviewCount: productData.reviewCount || 10,
+
     specs: productData.specs || productData.specifications || {},
     specifications: productData.specs || productData.specifications || {},
     lastUpdatedBy: currentUser.email || 'Store Admin',
@@ -722,6 +725,9 @@ export async function saveAdminProductToFirestore(productData, currentUser) {
   if (origPrice && origPrice > price) {
     payload.originalPrice = origPrice;
     payload.discount = discount;
+  } else {
+    payload.originalPrice = deleteField();
+    payload.discount = 0;
   }
 
   // Preserve creation timestamp on edit, or set new
@@ -732,7 +738,16 @@ export async function saveAdminProductToFirestore(productData, currentUser) {
     payload.createdBy = currentUser.email || 'Store Admin';
   }
 
-  await setDoc(docRef, payload, { merge: true });
+  await runTransaction(db, async tx => {
+    const current = await tx.get(docRef);
+    if (current.exists()) {
+      if (Object.hasOwn(productData,'expectedStock') && (current.data().stock ?? 0) !== productData.expectedStock) throw new Error('Stock changed. Reopen product before saving.');
+      delete payload.createdAt; delete payload.createdBy;
+    } else {
+      payload.rating = 0; payload.reviewCount = 0;
+    }
+    tx.set(docRef, payload, {merge:true});
+  });
 
   return {
     success: true,
@@ -809,13 +824,14 @@ async function callCustomerOrder(name, payload) {
 }
 
 export async function createCustomerOrderInFirestore(orderData, currentUser) {
-  if (!currentUser?.uid) throw new Error('Sign in to place an order.');
-  const { data: order } = await callCustomerOrder('createStoreOrder', {
+  if (!currentUser?.uid || auth.currentUser?.uid !== currentUser.uid) throw new Error('Sign in to place an order.');
+  const { data: order } = await callCustomerOrder(orderData.couponCode ? 'createOfferOrder' : 'createStoreOrder', {
     ...orderData,
     deliveryMethod: orderData.deliveryType,
     pinCode: orderData.pincode,
     items: orderData.items.map(({ id, quantity, selectedColor }) => ({ id, quantity, color: selectedColor || '' }))
   });
+  if (!order || order.id !== orderData.orderId || order.customerId !== currentUser.uid) throw new Error('Order confirmation unavailable. Check My Orders before retrying.');
   return { success: true, orderId: order.id, order };
 }
 
@@ -1459,5 +1475,3 @@ export async function saveAdminShopInfoToFirestore(shopData, currentUser) {
 
   return { success: true, shopInfo: formatShopInfo(payload) };
 }
-
-

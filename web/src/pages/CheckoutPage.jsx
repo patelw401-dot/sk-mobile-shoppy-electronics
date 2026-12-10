@@ -1,4 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase';
+import RazorpayPilot, {pendingPayment} from '../components/RazorpayPilot';
 import { 
   createCustomerOrderInFirestore, 
   signInWithGooglePopup,
@@ -38,12 +41,18 @@ export default function CheckoutPage({
     city: 'Udgir',
     state: 'Maharashtra',
     pincode: info.pincode || '413517',
-    deliveryType: 'Store Pickup (Udgir Showroom)',
+    deliveryType: 'Standard Free Delivery in Udgir',
     paymentMethod: 'Cash on Delivery (COD)',
     notes: ''
   });
 
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
+  const [coupon,setCoupon]=useState('');
+  const [paymentPending,setPaymentPending]=useState(()=>!!pendingPayment(currentUser?.uid));
+  const [offers,setOffers]=useState([]);
+  const [offersReady,setOffersReady]=useState(false);
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{const stop=onSnapshot(doc(db,'settings','offer_banners'),{includeMetadataChanges:true},s=>{if(!s.metadata.fromCache&&!s.metadata.hasPendingWrites){setOffers(Array.isArray(s.data()?.banners)?s.data().banners:[]);setOffersReady(true);}},()=>{setOffers([]);setOffersReady(false);});const timer=setInterval(()=>setNow(Date.now()),1000);return()=>{stop();clearInterval(timer);};},[]);
   const orderAttempt = useRef(null);
   const [placedOrder, setPlacedOrder] = useState(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
@@ -61,8 +70,16 @@ export default function CheckoutPage({
     return sum + (price * qty);
   }, 0);
 
+  // Current production and staging server quote contracts both use zero delivery charge.
   const deliveryFee = 0;
-  const totalAmount = subtotal + deliveryFee;
+  const couponCode=coupon.trim().toUpperCase();
+  const matching=offers.filter(b=>b?.active===true&&Number(b.startsAt||0)<=now&&(!b.endsAt||Number(b.endsAt)>now)&&String(b.couponCode||'').toUpperCase()===couponCode&&['PRODUCT','PRODUCTS'].includes(b.action)&&Number.isInteger(b.couponPercent)&&b.couponPercent>0&&b.couponPercent<=90&&Array.isArray(b.productIds));
+  const offer=couponCode&&offersReady&&/^[A-Z0-9_-]{3,40}$/.test(couponCode)&&matching.length===1?matching[0]:null;
+  const eligible=offer?cart.filter(i=>offer.productIds.includes(i.id)).reduce((s,i)=>s+Number(i.price)*Number(i.quantity),0):0;
+  const discount=offer?Math.floor(eligible*offer.couponPercent/100):0;
+  const totalAmount = subtotal + deliveryFee - discount;
+  const invalidCoupon=!!couponCode&&(!offer||discount<1||!Number.isSafeInteger(totalAmount)||totalAmount<1);
+
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -115,8 +132,29 @@ export default function CheckoutPage({
     return Object.keys(newErrors).length === 0;
   };
 
+  const preparePayload = () => {
+    if (!currentUser || !cart.length || invalidCoupon || !validateForm()) { onShowToast?.('Complete checkout details and use a valid coupon.','error'); return null; }
+    return {
+        customerName: formData.customerName.trim(),
+        phone: formData.phone.trim(),
+        alternatePhone: formData.alternatePhone.trim(),
+        address: formData.address.trim(),
+        city: formData.city.trim(),
+        state: formData.state.trim(),
+        pincode: formData.pincode.trim(),
+        deliveryType: formData.deliveryType,
+        paymentMethod: formData.paymentMethod,
+        notes: formData.notes.trim(),
+        items: cart,
+        total: Math.round(totalAmount),
+        ...(couponCode ? {couponCode,offerExpectedTotal:totalAmount} : {})
+      };
+  };
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
+    if (isPlacingOrder) return;
+    if (paymentPending || pendingPayment(currentUser?.uid)) {onShowToast?.('Recover your existing payment before placing another order.','error');return;}
+    if (invalidCoupon) {onShowToast?.('Coupon unavailable or expired. Remove it or enter a valid code.','error');return;}
 
     if (!currentUser) {
       onShowToast?.('Please sign in with Google to place and track your order securely.', 'error');
@@ -135,20 +173,8 @@ export default function CheckoutPage({
 
     setIsPlacingOrder(true);
     try {
-      const orderPayload = {
-        customerName: formData.customerName.trim(),
-        phone: formData.phone.trim(),
-        alternatePhone: formData.alternatePhone.trim(),
-        address: formData.address.trim(),
-        city: formData.city.trim(),
-        state: formData.state.trim(),
-        pincode: formData.pincode.trim(),
-        deliveryType: formData.deliveryType,
-        paymentMethod: formData.paymentMethod,
-        notes: formData.notes.trim(),
-        items: cart,
-        total: Math.round(totalAmount)
-      };
+      const orderPayload = preparePayload();
+      if (!orderPayload) return;
 
       const attemptKey = JSON.stringify([currentUser.uid, orderPayload]);
       if (orderAttempt.current?.key !== attemptKey) {
@@ -483,52 +509,8 @@ export default function CheckoutPage({
                 <span>Fulfillment Method</span>
               </h2>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label 
-                  className={`p-4 rounded-xl border cursor-pointer transition flex items-start gap-3 ${
-                    formData.deliveryType.includes('Store Pickup') 
-                      ? 'border-[#D4AF37] bg-[#D4AF37]/10' 
-                      : 'border-[#2E2E2E] bg-[#0E0E0E] hover:border-gray-500'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="deliveryType"
-                    value="Store Pickup (Udgir Showroom)"
-                    checked={formData.deliveryType.includes('Store Pickup')}
-                    onChange={handleInputChange}
-                    className="mt-0.5 accent-[#D4AF37]"
-                  />
-                  <div>
-                    <strong className="text-xs font-bold text-white block">Local Store Pickup (Free)</strong>
-                    <p className="text-[11px] text-gray-400 mt-0.5">
-                      Pickup instantly at {info.shopName}, {info.fullAddress}.
-                    </p>
-                  </div>
-                </label>
-
-                <label 
-                  className={`p-4 rounded-xl border cursor-pointer transition flex items-start gap-3 ${
-                    formData.deliveryType.includes('Doorstep') 
-                      ? 'border-[#D4AF37] bg-[#D4AF37]/10' 
-                      : 'border-[#2E2E2E] bg-[#0E0E0E] hover:border-gray-500'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="deliveryType"
-                    value="Udgir Doorstep Delivery"
-                    checked={formData.deliveryType.includes('Doorstep')}
-                    onChange={handleInputChange}
-                    className="mt-0.5 accent-[#D4AF37]"
-                  />
-                  <div>
-                    <strong className="text-xs font-bold text-white block">Udgir Doorstep Express (Free)</strong>
-                    <p className="text-[11px] text-gray-400 mt-0.5">
-                      Hand-delivered to your door within Udgir city on the same day.
-                    </p>
-                  </div>
-                </label>
+              <div className="grid grid-cols-1 gap-3">
+                {['Standard Free Delivery in Udgir','Express 2-Hour Delivery in Udgir','Store Pickup at '+info.shopName].map(option=><label key={option} className={'flex gap-3 p-4 rounded-xl border '+(formData.deliveryType===option?'border-[#D4AF37]':'border-[#333]')}><input type="radio" name="deliveryType" value={option} checked={formData.deliveryType===option} onChange={handleInputChange}/><span>{option}<span className="block text-xs text-gray-400">Current delivery fee ₹0; availability and timing confirmed by shop.</span></span></label>)}
               </div>
             </div>
 
@@ -602,10 +584,12 @@ export default function CheckoutPage({
               </div>
             </div>
 
+            <section className="border border-[#333] rounded-xl p-4 space-y-2"><label className="block text-sm font-bold">Offer coupon<input className="mt-2 block w-full bg-[#222] border border-[#444] p-2 rounded" value={coupon} maxLength={40} disabled={isPlacingOrder} onChange={e=>setCoupon(e.target.value)} placeholder="Enter coupon code"/></label>{couponCode&&<p role="status" className="text-xs">{invalidCoupon?(offersReady?'Coupon unavailable, expired or not eligible.':'Checking offers…'):'Estimated coupon discount ₹'+discount.toLocaleString('en-IN')+'; confirmed by server.'}</p>}</section>
+            <RazorpayPilot key={currentUser?.uid} uid={currentUser?.uid} prepare={preparePayload} onPending={setPaymentPending} onComplete={(id)=>{onClearCart?.();onShowToast?.('Verified paid order '+id,'success');setActivePage('my-orders');}} />
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={isPlacingOrder}
+              disabled={isPlacingOrder || invalidCoupon || paymentPending}
               className="gold-btn w-full !py-4 !text-sm flex items-center justify-center gap-2 shadow-xl shadow-[#D4AF37]/20 font-black cursor-pointer disabled:opacity-50"
             >
               <Lock size={16} />
@@ -669,6 +653,7 @@ export default function CheckoutPage({
                 <span className="text-gray-400">Included</span>
               </div>
 
+              {discount>0&&<div className="flex justify-between text-emerald-300"><span>Coupon discount</span><span>−₹{discount.toLocaleString('en-IN')}</span></div>}
               <div className="pt-3 border-t border-[#262626] flex justify-between items-baseline">
                 <span className="text-sm font-bold text-white">Final Total</span>
                 <span className="text-2xl font-black text-[#D4AF37]">

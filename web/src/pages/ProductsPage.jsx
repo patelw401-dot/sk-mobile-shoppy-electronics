@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { REAL_PRODUCTS, ACCESSORIES, DEFAULT_CATEGORIES } from '../data/storeData';
+import { DEFAULT_CATEGORIES } from '../data/storeData';
 import { fetchFirestoreProducts, fetchCategoriesFromFirestore, subscribeToFirestoreProducts, FIREBASE_PROJECT_ID, DEFAULT_SHOP_INFO, formatShopInfo } from '../firebase';
 import ProductCard from '../components/ProductCard';
 import ProductDetailsModal from '../components/ProductDetailsModal';
@@ -43,7 +43,7 @@ export default function ProductsPage({
 
   // Firestore integration state
   const [rawProducts, setRawProducts] = useState(
-    [...REAL_PRODUCTS, ...ACCESSORIES].map(p => ({ ...p, isSample: true, isLive: false }))
+    []
   );
   const [dataSource, setDataSource] = useState('loading'); // 'loading' | 'live' | 'sample-empty' | 'sample-error'
   const [firestoreError, setFirestoreError] = useState(null);
@@ -65,14 +65,14 @@ export default function ProductsPage({
       }
 
       if (prodRes.status === 'fulfilled' && prodRes.value.success && !prodRes.value.isEmpty && prodRes.value.data.length > 0) {
-        setRawProducts(prodRes.value.data.map(p => ({ ...p, isLive: true, isSample: false })));
+        setRawProducts(prodRes.value.data.filter(p => p?.active !== false && p?.isActive !== false && Number.isSafeInteger(p.price) && p.price>0).map(p => ({ ...p, isLive: true, isSample: false })));
         setDataSource('live');
       } else {
-        setRawProducts([...REAL_PRODUCTS, ...ACCESSORIES].map(p => ({ ...p, isSample: true, isLive: false })));
+        setRawProducts([]);
         setDataSource('sample-empty');
       }
     } catch (err) {
-      setRawProducts([...REAL_PRODUCTS, ...ACCESSORIES].map(p => ({ ...p, isSample: true, isLive: false })));
+      setRawProducts([]);
       setDataSource('sample-error');
       setFirestoreError(err.message || 'Unknown network error');
     } finally {
@@ -83,8 +83,8 @@ export default function ProductsPage({
   useEffect(() => {
     loadProducts();
     const unsubscribe = subscribeToFirestoreProducts((res) => {
-      if (res && res.success && !res.isEmpty && Array.isArray(res.data) && res.data.length > 0) {
-        setRawProducts(res.data.map(p => ({ ...p, isLive: true, isSample: false })));
+      if (res && res.success && Array.isArray(res.data)) {
+        setRawProducts(res.data.filter(p => p?.active !== false && p?.isActive !== false && Number.isSafeInteger(p.price) && p.price>0).map(p => ({ ...p, isLive: true, isSample: false })));
         setDataSource('live');
         setIsLoading(false);
       }
@@ -136,7 +136,7 @@ export default function ProductsPage({
     }
 
     if (selectedBrand !== 'All') {
-      result = result.filter(p => p.brand.toLowerCase() === selectedBrand.toLowerCase());
+      result = result.filter(p => String(p.brand || '').toLowerCase() === selectedBrand.toLowerCase());
     }
 
     if (searchQuery.trim()) {
@@ -166,7 +166,7 @@ export default function ProductsPage({
     }
 
     return result;
-  }, [rawProducts, selectedBrand, searchQuery, sortBy]);
+  }, [rawProducts, selectedBrand, searchQuery, sortBy, activeCategory]);
 
   return (
     <div className="container py-8 space-y-8">
@@ -175,13 +175,13 @@ export default function ProductsPage({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#D4AF37] mb-1">
-              <span>Brand New Smartphones</span>
+              <span>Shop Catalog</span>
               <span>•</span>
-              <span>Official Warranty</span>
+              <span>Live Store Products</span>
             </div>
-            <h1 className="text-3xl font-black text-white">Smartphones & Flagship Handsets</h1>
+            <h1 className="text-3xl font-black text-white">Shop Products</h1>
             <p className="text-xs sm:text-sm text-gray-400 mt-1 max-w-2xl">
-              Browse brand new devices available for direct store pickup at {info.shopName} ({info.fullAddress}) or express doorstep delivery with billing warranty.
+              Browse products available for direct store pickup at {info.shopName} ({info.fullAddress}); new and old phone sales are coming soon.
             </p>
           </div>
 
@@ -223,11 +223,11 @@ export default function ProductsPage({
               <div className="flex items-center gap-2">
                 <Database size={16} className="text-[#D4AF37] shrink-0" />
                 <span>
-                  <strong>Firestore Connected (Empty Collection):</strong> The Firestore collection <code>products</code> in project <code>{FIREBASE_PROJECT_ID}</code> contains 0 items. Displaying <strong>Labeled Sample Catalog</strong> for store browsing.
+                  <strong>Firestore Connected (Empty Collection):</strong> The Firestore collection <code>products</code> in project <code>{FIREBASE_PROJECT_ID}</code> contains 0 items. No products available at the moment.
                 </span>
               </div>
               <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 self-start sm:self-auto shrink-0">
-                Sample Data Fallback
+                Catalog Unavailable
               </span>
             </div>
           ) : (
@@ -235,11 +235,11 @@ export default function ProductsPage({
               <div className="flex items-center gap-2">
                 <AlertCircle size={16} className="text-red-400 shrink-0" />
                 <span>
-                  <strong>Firestore Notice:</strong> Unable to fetch cloud documents ({firestoreError || 'Connection unavailable'}). Displaying <strong>Labeled Sample Catalog</strong>.
+                  <strong>Firestore Notice:</strong> Unable to fetch cloud documents ({firestoreError || 'Connection unavailable'}). No products shown until the connection is restored.
                 </span>
               </div>
               <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/30 self-start sm:self-auto shrink-0">
-                Sample Data Fallback
+                Catalog Unavailable
               </span>
             </div>
           )}
@@ -352,7 +352,7 @@ export default function ProductsPage({
 
       {/* Product Results Count */}
       <div className="flex items-center justify-between text-xs text-gray-400">
-        <span>Showing {filteredProducts.length} smartphones available in Udgir</span>
+        <span>Showing {filteredProducts.length} products</span>
         {searchQuery && (
           <button 
             onClick={() => setSearchQuery('')}

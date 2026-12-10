@@ -1,4 +1,5 @@
 import React from 'react';
+import {policyPages} from '../pages/PolicyPage';
 import { DEFAULT_SHOP_INFO, formatShopInfo } from '../firebase';
 import { 
   MapPin, 
@@ -25,49 +26,6 @@ export default function Footer({ setActivePage, shopInfo = DEFAULT_SHOP_INFO }) 
   return (
     <footer className="bg-[#0C0C0C] border-t border-[#262626] text-gray-300 pt-12 pb-8">
       <div className="container">
-        {/* Trust Badges Bar */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pb-10 border-b border-[#222222]">
-          <div className="flex items-center gap-3 p-3 rounded-xl bg-[#141414] border border-[#222222]">
-            <div className="p-2.5 rounded-lg bg-[#D4AF37]/10 text-[#D4AF37]">
-              <ShieldCheck size={22} />
-            </div>
-            <div>
-              <h4 className="text-sm font-bold text-white">Quality Guarantee</h4>
-              <p className="text-[11px] text-gray-400">Tested & certified repairs</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 p-3 rounded-xl bg-[#141414] border border-[#222222]">
-            <div className="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400">
-              <Award size={22} />
-            </div>
-            <div>
-              <h4 className="text-sm font-bold text-white">100% Genuine Parts</h4>
-              <p className="text-[11px] text-gray-400">OEM Grade replacement</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 p-3 rounded-xl bg-[#141414] border border-[#222222]">
-            <div className="p-2.5 rounded-lg bg-blue-500/10 text-blue-400">
-              <Wrench size={22} />
-            </div>
-            <div>
-              <h4 className="text-sm font-bold text-white">Express 30-Min Fix</h4>
-              <p className="text-[11px] text-gray-400">Doorstep & shop service</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 p-3 rounded-xl bg-[#141414] border border-[#222222]">
-            <div className="p-2.5 rounded-lg bg-purple-500/10 text-purple-400">
-              <CheckCircle2 size={22} />
-            </div>
-            <div>
-              <h4 className="text-sm font-bold text-white">32-Point Inspection</h4>
-              <p className="text-[11px] text-gray-400">Certified pre-owned phones</p>
-            </div>
-          </div>
-        </div>
-
         {/* Main Footer Links */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 py-10">
           {/* Column 1: Store Brand & Info */}
@@ -79,7 +37,7 @@ export default function Footer({ setActivePage, shopInfo = DEFAULT_SHOP_INFO }) 
               <span className="font-extrabold text-white text-base">{info.shopName}</span>
             </div>
             <p className="text-xs text-gray-400 leading-relaxed mb-4">
-              {info.shortLocationLabel}'s trusted smartphone showroom and device repair service center. Genuine devices, verified pre-owned phones, and reliable customer care.
+              {info.shortLocationLabel}'s trusted smartphone showroom and device repair service center. Mobile accessories and repair services; new and old phone sales coming soon.
             </p>
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-[#1C1C1C] border border-[#333333] text-xs text-[#D4AF37]">
               <span>{info.landmark || info.shortLocationLabel}</span>
@@ -96,13 +54,13 @@ export default function Footer({ setActivePage, shopInfo = DEFAULT_SHOP_INFO }) 
               <li>
                 <button onClick={() => handleNav('products')} className="hover:text-[#D4AF37] transition flex items-center gap-1">
                   <ChevronRight size={12} className="text-[#D4AF37]" />
-                  Latest Smartphones
+                  Shop Products
                 </button>
               </li>
               <li>
                 <button onClick={() => handleNav('old-phones')} className="hover:text-[#D4AF37] transition flex items-center gap-1">
                   <ChevronRight size={12} className="text-[#D4AF37]" />
-                  Certified Pre-Owned Phones
+                  Old Phones — Coming Soon
                 </button>
               </li>
               <li>
@@ -237,6 +195,7 @@ export default function Footer({ setActivePage, shopInfo = DEFAULT_SHOP_INFO }) 
           </div>
         </div>
 
+        <nav aria-label="Website policies" className="flex flex-wrap gap-4 py-4 border-t border-[#333] text-sm">{policyPages.map(([id,title])=><a key={id} href={'#policy-'+id} onClick={()=>handleNav('policy-'+id)} className="underline">{title}</a>)}</nav>
         {/* Bottom Copyright & Admin Access */}
         <div className="pt-6 border-t border-[#1C1C1C] flex flex-col sm:flex-row items-center justify-between text-[11px] text-gray-500 gap-3">
           <p>© {new Date().getFullYear()} {info.shopName} • All Rights Reserved.</p>

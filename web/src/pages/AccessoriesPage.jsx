@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { ACCESSORIES } from '../data/storeData';
 import { fetchFirestoreProducts, FIREBASE_PROJECT_ID, DEFAULT_SHOP_INFO, formatShopInfo } from '../firebase';
 import ProductCard from '../components/ProductCard';
 import { 
@@ -22,7 +21,7 @@ export default function AccessoriesPage({ onShowToast, onAddToCart, onBuyNow, on
 
   // Firestore integration state
   const [rawAccessories, setRawAccessories] = useState(
-    ACCESSORIES.map(item => ({ ...item, isSample: true, isLive: false }))
+    []
   );
   const [dataSource, setDataSource] = useState('loading'); // 'loading' | 'live' | 'sample-empty' | 'sample-error'
   const [firestoreError, setFirestoreError] = useState(null);
@@ -36,7 +35,8 @@ export default function AccessoriesPage({ onShowToast, onAddToCart, onBuyNow, on
       if (result.success && !result.isEmpty && result.data.length > 0) {
         // Filter for accessory products
         const accessoriesList = result.data.filter(p => {
-          const cat = (p.category || '').toLowerCase();
+          if (p.active === false || p.isActive === false || !Number.isSafeInteger(p.price) || p.price<=0) return false;
+          const cat = (p.categorySlug || p.category || '').toLowerCase();
           return cat.includes('charger') || 
                  cat.includes('cable') || 
                  cat.includes('audio') || 
@@ -50,19 +50,19 @@ export default function AccessoriesPage({ onShowToast, onAddToCart, onBuyNow, on
           setDataSource('live');
           onShowToast?.(`Loaded ${accessoriesList.length} accessories live from Cloud Firestore!`, 'success');
         } else {
-          setRawAccessories(ACCESSORIES.map(item => ({ ...item, isSample: true, isLive: false })));
+          setRawAccessories([]);
           setDataSource('sample-empty');
         }
       } else if (result.success && result.isEmpty) {
-        setRawAccessories(ACCESSORIES.map(item => ({ ...item, isSample: true, isLive: false })));
+        setRawAccessories([]);
         setDataSource('sample-empty');
       } else {
-        setRawAccessories(ACCESSORIES.map(item => ({ ...item, isSample: true, isLive: false })));
+        setRawAccessories([]);
         setDataSource('sample-error');
         setFirestoreError(result.error);
       }
     } catch (err) {
-      setRawAccessories(ACCESSORIES.map(item => ({ ...item, isSample: true, isLive: false })));
+      setRawAccessories([]);
       setDataSource('sample-error');
       setFirestoreError(err.message || 'Unknown network error');
     } finally {
@@ -105,7 +105,7 @@ export default function AccessoriesPage({ onShowToast, onAddToCart, onBuyNow, on
             </div>
             <h1 className="text-3xl font-black text-white">Genuine Mobile Accessories</h1>
             <p className="text-xs sm:text-sm text-gray-400 mt-1 max-w-2xl">
-              High-efficiency GaN power adapters, ballistic braided charging cables, and high-fidelity Bluetooth audio earphones backed by store replacement guarantee in Udgir.
+              High-efficiency GaN power adapters, ballistic braided charging cables, and high-fidelity Bluetooth audio earphones available from our Udgir store.
             </p>
           </div>
 
@@ -147,11 +147,11 @@ export default function AccessoriesPage({ onShowToast, onAddToCart, onBuyNow, on
               <div className="flex items-center gap-2">
                 <Database size={16} className="text-[#D4AF37] shrink-0" />
                 <span>
-                  <strong>Firestore Connected (Empty Collection):</strong> The Firestore collection <code>products</code> in project <code>{FIREBASE_PROJECT_ID}</code> contains 0 accessory items. Displaying <strong>Labeled Sample Accessories</strong>.
+                  <strong>Firestore Connected (Empty Collection):</strong> The Firestore collection <code>products</code> in project <code>{FIREBASE_PROJECT_ID}</code> contains 0 accessory items. No products displayed.
                 </span>
               </div>
               <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 self-start sm:self-auto shrink-0">
-                Sample Data Fallback
+                Catalog Unavailable
               </span>
             </div>
           ) : (
@@ -159,11 +159,11 @@ export default function AccessoriesPage({ onShowToast, onAddToCart, onBuyNow, on
               <div className="flex items-center gap-2">
                 <AlertCircle size={16} className="text-red-400 shrink-0" />
                 <span>
-                  <strong>Firestore Notice:</strong> Unable to fetch cloud accessories ({firestoreError || 'Connection unavailable'}). Displaying <strong>Labeled Sample Accessories</strong>.
+                  <strong>Firestore Notice:</strong> Unable to fetch cloud accessories ({firestoreError || 'Connection unavailable'}). No products displayed.
                 </span>
               </div>
               <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/30 self-start sm:self-auto shrink-0">
-                Sample Data Fallback
+                Catalog Unavailable
               </span>
             </div>
           )}

@@ -1,4 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
+import ProductReviews from './ProductReviews';
+import FullScreenPhotos from './FullScreenPhotos';
+import {RatingLabel} from './ApprovedReviews';
+import {validSpecifications,galleryPhotos} from '../productParity';
 import { 
   X, 
   Star, 
@@ -22,34 +26,6 @@ import {
 } from 'lucide-react';
 import { DEFAULT_SHOP_INFO, formatShopInfo } from '../firebase';
 
-// Sample verified customer reviews
-const SAMPLE_REVIEWS = [
-  {
-    id: 1,
-    name: 'Rahul K. (Udgir)',
-    rating: 5,
-    date: '3 days ago',
-    comment: '100% genuine product. Bought it directly from the Nagar Parishad shop. Super fast and courteous service by the owner!',
-    verified: true
-  },
-  {
-    id: 2,
-    name: 'Sachin Patil',
-    rating: 5,
-    date: '1 week ago',
-    comment: 'Best price in Udgir compared to online market. Original sealed pack with valid bill and warranty.',
-    verified: true
-  },
-  {
-    id: 3,
-    name: 'Pooja Deshmukh',
-    rating: 4,
-    date: '2 weeks ago',
-    comment: 'Very happy with the purchase. Works great and staff explained all features patiently.',
-    verified: true
-  }
-];
-
 export default function ProductDetailsModal({ 
   product, 
   onClose, 
@@ -63,7 +39,11 @@ export default function ProductDetailsModal({
   const [selectedAngle, setSelectedAngle] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [showAllReviews, setShowAllReviews] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+  const [spin,setSpin]=useState(false),[spinFrame,setSpinFrame]=useState(0);
+  const drag=useRef(null),dragged=useRef(false);
+  const frames=Array.isArray(product?.spinImages)?product.spinImages.filter(x=>typeof x==='string'&&x.trim()):[];
+  const canSpin=frames.length>=12;
 
   if (!product) return null;
 
@@ -81,27 +61,11 @@ export default function ProductDetailsModal({
   const isOutOfStock = product.inStock === false || (product.stock !== undefined && product.stock <= 0);
 
   // Specifications resolution: strictly use real non-empty specs from Firestore
-  const rawSpecs = product.specs || product.specifications;
-  const specEntries = useMemo(() => {
-    if (!rawSpecs || typeof rawSpecs !== 'object' || Array.isArray(rawSpecs)) {
-      return [];
-    }
-    return Object.entries(rawSpecs).filter(([key, value]) => {
-      const k = String(key ?? '').trim();
-      const v = value !== null && value !== undefined
-        ? (typeof value === 'object' ? JSON.stringify(value) : String(value)).trim()
-        : '';
-      return k.length > 0 && v.length > 0;
-    });
-  }, [rawSpecs]);
-
-  // Gallery angles/views
-  const galleryViews = [
-    { label: 'Front View', url: product.imageUrl || product.image },
-    { label: 'Back View', url: product.imageUrl || product.image },
-    { label: 'Ports & Detail', url: product.imageUrl || product.image },
-    { label: 'Original Box', url: product.imageUrl || product.image }
-  ];
+  const rawSpecs = product.specifications || product.specs;
+  const specEntries = useMemo(()=>validSpecifications(rawSpecs),[rawSpecs]);
+  const photos=galleryPhotos(product);
+  const galleryViews=photos.map((url,i)=>({label:'Photo '+(i+1),url}));
+  const activeImage = spin&&canSpin?frames[spinFrame%frames.length]:(galleryViews[selectedAngle]?.url || galleryViews[0]?.url);
 
   // Related products from the same category or brand
   const relatedProducts = useMemo(() => {
@@ -145,14 +109,7 @@ export default function ProductDetailsModal({
         color: 'bg-amber-500/15 text-amber-300 border-amber-500/30'
       };
     }
-    const cat = (product.category || '').toLowerCase();
-    if (cat.includes('charger') || cat.includes('cable') || cat.includes('audio')) {
-      return {
-        label: '100% Original OEM Quality',
-        sub: 'Tested & Certified Safe Fast Charging',
-        color: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-      };
-    }
+    if (product.showOriginalBadge !== true) return null;
     return {
       label: '100% Original Brand New',
       sub: 'Factory Sealed with Official Billing',
@@ -164,7 +121,8 @@ export default function ProductDetailsModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-in fade-in overflow-y-auto">
-      <div className="relative w-full max-w-4xl bg-[#111111] border border-[#D4AF37]/40 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col text-white">
+      {zoomed && activeImage && <FullScreenPhotos photos={photos} index={Math.min(selectedAngle,photos.length-1)} onIndex={setSelectedAngle} onClose={()=>setZoomed(false)} name={product.name}/>} 
+      <div className="relative w-full max-w-4xl bg-[#111111] border border-[#D4AF37]/40 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92dvh] flex flex-col text-white">
         
         {/* Top Header / Bar */}
         <div className="px-5 py-3.5 bg-[#161616] border-b border-[#242424] flex items-center justify-between shrink-0">
@@ -209,11 +167,12 @@ export default function ProductDetailsModal({
             <div className="md:col-span-5 space-y-3">
               {/* Main Image Box */}
               <div className="relative aspect-square rounded-2xl bg-gradient-to-b from-[#1C1C1C] to-[#121212] border border-[#2B2B2B] p-4 flex items-center justify-center overflow-hidden group shadow-inner">
-                {product.imageUrl || product.image ? (
+                {activeImage ? (
                   <img
-                    src={product.imageUrl || product.image}
+                    src={activeImage}
                     alt={product.name}
-                    className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
+                    draggable={false} onPointerDown={e=>{drag.current={start:e.clientX,last:e.clientX};dragged.current=false;try{e.currentTarget.setPointerCapture(e.pointerId);}catch{}}} onPointerMove={e=>{if(!drag.current)return;const delta=e.clientX-drag.current.last;if(spin&&canSpin&&Math.abs(delta)>=12){const steps=Math.trunc(delta/12);setSpinFrame(i=>((i-steps)%frames.length+frames.length)%frames.length);drag.current.last+=steps*12;dragged.current=true;}}} onPointerUp={e=>{if(drag.current&&!spin){const dx=e.clientX-drag.current.start;if(Math.abs(dx)>36){dragged.current=true;setSelectedAngle(i=>Math.max(0,Math.min(photos.length-1,i+(dx<0?1:-1))));}}drag.current=null;}} onPointerCancel={()=>{drag.current=null;dragged.current=true;}} style={{touchAction:'pan-y'}} onClick={()=>{if(!spin&&!dragged.current)setZoomed(true);}} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!spin)setZoomed(true);}}}
+                    className="w-full h-full object-contain cursor-zoom-in transition-transform duration-300 group-hover:scale-105"
                     onError={(e) => {
                       e.currentTarget.style.display = 'none';
                       if (e.currentTarget.nextElementSibling) {
@@ -225,7 +184,7 @@ export default function ProductDetailsModal({
 
                 {/* Fallback Icon */}
                 <div 
-                  style={{ display: (product.imageUrl || product.image) ? 'none' : 'flex' }}
+                  style={{ display: activeImage ? 'none' : 'flex' }}
                   className="flex-col items-center justify-center text-center p-6"
                 >
                   <div className="w-20 h-20 rounded-2xl bg-[#222222] flex items-center justify-center text-[#D4AF37] mb-3 border border-[#333333]">
@@ -238,9 +197,9 @@ export default function ProductDetailsModal({
 
                 {/* Badges on Image */}
                 <div className="absolute top-3 left-3 flex flex-col gap-1.5">
-                  {product.badge && (
+                  {(product.showOriginalBadge === true || (product.badge && !/original|brand new/i.test(product.badge))) && (
                     <span className="text-[10px] uppercase font-bold tracking-wider px-2.5 py-1 rounded-md bg-[#D4AF37] text-black shadow-md">
-                      {product.badge}
+                      {product.showOriginalBadge === true ? '100% Original Brand New' : product.badge}
                     </span>
                   )}
                   {discountPercent > 0 && (
@@ -266,13 +225,14 @@ export default function ProductDetailsModal({
                 </div>
               </div>
 
+              <div className="flex flex-wrap gap-2 py-2">{photos.length>0&&<button type="button" className="outline-gold-btn" onClick={()=>{setSpin(false);setZoomed(true);}}>View full screen</button>}{canSpin&&<button type="button" className="outline-gold-btn" onClick={()=>setSpin(v=>!v)}>{spin?'360° ON · Swipe to rotate':'View product in 360°'}</button>}</div>
               {/* Gallery Angles Thumbnails */}
               <div className="grid grid-cols-4 gap-2">
                 {galleryViews.map((view, idx) => (
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => setSelectedAngle(idx)}
+                    onClick={() => {setSelectedAngle(idx);setSpin(false);}}
                     className={`p-1.5 rounded-xl border text-center transition-all ${
                       selectedAngle === idx
                         ? 'border-[#D4AF37] bg-[#D4AF37]/15 ring-1 ring-[#D4AF37]'
@@ -280,9 +240,9 @@ export default function ProductDetailsModal({
                     }`}
                   >
                     <div className="w-full h-10 rounded-lg bg-[#202020] flex items-center justify-center overflow-hidden mb-1">
-                      {product.imageUrl || product.image ? (
+                      {view.url ? (
                         <img 
-                          src={product.imageUrl || product.image} 
+                          src={view.url}
                           alt={view.label}
                           className="w-full h-full object-contain p-0.5" 
                         />
@@ -316,10 +276,10 @@ export default function ProductDetailsModal({
                 <div className="flex items-center gap-1.5 bg-[#1C1C1C] px-2.5 py-1 rounded-lg border border-[#2D2D2D] text-xs">
                   <div className="flex items-center text-amber-400">
                     <Star size={14} className="fill-amber-400 text-amber-400" />
-                    <span className="ml-1 font-extrabold text-white">{product.rating || '4.7'}</span>
+                    <span className="ml-1 font-extrabold text-white"><RatingLabel productId={product.id}/></span>
                   </div>
                   <span className="text-gray-500 text-[11px]">
-                    ({product.reviewCount || 128} verified ratings)
+                    
                   </span>
                 </div>
               </div>
@@ -330,7 +290,7 @@ export default function ProductDetailsModal({
               </h1>
 
               {/* 5. Product Quality / Condition Grade */}
-              <div className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${qualityBadge.color}`}>
+              {qualityBadge && <div className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${qualityBadge.color}`}>
                 <div className="flex items-center gap-2.5">
                   <ShieldCheck size={20} className="shrink-0" />
                   <div>
@@ -341,7 +301,7 @@ export default function ProductDetailsModal({
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-black/40">
                   SK Verified
                 </span>
-              </div>
+              </div>}
 
               {/* 4. Price / MRP / Discount */}
               <div className="p-4 rounded-xl bg-[#151515] border border-[#242424] space-y-2">
@@ -531,56 +491,7 @@ export default function ProductDetailsModal({
             </div>
           )}
 
-          {/* 12. Customer Reviews */}
-          <div className="p-5 rounded-2xl bg-[#141414] border border-[#242424] space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-                  <span>Customer Reviews & Ratings</span>
-                  <span className="text-xs px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">
-                    {product.rating || '4.7'} ★
-                  </span>
-                </h3>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Verified customer feedback from Udgir buyers
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowAllReviews(!showAllReviews)}
-                className="text-xs text-[#D4AF37] hover:underline font-semibold"
-              >
-                {showAllReviews ? 'Show Less' : 'View All Reviews'}
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {(showAllReviews ? SAMPLE_REVIEWS : SAMPLE_REVIEWS.slice(0, 3)).map((rev) => (
-                <div key={rev.id} className="p-3.5 rounded-xl bg-[#181818] border border-[#262626] space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-gray-200">{rev.name}</span>
-                    <span className="text-[10px] text-gray-500">{rev.date}</span>
-                  </div>
-                  <div className="flex items-center gap-1 text-amber-400">
-                    {Array.from({ length: Math.max(1, Math.min(5, Math.round(Number(rev.rating) || 5))) }).map((_, i) => (
-                      <Star key={i} size={12} className="fill-amber-400" />
-                    ))}
-                  </div>
-                  <p className="text-[11px] text-gray-300 leading-relaxed">
-                    "{rev.comment}"
-                  </p>
-                  {rev.verified && (
-                    <div className="flex items-center gap-1 text-[10px] text-emerald-400 font-semibold pt-1">
-                      <Check size={11} />
-                      <span>Verified Buyer (Udgir)</span>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
+          <ProductReviews key={product.id} product={product} />
           {/* 16. Related Products */}
           {relatedProducts.length > 0 && (
             <div className="space-y-3 pt-2">

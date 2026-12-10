@@ -1,9 +1,12 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import Navbar from './components/Navbar';
+import NotificationCenter, {useCustomerNotifications} from './components/NotificationCenter';
 import Footer from './components/Footer';
+import PolicyPage,{policyPages} from './pages/PolicyPage';
+const policyFromHash=()=>policyPages.map(([id])=>id).find(id=>window.location.hash==='#policy-'+id);
 import Toast from './components/Toast';
 import ProductDetailsModal from './components/ProductDetailsModal';
-import { REAL_PRODUCTS, ACCESSORIES, PRE_OWNED_PHONES } from './data/storeData';
+import {ApprovedReviewProvider} from './components/ApprovedReviews';
 import {
   subscribeToAuthChanges,
   fetchFirestoreProducts,
@@ -26,20 +29,21 @@ const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'));
 import CartPage from './pages/CartPage';
 import CheckoutPage from './pages/CheckoutPage';
 const MyOrdersPage = lazy(() => import('./pages/MyOrdersPage'));
+const ReelsPage = lazy(() => import('./pages/ReelsPage'));
 const AppDownloadPage = lazy(() => import('./pages/AppDownloadPage'));
 
-export default function App() {
-  const [activePage, setActivePage] = useState('home');
+export default function App(){return <ApprovedReviewProvider><Storefront/></ApprovedReviewProvider>;}
+function Storefront() {
+  const [activePage, setActivePage] = useState(()=>policyFromHash()?'policy-'+policyFromHash():'home');
+  useEffect(()=>{const handle=()=>{const id=policyFromHash();if(id)setActivePage('policy-'+id);};window.addEventListener('hashchange',handle);return()=>window.removeEventListener('hashchange',handle);},[]);
+  useEffect(()=>{if(!activePage.startsWith('policy-')&&policyFromHash())window.history.replaceState(null,'',window.location.pathname+window.location.search);},[activePage]);
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [toast, setToast] = useState({ message: '', type: 'info' });
   const [currentUser, setCurrentUser] = useState(null);
+  const notifications = useCustomerNotifications(currentUser?.uid);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [selectedProductForDetails, setSelectedProductForDetails] = useState(null);
-  const [allStoreProducts, setAllStoreProducts] = useState(() => [
-    ...(Array.isArray(REAL_PRODUCTS) ? REAL_PRODUCTS : []),
-    ...(Array.isArray(ACCESSORIES) ? ACCESSORIES : []),
-    ...(Array.isArray(PRE_OWNED_PHONES) ? PRE_OWNED_PHONES : [])
-  ]);
+  const [allStoreProducts, setAllStoreProducts] = useState([]);
   const [repairServices, setRepairServices] = useState(DEFAULT_REPAIR_PRICING);
   const [shopInfo, setShopInfo] = useState(() => formatShopInfo(DEFAULT_SHOP_INFO));
 
@@ -47,7 +51,7 @@ export default function App() {
   const [cart, setCart] = useState(() => {
     try {
       const saved = localStorage.getItem('sk_mobile_cart');
-      return saved ? JSON.parse(saved) : [];
+      const parsed=saved?JSON.parse(saved):[];return Array.isArray(parsed)?parsed.filter(i=>i&&typeof i.id==='string'&&Number.isSafeInteger(i.quantity)&&i.quantity>0&&i.quantity<=99):[];
     } catch (e) {
       console.warn('Failed to load cart from storage:', e);
       return [];
@@ -72,18 +76,8 @@ export default function App() {
 
   useEffect(() => {
     const unsubscribe = subscribeToFirestoreProducts((res) => {
-      if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
-        const validLiveProds = res.data.filter(p => p && p.id);
-        const liveIds = new Set(validLiveProds.map(p => p.id));
-        const allDefaults = [
-          ...(Array.isArray(REAL_PRODUCTS) ? REAL_PRODUCTS : []),
-          ...(Array.isArray(ACCESSORIES) ? ACCESSORIES : []),
-          ...(Array.isArray(PRE_OWNED_PHONES) ? PRE_OWNED_PHONES : [])
-        ];
-        const nonDupDefaults = allDefaults.filter(d => d && d.id && !liveIds.has(d.id));
-        setAllStoreProducts([...validLiveProds, ...nonDupDefaults]);
-      } else if (res && res.success && res.isEmpty) {
-        setAllStoreProducts([]);
+      if (res?.success && Array.isArray(res.data)) {
+        setAllStoreProducts(res.data.filter(p => p?.id && p.active !== false && p.isActive !== false && Number.isSafeInteger(p.price) && p.price > 0));
       }
     }, (err) => {
       console.warn('Real-time products subscription notice:', err);
@@ -123,7 +117,9 @@ export default function App() {
     setToast({ message, type });
   };
 
-  const phoneComingSoon = product => /^(smartphones?|mobile[-_ ]?phones?|old[-_ ]?phones?|pre[-_ ]?owned|phones?)$/i.test(product?.categorySlug || product?.category || "smartphones");
+  const phoneComingSoon = product => {const categories=[product?.categorySlug,product?.category].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.toLowerCase().replace(/[^a-z0-9]/g,''));return !categories.length||categories.some(v=>/^(new|old|used|secondhand|refurbished|preowned)?(smartphones?|mobilephones?|mobiles?|phones?)$|^preowned$/.test(v));};
+  const currentCart=cart.map(item=>{const p=allStoreProducts.find(x=>x.id===item.id);return p?{...item,price:p.price,stock:p.stock,inStock:p.inStock,category:p.category,categorySlug:p.categorySlug}:item;});
+  const invalidCart=cart.some(item=>{const p=allStoreProducts.find(x=>x.id===item.id);return !p||phoneComingSoon(p)||p.inStock===false||!Number.isSafeInteger(p.stock)||p.stock<item.quantity||!Number.isSafeInteger(item.quantity)||item.quantity<1||item.quantity>99;});
   const handleAddToCart = (product, qty = 1) => {
     if (!product) return;
     if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon", "info"); return; }
@@ -223,10 +219,12 @@ export default function App() {
   const totalCartCount = cart.reduce((sum, item) => sum + (item.quantity || 1), 0);
 
   const renderPage = () => {
+    if (activePage.startsWith('policy-')) return <PolicyPage page={activePage.slice(7)} shopInfo={shopInfo}/>;
     switch (activePage) {
       case 'home':
         return (
-          <HomePage 
+          <HomePage
+            products={allStoreProducts}
             setActivePage={setActivePage} 
             onSelectCategory={(catSlug) => {
               setSelectedCategory(catSlug);
@@ -266,7 +264,7 @@ export default function App() {
       case 'cart':
         return (
           <CartPage 
-            cart={cart}
+            cart={currentCart}
             onUpdateQuantity={handleUpdateCartQuantity}
             onRemoveItem={handleRemoveFromCart}
             onClearCart={handleClearCart}
@@ -275,10 +273,11 @@ export default function App() {
           />
         );
       case 'checkout':
+        if (invalidCart) return <section className="p-8 text-center">Some cart items are unavailable or exceed current stock. Review your cart. <button className="outline-gold-btn" onClick={()=>setActivePage('cart')}>Return to cart</button><button className="outline-gold-btn" onClick={()=>setActivePage('my-orders')}>Recover existing payment</button></section>;
         if (cart.some(phoneComingSoon)) return <section className="p-8 text-center">Phone sales — Coming Soon. Remove phones from your cart. <button onClick={() => setActivePage('cart')}>Return to cart</button></section>;
         return (
           <CheckoutPage 
-            cart={cart}
+            cart={currentCart}
             currentUser={currentUser}
             onClearCart={handleClearCart}
             setActivePage={setActivePage}
@@ -286,10 +285,16 @@ export default function App() {
             shopInfo={shopInfo}
           />
         );
+      case 'reels':
+        return <ReelsPage products={allStoreProducts} onSelectProduct={setSelectedProductForDetails} />;
+      case 'notifications':
+        return currentUser ? <NotificationCenter key={currentUser.uid} notifications={notifications} onNavigate={setActivePage} /> : <section className="container py-8"><button className="gold-btn" onClick={()=>setActivePage('login')}>Sign in to see notifications</button></section>;
+      case 'my-repairs':
       case 'my-orders':
         return (
           <MyOrdersPage 
-            key={currentUser?.uid}
+            key={currentUser?.uid + ':' + activePage}
+            initialTab={activePage==='my-repairs'?'repairs':'orders'}
             currentUser={currentUser} 
             setActivePage={setActivePage} 
             onShowToast={showToast} 
@@ -346,7 +351,8 @@ export default function App() {
         );
       default:
         return (
-          <HomePage 
+          <HomePage
+            products={allStoreProducts}
             setActivePage={setActivePage} 
             onSelectCategory={(catSlug) => {
               setSelectedCategory(catSlug);
@@ -367,7 +373,8 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col bg-[#0A0A0A] text-[#F5F5F7] selection:bg-[#D4AF37] selection:text-black">
       {/* Navigation Header with Universal Search */}
-      <Navbar 
+      <Navbar
+        unreadNotifications={notifications.unread} 
         activePage={activePage} 
         setActivePage={setActivePage} 
         currentUser={currentUser}
@@ -391,7 +398,8 @@ export default function App() {
       {/* Universal Product Details Modal (16-point feature set for EVERY product category) */}
       {selectedProductForDetails && (
         <ProductDetailsModal
-          product={selectedProductForDetails}
+          key={selectedProductForDetails.id}
+          product={allStoreProducts.find(p=>p.id===selectedProductForDetails.id)||selectedProductForDetails}
           onClose={() => setSelectedProductForDetails(null)}
           onAddToCart={handleAddToCart}
           onBuyNow={handleBuyNow}
