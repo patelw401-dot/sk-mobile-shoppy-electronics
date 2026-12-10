@@ -26,6 +26,7 @@ const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'));
 import CartPage from './pages/CartPage';
 import CheckoutPage from './pages/CheckoutPage';
 const MyOrdersPage = lazy(() => import('./pages/MyOrdersPage'));
+const ReelsPage = lazy(() => import('./pages/ReelsPage'));
 const AppDownloadPage = lazy(() => import('./pages/AppDownloadPage'));
 
 export default function App() {
@@ -274,6 +275,8 @@ export default function App() {
             shopInfo={shopInfo}
           />
         );
+      case 'reels':
+        return <ReelsPage products={allStoreProducts} onSelectProduct={setSelectedProductForDetails} />;
       case 'notifications':
         return currentUser ? <NotificationCenter key={currentUser.uid} notifications={notifications} onNavigate={setActivePage} /> : <section className="container py-8"><button className="gold-btn" onClick={()=>setActivePage('login')}>Sign in to see notifications</button></section>;
       case 'my-orders':
