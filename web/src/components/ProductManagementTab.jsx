@@ -164,10 +164,11 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
     category: '',
     price: '',
     originalPrice: '',
-    stock: 5,
+    stock: 0,
     description: '',
     imageUrl: '',
     badge: '',
+      showOriginalBadge: false,
     isFeatured: false,
     isBestSeller: false,
     hasWarranty: false,
@@ -296,10 +297,11 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
       category: '', // Required: must be selected before saving
       price: '',
       originalPrice: '',
-      stock: 5,
+      stock: 0,
       description: '',
       imageUrl: '',
       badge: '',
+      showOriginalBadge: false,
       isFeatured: false,
       isBestSeller: false,
       hasWarranty: false,
@@ -350,6 +352,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
       description: prod.description || '',
       imageUrl: prod.imageUrl || prod.image || '',
       badge: prod.badge || '',
+      showOriginalBadge: prod.showOriginalBadge === true,
       isFeatured: Boolean(prod.isFeatured),
       isBestSeller: Boolean(prod.isBestSeller),
       hasWarranty: hasW,
@@ -474,6 +477,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
         description: formData.description.trim(),
         imageUrl: formData.imageUrl.trim(),
         badge: formData.badge.trim(),
+        showOriginalBadge: formData.showOriginalBadge === true,
         isFeatured: formData.isFeatured,
         isBestSeller: formData.isBestSeller,
         hasWarranty: Boolean(formData.hasWarranty),
@@ -488,6 +492,10 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
       if (editingProduct && editingProduct.id) {
         payload.id = editingProduct.id;
         payload.createdAt = editingProduct.createdAt || null;
+        payload.images = Array.isArray(editingProduct.images) ? editingProduct.images : [];
+        payload.rating = editingProduct.rating ?? 0;
+        payload.reviewCount = editingProduct.reviewCount ?? 0;
+        payload.expectedStock = editingProduct.stock;
       }
 
       const result = await saveAdminProductToFirestore(payload, currentUser);
@@ -596,43 +604,9 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
     }
   };
 
-  const handleQuickToggleStock = async (prod) => {
-    const currentStock = typeof prod.stock === 'number' ? prod.stock : (prod.inStock ? 5 : 0);
-    const newStock = currentStock > 0 ? 0 : 5;
-    try {
-      await saveAdminProductToFirestore({
-        ...prod,
-        stock: newStock,
-        inStock: newStock > 0
-      }, currentUser);
-      setProducts(prev => prev.map(item => item.id === prod.id ? { ...item, stock: newStock, inStock: newStock > 0 } : item));
-      onShowToast?.(
-        newStock > 0 ? `Marked "${prod.name}" as In Stock (5 units).` : `Marked "${prod.name}" as Out of Stock.`,
-        'success'
-      );
-    } catch (err) {
-      console.error('Failed to update stock:', err);
-      onShowToast?.('Failed to update stock in Firestore.', 'error');
-    }
-  };
+  const handleQuickToggleStock = () => onShowToast?.('Use Inventory → Set quantity to enter actual stock.', 'info');
 
-  const handleSeedDefaultCatalog = async () => {
-    setIsSeeding(true);
-    try {
-      const combined = [
-        ...REAL_PRODUCTS.map(p => ({ ...p, category: 'smartphones', stock: 5, inStock: true })),
-        ...ACCESSORIES.map(a => ({ ...a, category: 'accessories', stock: 10, inStock: true }))
-      ];
-      const res = await seedDefaultProductsToFirestore(currentUser, combined);
-      onShowToast?.(`Imported ${res.seededCount} initial store products into Firestore!`, 'success');
-      await loadProducts();
-    } catch (err) {
-      console.error('Seeding error:', err);
-      onShowToast?.('Error seeding default catalogue to Firestore.', 'error');
-    } finally {
-      setIsSeeding(false);
-    }
-  };
+  const handleSeedDefaultCatalog = () => onShowToast?.('Sample imports disabled. Add only actual shop products.', 'info');
 
   // Metrics
   const countInStock = products.filter(p => (typeof p.stock === 'number' ? p.stock > 0 : p.inStock !== false)).length;
@@ -900,7 +874,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
                         onClick={() => handleQuickToggleStock(p)}
                         className="text-[10px] text-gray-400 hover:text-[#D4AF37] underline block mt-0.5"
                       >
-                        {isOutOfStock ? 'Set in stock' : 'Set out of stock'}
+                        Manage exact stock in Inventory
                       </button>
                     </div>
                   </div>
@@ -1183,6 +1157,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
                 </div>
               </div>
 
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={formData.showOriginalBadge===true} onChange={e=>setFormData({...formData,showOriginalBadge:e.target.checked})}/> Show 100% Original Brand New badge</label>
               {/* Warranty Management Section */}
               <div className="p-4 rounded-xl bg-[#0E0E0E] border border-[#2E2E2E] space-y-3">
                 <div className="flex items-center justify-between border-b border-[#1E1E1E] pb-2.5">
