@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {fields,unpack} from "./firestore.js";
-import {startPaymentSession,recordCapturedPayment,fulfillCapturedTestOrder} from "./paymentSessions.js";
+import {startPaymentSession,recordCapturedPayment,fulfillCapturedTestOrder,pendingPaymentSession} from "./paymentSessions.js";
 const env={BACKEND_ENV:"staging",FIREBASE_PROJECT_ID:"sk-mobile-staging",STAGING_FIREBASE_PROJECT_ID:"sk-mobile-staging",FIRESTORE_DATABASE:"(default)",ENABLE_RAZORPAY_TEST:"true",RAZORPAY_KEY_ID:"rzp_test_Mock123",RAZORPAY_KEY_SECRET:"dummy-unit-test-secret"};
 const input={sessionId:"12345678-1234-4234-8234-123456789abc",customerName:"Test",phone:"1234567890",address:"Test address",items:[{id:"p",quantity:2,price:1}],total:1,paymentStatus:"Paid"};
 function fakeDb(){
@@ -64,9 +64,9 @@ test("capture is bound to owner, persisted once, not marked fulfilled",async()=>
 test("same captured payment cannot be recorded for another session",async()=>{
  const db=fakeDb();await startPaymentSession(db,env,"u",input,gateway);
  const other={...input,sessionId:"22345678-1234-4234-8234-123456789abc"};
- await startPaymentSession(db,env,"u",other,gateway);
+ await startPaymentSession(db,env,"other",other,gateway);
  await recordCapturedPayment(db,env,"u",{sessionId:input.sessionId,paymentId:"pay_Test123"},verified);
- await assert.rejects(recordCapturedPayment(db,env,"u",{sessionId:other.sessionId,paymentId:"pay_Test123"},verified),/conflict/);
+ await assert.rejects(recordCapturedPayment(db,env,"other",{sessionId:other.sessionId,paymentId:"pay_Test123"},verified),/conflict/);
 });
 test("coupon price comes from stored active offer and product, not customer amount",async()=>{
  const db=fakeDb();db.data.set("settings/offer_banners",{banners:[{id:"offer1",active:true,startsAt:0,endsAt:0,action:"PRODUCT",couponCode:"SAVE10",couponPercent:10,productIds:["p"]}]});
@@ -212,4 +212,16 @@ test("live pilot requires explicit activation, limits server-priced amount, isol
  const refund=await requestTestRefund(db,liveEnv,refundOwner,input.sessionId,async(...args)=>({...refundResult(...args),status:"processed"}));
  assert.equal(refund.testMode,false);assert.equal(refund.status,"processed");
  assert.equal(db.data.get("products/p").stock,5);
+});
+test("one unresolved payment per customer across browser and APK",async()=>{
+ const db=fakeDb(),other={...input,sessionId:"32345678-1234-4234-8234-123456789abc"};
+ await startPaymentSession(db,env,"u",input,gateway);
+ await assert.rejects(startPaymentSession(db,env,"u",other,never),/reconciliation/);
+ assert.equal((await pendingPaymentSession(db,env,"u")).sessionId,input.sessionId);
+ assert.equal((await pendingPaymentSession(db,env,"another")).status,"none");
+ await recordCapturedPayment(db,env,"u",{sessionId:input.sessionId,paymentId:"pay_Test123"},verified);
+ await fulfillCapturedTestOrder(db,env,"u",input);
+ assert.equal((await pendingPaymentSession(db,env,"u")).status,"none");
+ await startPaymentSession(db,env,"u",other,gateway);
+ assert.equal((await pendingPaymentSession(db,env,"u")).sessionId,other.sessionId);
 });
