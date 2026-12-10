@@ -10,7 +10,7 @@ export default {
   const origin=request.headers.get("Origin");
   const production=env.BACKEND_ENV==="production";
   const productionConfig=production && env.FIREBASE_PROJECT_ID==="gen-lang-client-0232823199" && env.FIRESTORE_DATABASE==="ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87";
-  const browserPayment=paymentPaths.includes(url.pathname)&&/\/payments\/(live|test)\/(availability|start|verify|recover)$/.test(url.pathname);
+  const browserPayment=paymentPaths.includes(url.pathname)&&/\/payments\/(live|test)\/(availability|start|verify|recover|pending|refund|refund-status)$/.test(url.pathname);
   // Production remains closed to browser traffic until the exact reviewed HTTPS origin is configured.
   let liveOrigin;
   try {const parsed=new URL(env.PRODUCTION_PAYMENT_WEB_ORIGIN||'');if(parsed.protocol==='https:'&&parsed.origin===env.PRODUCTION_PAYMENT_WEB_ORIGIN)liveOrigin=parsed.origin;}catch{}
