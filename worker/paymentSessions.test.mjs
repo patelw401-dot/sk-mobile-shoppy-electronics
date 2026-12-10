@@ -229,3 +229,10 @@ test("client expected total mismatch rejected before durable claim and gateway c
  const db=fakeDb();await assert.rejects(startPaymentSession(db,env,"u",{...input,expectedAmountPaise:100},never),/total changed/);
  assert.equal(db.data.size,1);
 });
+test("missing checkout recovery closes ID without allowing delayed creation",async()=>{
+ const db=fakeDb();const result=await recoverTestPayment(db,env,"u",input.sessionId);
+ assert.equal(result.status,"abandoned");
+ await assert.rejects(startPaymentSession(db,env,"u",input,never),/reconciliation/);
+ assert.equal((await pendingPaymentSession(db,env,"u")).status,"none");
+ assert.equal(db.data.get("products/p").stock,5);
+});
