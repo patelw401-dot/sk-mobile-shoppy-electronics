@@ -54,6 +54,7 @@ export async function startPaymentSession(db,env,uid,input,gateway=createTestGat
   const lock=unpack(await get(lockCollection,lockId(uid,env)));
   if(lock.sessionId){const prior=owned(await get(collection,sessionId(lock.sessionId)),uid,env);if(prior.status!=="fulfilled"&&prior.refundState!=="processed")throw new Error("Existing payment requires reconciliation");}
   const now=Date.now(),order=await quote(get,input,now);
+  if(input.expectedAmountPaise!==undefined&&(!Number.isSafeInteger(input.expectedAmountPaise)||input.expectedAmountPaise!==order.total*100))throw new Error("Checkout total changed");
   if(!isTestPayment(env) && (env.ENABLE_RAZORPAY_LIVE_CHECKOUT!=="true" || order.total>10))throw new Error("Live pilot checkout disabled or exceeds ₹10");
   const s={id,customerId:uid,order,amountPaise:order.total*100,currency:"INR",receipt:id,status:"creating",testMode:isTestPayment(env),createdAt:now,updatedAt:now};
   return {writes:[{update:{name:db.name(collection,id),fields:fields(s)},currentDocument:{exists:false}},{update:{name:db.name(lockCollection,lockId(uid,env)),fields:fields({sessionId:id,customerId:uid,testMode:isTestPayment(env),updatedAt:now})}}],result:{fresh:true,s}};
