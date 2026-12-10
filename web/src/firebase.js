@@ -819,6 +819,14 @@ export async function seedDefaultProductsToFirestore(currentUser, initialItems =
 
 const orderFunctions = getFunctions(app);
 async function callCustomerOrder(name, payload) {
+  if (name==='cancelStoreOrder' && /^(?:TEST-)?RZP-/.test(payload.orderId||'')) {
+    const user=auth.currentUser;if(!user)throw new Error('Sign in required.');
+    const test=!!staging;
+    const endpoint=test?'https://sk-mobile-shoppy-electronics.patelw401.workers.dev':'https://sk-mobile-production.patelw401.workers.dev';
+    const res=await fetch(endpoint+'/payments/'+(test?'test':'live')+'/cancel',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+await user.getIdToken(),'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    if(!res.ok)throw new Error('Online cancellation not confirmed. Refresh order or contact shop.');
+    const result=await res.json();if(auth.currentUser?.uid!==user.uid||result.data?.cancelled!==true||result.data?.testMode!==test)throw new Error('Cancellation confirmation unavailable.');return result;
+  }
   if (staging) return sendStagingOrder(name, payload, auth);
   return httpsCallable(orderFunctions, name)(payload);
 }
