@@ -1,4 +1,5 @@
 import React from 'react';
+import {RatingLabel} from './ApprovedReviews';
 import { Star, ShieldCheck, BatteryCharging, Tag, ShoppingCart, Zap } from 'lucide-react';
 
 export default function ProductCard({ product, onSelect, onAction, onAddToCart, onBuyNow }) {
@@ -80,9 +81,9 @@ export default function ProductCard({ product, onSelect, onAction, onAddToCart, 
         <div className="flex items-center gap-1.5 text-xs text-amber-400 mb-2">
           <div className="flex items-center">
             <Star size={13} className="fill-amber-400 text-amber-400" />
-            <span className="ml-1 font-bold text-gray-200">{Number(product.reviewCount)>0 ? Number(product.rating || 0).toFixed(1) : 'Not rated'}</span>
+            <span className="ml-1 font-bold text-gray-200"><RatingLabel productId={product.id}/></span>
           </div>
-          <span className="text-gray-500 text-[11px]">({Number(product.reviewCount) || 0} reviews)</span>
+
         </div>
 
         {/* Product Warranty Badge (displayed only when enabled by admin with exact duration) */}
