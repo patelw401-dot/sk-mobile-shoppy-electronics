@@ -61,7 +61,9 @@ export default function Navbar({
 
   const navItems = [
     { id: 'home', label: 'Home', icon: Sparkles },
-    { id: 'products', label: 'Smartphones', icon: Smartphone },
+    { id: 'products', label: 'Shop', icon: Smartphone },
+    { id: 'reels', label: 'Reels', icon: Sparkles },
+    ...(currentUser ? [{ id: 'my-orders', label: 'My Orders', icon: Package }] : []),
     { id: 'accessories', label: 'Accessories', icon: Headphones },
     { id: 'repairs', label: 'Repair Booking', icon: Wrench },
     { id: 'app-download', label: 'Download App', icon: Download, badge: 'APK' },
