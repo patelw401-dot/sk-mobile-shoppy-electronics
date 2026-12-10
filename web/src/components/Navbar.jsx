@@ -32,6 +32,7 @@ export default function Navbar({
   shopInfo = DEFAULT_SHOP_INFO
 }) {
   const info = formatShopInfo(shopInfo);
+  const canOpenAdmin = isUserAdmin(currentUser);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [navSearchQuery, setNavSearchQuery] = useState('');
@@ -69,10 +70,11 @@ export default function Navbar({
     { id: 'app-download', label: 'Download App', icon: Download, badge: 'APK' },
     { id: 'old-phones', label: 'Old Phones (Buy/Sell)', icon: RefreshCw },
     { id: 'contact', label: 'Store & Contact', icon: MapPin },
-    { id: 'admin', label: 'Admin Portal', icon: ShieldCheck, badge: 'Admin' }
+    ...(canOpenAdmin ? [{ id: 'admin', label: 'Admin Dashboard', icon: ShieldCheck, badge: 'Admin' }] : [])
   ];
 
   const handleNavClick = (pageId) => {
+    if(pageId==='admin'&&!canOpenAdmin)return;
     setActivePage(pageId);
     setMobileMenuOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -285,11 +287,11 @@ export default function Navbar({
               }`}
             >
               <User size={14} />
-              <span>Customer Login</span>
+              <span>Account Login</span>
             </button>
           )}
 
-          <button
+          {canOpenAdmin && <button
             onClick={() => handleNavClick('admin')}
             className={`hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
               activePage === 'admin'
@@ -298,8 +300,8 @@ export default function Navbar({
             }`}
           >
             <ShieldCheck size={14} className="text-amber-400" />
-            <span>Admin Portal</span>
-          </button>
+            <span>Admin Dashboard</span>
+          </button>}
 
           {/* Cart Button */}
           <button
@@ -374,26 +376,6 @@ export default function Navbar({
             );
           })}
 
-          {/* Admin Portal Entry Point in Mobile Hamburger Menu */}
-          <div className="pt-2 border-t border-[#262626]">
-            <button
-              onClick={() => handleNavClick('admin')}
-              className={`w-full text-left px-3.5 py-2.5 rounded-lg text-sm font-bold flex items-center justify-between transition-all ${
-                activePage === 'admin'
-                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50'
-                  : 'bg-[#18150C] text-amber-400 border border-amber-500/30 hover:bg-amber-500/10'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <ShieldCheck size={18} className="text-amber-400" />
-                <span>Admin Portal</span>
-              </div>
-              <span className="text-[10px] bg-amber-400/20 text-amber-300 px-2 py-0.5 rounded font-extrabold border border-amber-400/30">
-                {isUserAdmin(currentUser) ? 'Verified' : 'Portal'}
-              </span>
-            </button>
-          </div>
-
           {/* Download SK Mobile Android App in Mobile Menu */}
           <div className="pt-2 border-t border-[#262626]">
             <button
@@ -450,7 +432,7 @@ export default function Navbar({
             >
               <User size={16} />
               <span>
-                {currentUser ? `Account (${currentUser.displayName || currentUser.email})` : 'Customer / Admin Login'}
+                {currentUser ? `Account (${currentUser.displayName || currentUser.email})` : 'Account Login'}
               </span>
             </button>
             <a
