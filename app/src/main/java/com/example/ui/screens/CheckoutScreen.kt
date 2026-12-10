@@ -536,7 +536,7 @@ fun CheckoutScreen(
                                 return@Button
                             }
                             val isNameValid = name.isNotBlank()
-                            val isPhoneValid = phone.isNotBlank()
+                            val isPhoneValid = phone.trim().matches(Regex("[0-9]{10}"))
                             val isAddressValid = address.isNotBlank()
 
                         nameError = !isNameValid
@@ -547,7 +547,7 @@ fun CheckoutScreen(
                             if (selectedPaymentMethod == onlinePaymentLabel) {
                                 val items = org.json.JSONArray()
                                 cartItems.forEach { item -> items.put(org.json.JSONObject().put("id", item.product.id).put("quantity", item.quantity).put("color", item.selectedColor)) }
-                                val payload = org.json.JSONObject().put("customerName", name.trim()).put("phone", phone.trim()).put("address", address.trim()).put("city", city.trim()).put("state", state.trim()).put("pinCode", pinCode.trim()).put("deliveryMethod", selectedDeliveryOption).put("items", items)
+                                val payload = org.json.JSONObject().put("customerName", name.trim()).put("phone", phone.trim()).put("address", address.trim()).put("city", city.trim()).put("state", state.trim()).put("pinCode", pinCode.trim()).put("deliveryMethod", selectedDeliveryOption).put("items", items).put("expectedAmountPaise", payable.toLong() * 100L)
                                 if (coupon.isNotBlank()) payload.put("couponCode", coupon.trim()).put("offerExpectedTotal", payable)
                                 onTestPayment?.invoke(payload, payable.toLong() * 100L)
                             } else if (coupon.isNotBlank() && couponDiscount > 0 && onPlaceOfferOrder != null) {
