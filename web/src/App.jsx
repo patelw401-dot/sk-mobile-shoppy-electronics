@@ -49,7 +49,7 @@ export default function App() {
   const [cart, setCart] = useState(() => {
     try {
       const saved = localStorage.getItem('sk_mobile_cart');
-      return saved ? JSON.parse(saved) : [];
+      const parsed=saved?JSON.parse(saved):[];return Array.isArray(parsed)?parsed.filter(i=>i&&typeof i.id==='string'&&Number.isSafeInteger(i.quantity)&&i.quantity>0&&i.quantity<=99):[];
     } catch (e) {
       console.warn('Failed to load cart from storage:', e);
       return [];
@@ -75,7 +75,7 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = subscribeToFirestoreProducts((res) => {
       if (res?.success && Array.isArray(res.data)) {
-        setAllStoreProducts(res.data.filter(p => p?.id && p.active !== false && Number(p.price) > 0));
+        setAllStoreProducts(res.data.filter(p => p?.id && p.active !== false && p.isActive !== false && Number.isSafeInteger(p.price) && p.price > 0));
       }
     }, (err) => {
       console.warn('Real-time products subscription notice:', err);
@@ -115,7 +115,9 @@ export default function App() {
     setToast({ message, type });
   };
 
-  const phoneComingSoon = product => /^(smartphones?|mobile[-_ ]?phones?|old[-_ ]?phones?|pre[-_ ]?owned|phones?)$/i.test(product?.categorySlug || product?.category || "smartphones");
+  const phoneComingSoon = product => {const categories=[product?.categorySlug,product?.category].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.toLowerCase().replace(/[^a-z0-9]/g,''));return !categories.length||categories.some(v=>/^(new|old|used|secondhand|refurbished|preowned)?(smartphones?|mobilephones?|mobiles?|phones?)$|^preowned$/.test(v));};
+  const currentCart=cart.map(item=>{const p=allStoreProducts.find(x=>x.id===item.id);return p?{...item,price:p.price,stock:p.stock,inStock:p.inStock,category:p.category,categorySlug:p.categorySlug}:item;});
+  const invalidCart=cart.some(item=>{const p=allStoreProducts.find(x=>x.id===item.id);return !p||phoneComingSoon(p)||p.inStock===false||!Number.isSafeInteger(p.stock)||p.stock<item.quantity||!Number.isSafeInteger(item.quantity)||item.quantity<1||item.quantity>99;});
   const handleAddToCart = (product, qty = 1) => {
     if (!product) return;
     if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon", "info"); return; }
@@ -260,7 +262,7 @@ export default function App() {
       case 'cart':
         return (
           <CartPage 
-            cart={cart}
+            cart={currentCart}
             onUpdateQuantity={handleUpdateCartQuantity}
             onRemoveItem={handleRemoveFromCart}
             onClearCart={handleClearCart}
@@ -269,10 +271,11 @@ export default function App() {
           />
         );
       case 'checkout':
+        if (invalidCart) return <section className="p-8 text-center">Some cart items are unavailable or exceed current stock. Review your cart. <button className="outline-gold-btn" onClick={()=>setActivePage('cart')}>Return to cart</button><button className="outline-gold-btn" onClick={()=>setActivePage('my-orders')}>Recover existing payment</button></section>;
         if (cart.some(phoneComingSoon)) return <section className="p-8 text-center">Phone sales — Coming Soon. Remove phones from your cart. <button onClick={() => setActivePage('cart')}>Return to cart</button></section>;
         return (
           <CheckoutPage 
-            cart={cart}
+            cart={currentCart}
             currentUser={currentUser}
             onClearCart={handleClearCart}
             setActivePage={setActivePage}
