@@ -3,7 +3,6 @@ import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import Toast from './components/Toast';
 import ProductDetailsModal from './components/ProductDetailsModal';
-import { REAL_PRODUCTS, ACCESSORIES, PRE_OWNED_PHONES } from './data/storeData';
 import {
   subscribeToAuthChanges,
   fetchFirestoreProducts,
@@ -35,11 +34,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [selectedProductForDetails, setSelectedProductForDetails] = useState(null);
-  const [allStoreProducts, setAllStoreProducts] = useState(() => [
-    ...(Array.isArray(REAL_PRODUCTS) ? REAL_PRODUCTS : []),
-    ...(Array.isArray(ACCESSORIES) ? ACCESSORIES : []),
-    ...(Array.isArray(PRE_OWNED_PHONES) ? PRE_OWNED_PHONES : [])
-  ]);
+  const [allStoreProducts, setAllStoreProducts] = useState([]);
   const [repairServices, setRepairServices] = useState(DEFAULT_REPAIR_PRICING);
   const [shopInfo, setShopInfo] = useState(() => formatShopInfo(DEFAULT_SHOP_INFO));
 
@@ -72,18 +67,8 @@ export default function App() {
 
   useEffect(() => {
     const unsubscribe = subscribeToFirestoreProducts((res) => {
-      if (res && res.success && Array.isArray(res.data) && res.data.length > 0) {
-        const validLiveProds = res.data.filter(p => p && p.id);
-        const liveIds = new Set(validLiveProds.map(p => p.id));
-        const allDefaults = [
-          ...(Array.isArray(REAL_PRODUCTS) ? REAL_PRODUCTS : []),
-          ...(Array.isArray(ACCESSORIES) ? ACCESSORIES : []),
-          ...(Array.isArray(PRE_OWNED_PHONES) ? PRE_OWNED_PHONES : [])
-        ];
-        const nonDupDefaults = allDefaults.filter(d => d && d.id && !liveIds.has(d.id));
-        setAllStoreProducts([...validLiveProds, ...nonDupDefaults]);
-      } else if (res && res.success && res.isEmpty) {
-        setAllStoreProducts([]);
+      if (res?.success && Array.isArray(res.data)) {
+        setAllStoreProducts(res.data.filter(p => p?.id && p.active !== false && Number(p.price) > 0));
       }
     }, (err) => {
       console.warn('Real-time products subscription notice:', err);
@@ -226,7 +211,8 @@ export default function App() {
     switch (activePage) {
       case 'home':
         return (
-          <HomePage 
+          <HomePage
+            products={allStoreProducts}
             setActivePage={setActivePage} 
             onSelectCategory={(catSlug) => {
               setSelectedCategory(catSlug);
@@ -346,7 +332,8 @@ export default function App() {
         );
       default:
         return (
-          <HomePage 
+          <HomePage
+            products={allStoreProducts}
             setActivePage={setActivePage} 
             onSelectCategory={(catSlug) => {
               setSelectedCategory(catSlug);
