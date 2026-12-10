@@ -1,421 +1,102 @@
-import React, { useState, useEffect } from 'react';
-import { REAL_PRODUCTS, PRE_OWNED_PHONES, DEFAULT_CATEGORIES } from '../data/storeData';
-import { fetchCategoriesFromFirestore, DEFAULT_REPAIR_PRICING, DEFAULT_SHOP_INFO, formatShopInfo, formatRepairPriceDisplay } from '../firebase';
+import React, { useEffect, useState } from 'react';
+import { doc, getDoc, onSnapshot } from 'firebase/firestore';
+import { db, DEFAULT_SHOP_INFO, formatShopInfo, fetchCategoriesFromFirestore } from '../firebase';
 import ProductCard from '../components/ProductCard';
-import { 
-  Smartphone, 
-  Wrench, 
-  ShieldCheck, 
-  RefreshCw, 
-  Clock, 
-  MapPin, 
-  Phone, 
-  CheckCircle2, 
-  Sparkles,
-  ArrowRight,
-  Headphones,
-  Download,
-  Layers
-} from 'lucide-react';
 import AppDownloadSection from '../components/AppDownloadSection';
-import ExchangeComingSoonCard from '../components/ExchangeComingSoonCard';
 
-export default function HomePage({ 
-  setActivePage, 
-  setSelectedProduct, 
-  onSelectProduct, 
-  onAddToCart, 
-  onBuyNow, 
-  onShowToast, 
-  onSelectCategory,
-  repairServices = DEFAULT_REPAIR_PRICING,
-  shopInfo = DEFAULT_SHOP_INFO
-}) {
-  const info = formatShopInfo(shopInfo);
-  const activeRepairServices = Array.isArray(repairServices)
-    ? repairServices
-    : DEFAULT_REPAIR_PRICING;
-  const handleSelectProduct = onSelectProduct || setSelectedProduct;
-  const [categories, setCategories] = useState(DEFAULT_CATEGORIES || []);
-  const featuredPhones = Array.isArray(REAL_PRODUCTS) ? REAL_PRODUCTS.slice(0, 4) : [];
-  const featuredOldPhones = Array.isArray(PRE_OWNED_PHONES) ? PRE_OWNED_PHONES.slice(0, 3) : [];
-
+const titles = { DEALS: "Today's Deals", BEST_SELLERS: 'Best Sellers', NEW_ARRIVALS: 'New Arrivals', UNDER_499: 'Under ₹499', UNDER_999: 'Under ₹999', RECENTLY_VIEWED: 'Recently Viewed' };
+const defaults = Object.keys(titles).map(kind => ({ id: kind, kind, enabled: true, limit: 6 }));
+const category = p => String(p.categorySlug || p.category || '').trim().toLowerCase().replace(/[_ ]+/g, '-');
+const eligible = p => p.active !== false && Number(p.price) > 0 && !/^(smartphones?|mobile-phones?|phones?|old-phones?|pre-owned|repair(-services)?|mobile-repair)$/.test(category(p));
+const available = p => eligible(p) && p.inStock !== false && Number(p.stock) > 0;
+const millis = v => typeof v?.toMillis === 'function' ? v.toMillis() : Number(v) || 0;
+const isActive = (item, now) => (!item.startsAt || now >= Number(item.startsAt)) && (!item.endsAt || now < Number(item.endsAt));
+function sectionProducts(s, products, best, recent, now) {
+  const kind = s.kind || s.id;
+  const visible = products.filter(eligible);
+  const stock = visible.filter(available);
+  const manual = kind === 'CUSTOM' || (kind !== 'RECENTLY_VIEWED' && (s.mode === 'MANUAL' || (s.mode !== 'AUTOMATIC' && s.manual === true)));
+  if (manual) {
+    const byId = new Map(stock.map(p => [p.id,p]));
+    return [...new Set((Array.isArray(s.selected) ? s.selected : []).filter(x => x && isActive(x,now)).map(x => x.productId))].map(id => byId.get(id)).filter(p => p && (kind !== 'UNDER_499' || p.price < 499) && (kind !== 'UNDER_999' || p.price < 999));
+  }
+  switch(kind) {
+    case 'DEALS': return stock.filter(p => Number(p.originalPrice)>p.price).sort((a,b)=>(1-b.price/b.originalPrice)-(1-a.price/a.originalPrice));
+    case 'BEST_SELLERS': return best.length ? best.map(id=>stock.find(p=>p.id===id)).filter(Boolean) : stock.filter(p=>p.isBestSeller || String(p.badge).toLowerCase()==='best seller').sort((a,b)=>(b.reviewCount||0)-(a.reviewCount||0));
+    case 'NEW_ARRIVALS': return [...stock].sort((a,b)=>millis(b.createdAt)-millis(a.createdAt) || (b.releaseOrder||0)-(a.releaseOrder||0));
+    case 'UNDER_499': return stock.filter(p=>p.price<499).sort((a,b)=>a.price-b.price);
+    case 'UNDER_999': return stock.filter(p=>p.price<999).sort((a,b)=>a.price-b.price);
+    case 'RECENTLY_VIEWED': return recent.map(id=>visible.find(p=>p.id===id)).filter(Boolean);
+    default: return [];
+  }
+}
+function safePhoto(value) {
+  if (typeof value !== 'string') return '';
+  if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value) && value.length <= 450000) return value;
+  try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password ? u.href : ''; } catch { return ''; }
+}
+function Banner({banner, products, openProduct, navigate, selectCategory}) {
+  const [image, setImage] = useState('');
   useEffect(() => {
-    async function loadActiveCategories() {
-      try {
-        const res = await fetchCategoriesFromFirestore();
-        if (res.success && res.data && res.data.length > 0) {
-          setCategories(res.data.filter(c => c.isActive));
-        } else {
-          setCategories(DEFAULT_CATEGORIES.filter(c => c.isActive));
-        }
-      } catch (e) {
-        setCategories(DEFAULT_CATEGORIES.filter(c => c.isActive));
-      }
-    }
-    loadActiveCategories();
-  }, []);
-
-  return (
-    <div className="space-y-16 pb-16">
-      {/* Hero Banner Section */}
-      <section className="relative overflow-hidden pt-12 pb-16 md:pt-20 md:pb-24 border-b border-[#222222] bg-gradient-to-b from-[#141414] via-[#0D0D0D] to-[#0A0A0A]">
-        {/* Decorative Gold Radial Glow */}
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[350px] bg-[#D4AF37]/10 rounded-full blur-[120px] pointer-events-none"></div>
-
-        <div className="container relative z-10 text-center max-w-4xl mx-auto">
-          {/* Badge */}
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#D4AF37]/10 border border-[#D4AF37]/30 text-xs font-bold text-[#D4AF37] mb-6 animate-pulse">
-            <Sparkles size={14} />
-            <span>{info.shortLocationLabel} • Certified Service Center</span>
-          </div>
-
-          <h1 className="text-3xl sm:text-5xl md:text-6xl font-black tracking-tight text-white mb-6 leading-tight">
-            Premium Tech, Certified Repairs & <span className="gold-text">Best Mobile Deals</span> in Udgir
-          </h1>
-
-          <p className="text-gray-300 text-sm sm:text-base md:text-lg mb-8 max-w-2xl mx-auto leading-relaxed">
-            Welcome to <strong>{info.shopName}</strong>. We offer brand-new smartphones, tested pre-owned devices, original accessories, and expert 30-minute mobile repairs.
-          </p>
-
-          {/* Action CTAs */}
-          <div className="flex flex-wrap items-center justify-center gap-4">
-            <button
-              onClick={() => setActivePage('repairs')}
-              className="gold-btn !text-sm !py-3 !px-6 shadow-lg shadow-[#D4AF37]/20"
-            >
-              <Wrench size={18} />
-              <span>Book Mobile Repair Now</span>
-            </button>
-
-            <button
-              onClick={() => setActivePage('products')}
-              className="outline-gold-btn !text-sm !py-3 !px-6"
-            >
-              <Smartphone size={18} />
-              <span>Explore Smartphones</span>
-            </button>
-
-            <button
-              onClick={() => setActivePage('old-phones')}
-              className="px-5 py-3 rounded-lg text-sm font-semibold bg-[#1F1F1F] text-gray-200 border border-[#333333] hover:border-gray-400 hover:text-white transition flex items-center gap-2"
-            >
-              <RefreshCw size={16} />
-              <span>Buy / Sell Old Phone</span>
-            </button>
-
-            <button
-              onClick={() => {
-                const el = document.getElementById('app-download');
-                if (el) {
-                  el.scrollIntoView({ behavior: 'smooth' });
-                } else {
-                  setActivePage('app-download');
-                }
-              }}
-              className="px-5 py-3 rounded-lg text-sm font-bold bg-[#1C180C] text-amber-300 border border-[#D4AF37]/50 hover:bg-[#D4AF37]/20 hover:text-white transition flex items-center gap-2 shadow-md shadow-[#D4AF37]/10"
-            >
-              <Download size={16} className="text-[#D4AF37]" />
-              <span>Download App (APK)</span>
-            </button>
-          </div>
-
-          {/* Store Quick Telemetry */}
-          <div className="mt-12 pt-8 border-t border-[#222222] grid grid-cols-2 md:grid-cols-4 gap-4 text-left">
-            <a
-              href={info.googleMapsUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-3 rounded-xl bg-[#141414]/80 border border-[#222222] hover:border-[#D4AF37]/50 transition block"
-            >
-              <div className="text-xs text-gray-400 mb-1">Store Address</div>
-              <div className="text-xs font-bold text-gray-200 line-clamp-1">{info.shortLocationLabel}</div>
-              <div className="text-[10px] text-gray-500 line-clamp-1">{info.landmark || info.fullAddress}</div>
-            </a>
-            <div className="p-3 rounded-xl bg-[#141414]/80 border border-[#222222]">
-              <div className="text-xs text-gray-400 mb-1">Fast Repairs</div>
-              <div className="text-xs font-bold text-[#D4AF37]">30-Min Express Service</div>
-              <div className="text-[10px] text-gray-500">On displays, batteries & ports</div>
-            </div>
-            <div className="p-3 rounded-xl bg-[#141414]/80 border border-[#222222]">
-              <div className="text-xs text-gray-400 mb-1">Pre-Owned Quality</div>
-              <div className="text-xs font-bold text-emerald-400">32-Point Inspected</div>
-              <div className="text-[10px] text-gray-500">With 6-month shop warranty</div>
-            </div>
-            <a
-              href={`tel:${info.dialPhone}`}
-              className="p-3 rounded-xl bg-[#141414]/80 border border-[#222222] hover:border-[#D4AF37]/50 transition block"
-            >
-              <div className="text-xs text-gray-400 mb-1">Store Helpline</div>
-              <div className="text-xs font-bold text-white">{info.phoneNumber}</div>
-              <div className="text-[10px] text-gray-500 line-clamp-1">{info.openingHours}</div>
-            </a>
-          </div>
-        </div>
-      </section>
-
-      {/* Dynamic Shop by Category Section */}
-      <section className="container">
-        <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between mb-8 gap-4">
-          <div>
-            <div className="text-xs font-bold uppercase tracking-widest text-[#D4AF37] mb-1">
-              Store Taxonomy
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-black text-white">
-              Shop by Category
-            </h2>
-            <p className="text-xs sm:text-sm text-gray-400 mt-1">
-              Browse brand-new smartphones, certified pre-owned devices, original chargers, audio and accessories.
-            </p>
-          </div>
-          <button
-            onClick={() => {
-              onSelectCategory?.('ALL');
-              setActivePage('products');
-            }}
-            className="outline-gold-btn !text-xs !py-2 !px-4 self-start sm:self-auto"
-          >
-            <span>Browse Full Catalog</span>
-            <ArrowRight size={14} />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3.5">
-          {Array.isArray(categories) && categories.length > 0 ? (
-            categories.map((cat) => (
-              <div
-                key={cat.id || cat.slug || Math.random()}
-                onClick={() => {
-                  onSelectCategory?.(cat.slug);
-                  setActivePage('products');
-                }}
-                className="group cursor-pointer rounded-xl bg-[#141414] border border-[#262626] hover:border-[#D4AF37] p-3 text-center transition flex flex-col items-center justify-between shadow-md hover:shadow-[#D4AF37]/5"
-              >
-                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-[#1F1F1F] border border-[#333333] overflow-hidden mb-2.5 relative group-hover:scale-105 transition">
-                  <img
-                    src={cat.imageUrl || 'https://images.unsplash.com/photo-1592899677977-9c10ca588bbd?w=500&auto=format&fit=crop&q=80'}
-                    alt={cat.name || 'Category'}
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      e.target.onerror = null;
-                      e.target.src = 'https://images.unsplash.com/photo-1592899677977-9c10ca588bbd?w=500&auto=format&fit=crop&q=80';
-                    }}
-                  />
-                </div>
-                <h3 className="text-xs font-bold text-white group-hover:text-[#D4AF37] transition truncate w-full">
-                  {cat.name}
-                </h3>
-                <span className="text-[10px] text-gray-500 mt-0.5">Explore deals &rarr;</span>
-              </div>
-            ))
-          ) : (
-            <div className="col-span-full p-4 rounded-xl bg-[#141414] text-center text-xs text-gray-400">
-              Categories loading or currently updating from store catalog...
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Featured Smartphones Section */}
-      <section className="container">
-        <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between mb-8 gap-4">
-          <div>
-            <div className="text-xs font-bold uppercase tracking-widest text-[#D4AF37] mb-1">
-              Brand New In Stock
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-black text-white">
-              Trending Smartphones
-            </h2>
-            <p className="text-xs sm:text-sm text-gray-400 mt-1">
-              Genuine Indian warranty handsets available for instant pickup or same-day Udgir delivery.
-            </p>
-          </div>
-          <button
-            onClick={() => setActivePage('products')}
-            className="outline-gold-btn !text-xs !py-2 !px-4 self-start sm:self-auto"
-          >
-            <span>View All Smartphones</span>
-            <ArrowRight size={14} />
-          </button>
-        </div>
-
-        <div className="grid-cards">
-          {featuredPhones.map((phone) => (
-            <ProductCard
-              key={phone.id}
-              product={phone}
-              onSelect={handleSelectProduct}
-              onAddToCart={onAddToCart}
-              onBuyNow={onBuyNow}
-              onAction={() => handleSelectProduct?.(phone)}
-            />
-          ))}
-        </div>
-      </section>
-
-      {/* Prominent SK Mobile Android App Download Showcase */}
-      <AppDownloadSection onShowToast={onShowToast} shopInfo={shopInfo} />
-
-      {/* Mobile Repair Booking Spotlight */}
-      <section className="container">
-        <div className="rounded-2xl p-6 sm:p-10 bg-gradient-to-br from-[#1A1810] via-[#141414] to-[#0D0D0D] border border-[#D4AF37]/30 shadow-xl relative overflow-hidden">
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-xs font-bold text-[#D4AF37] mb-4">
-              <Wrench size={14} />
-              <span>Express Repair Service in Udgir</span>
-            </div>
-            <h2 className="text-2xl sm:text-4xl font-black text-white mb-4">
-              Broken Screen or Draining Battery? <br />
-              <span className="gold-text">Fix It in 30 Minutes</span>
-            </h2>
-            <p className="text-xs sm:text-sm text-gray-300 leading-relaxed mb-6">
-              Skip the long waiting times at external service centers. Our certified technicians at {info.shopName} ({info.fullAddress}) use genuine parts. Doorstep pickup or fast 30-min counter service available.
-            </p>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-8">
-              {activeRepairServices.map((service) => (
-                <div key={service.id} className="p-3 rounded-lg bg-[#0E0E0E]/80 border border-[#262626]">
-                  <div className="text-xs font-bold text-white mb-0.5">{service.title}</div>
-                  <div className="text-[11px] text-[#D4AF37] font-semibold">
-                    {formatRepairPriceDisplay(service)}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap gap-4 items-center">
-              <button
-                onClick={() => setActivePage('repairs')}
-                className="gold-btn !text-sm !py-2.5 !px-6"
-              >
-                <Wrench size={16} />
-                <span>Book Repair Appointment</span>
-              </button>
-              <a
-                href={`tel:${info.dialPhone}`}
-                className="outline-gold-btn !text-sm !py-2.5 !px-5"
-              >
-                <Phone size={16} />
-                <span>Call Helpline: {info.phoneNumber}</span>
-              </a>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Certified Pre-Owned Phones Section */}
-      <section className="container">
-        <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between mb-8 gap-4">
-          <div>
-            <div className="text-xs font-bold uppercase tracking-widest text-emerald-400 mb-1">
-              Budget Flagships with Warranty
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-black text-white">
-              Certified Pre-Owned Phones
-            </h2>
-            <p className="text-xs sm:text-sm text-gray-400 mt-1">
-              Inspected with 32-point hardware check. 100% original parts with 6-month shop warranty.
-            </p>
-          </div>
-          <button
-            onClick={() => setActivePage('old-phones')}
-            className="outline-gold-btn !text-xs !py-2 !px-4 self-start sm:self-auto"
-          >
-            <span>Explore Pre-Owned Handsets</span>
-            <ArrowRight size={14} />
-          </button>
-        </div>
-
-        <div className="grid-cards">
-          {featuredOldPhones.map((phone) => (
-            <ProductCard
-              key={phone.id}
-              product={phone}
-              onSelect={handleSelectProduct}
-              onAddToCart={onAddToCart}
-              onBuyNow={onBuyNow}
-              onAction={() => handleSelectProduct?.(phone)}
-            />
-          ))}
-        </div>
-
-        <div className="mt-6">
-          <ExchangeComingSoonCard onShowToast={onShowToast} shopInfo={shopInfo} />
-        </div>
-      </section>
-
-      {/* Accessories Quick Preview */}
-      <section className="container">
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h3 className="text-xl font-bold text-white">Fast Chargers & Audio Accessories</h3>
-            <p className="text-xs text-gray-400">High-efficiency GaN adapters, tough braided cables & wireless neckbands</p>
-          </div>
-          <button
-            onClick={() => setActivePage('accessories')}
-            className="text-xs text-[#D4AF37] hover:underline font-semibold flex items-center gap-1"
-          >
-            <span>View All</span>
-            <ArrowRight size={12} />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <div className="p-4 rounded-xl bg-[#141414] border border-[#222222] flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-lg bg-[#D4AF37]/10 text-[#D4AF37]">
-                <Smartphone size={20} />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-white">65W GaN Dual Port Fast Charger</h4>
-                <p className="text-[11px] text-gray-400">Supports Type-C + USB-A • ₹1,299</p>
-              </div>
-            </div>
-            <button 
-              onClick={() => setActivePage('accessories')}
-              className="text-xs font-bold text-[#D4AF37] hover:underline"
-            >
-              View
-            </button>
-          </div>
-
-          <div className="p-4 rounded-xl bg-[#141414] border border-[#222222] flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400">
-                <CheckCircle2 size={20} />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-white">100W Ballistic Nylon Type-C Cable</h4>
-                <p className="text-[11px] text-gray-400">30,000+ Bends Tested • ₹349</p>
-              </div>
-            </div>
-            <button 
-              onClick={() => setActivePage('accessories')}
-              className="text-xs font-bold text-[#D4AF37] hover:underline"
-            >
-              View
-            </button>
-          </div>
-
-          <div className="p-4 rounded-xl bg-[#141414] border border-[#222222] flex items-center justify-between sm:col-span-2 lg:col-span-1">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-lg bg-blue-500/10 text-blue-400">
-                <Headphones size={20} />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-white">Wireless Bluetooth Neckbands</h4>
-                <p className="text-[11px] text-gray-400">Deep bass, 30h battery • From ₹1,699</p>
-              </div>
-            </div>
-            <button 
-              onClick={() => setActivePage('accessories')}
-              className="text-xs font-bold text-[#D4AF37] hover:underline"
-            >
-              View
-            </button>
-          </div>
-        </div>
-      </section>
-    </div>
-  );
+    let current = true;
+    setImage('');
+    const src = banner.imageUrl || '';
+    if (/^offer-image:offer_image_[a-f0-9-]{36}$/.test(src)) {
+      getDoc(doc(db,'settings',src.slice('offer-image:'.length))).then(s=>{if(current)setImage(safePhoto(s.data()?.dataUri));}).catch(()=>{});
+    } else setImage(safePhoto(src));
+    return ()=>{current=false;};
+  },[banner.imageUrl]);
+  const linked = (Array.isArray(banner.productIds) ? banner.productIds : []).map(id=>products.find(p=>p.id===id)).filter(Boolean);
+  function action() {
+    if (banner.action==='PRODUCT' && linked[0]) openProduct(linked[0]);
+    else if (banner.action==='PRODUCTS' && linked.length===1) openProduct(linked[0]);
+    else if (banner.action==='CATEGORY' && banner.target) selectCategory?.(banner.target);
+    else if (banner.action==='REPAIR') navigate('repairs');
+    else if (banner.action==='WHATSAPP' && /^\d{10,15}$/.test(banner.target)) window.open('https://wa.me/'+banner.target,'_blank','noopener,noreferrer');
+    else if (banner.action==='EXTERNAL' && safePhoto(banner.target).startsWith('https:')) window.open(safePhoto(banner.target),'_blank','noopener,noreferrer');
+  }
+  return <article className="rounded-xl border border-[#333] overflow-hidden bg-[#141414]">
+    {image && <button type="button" className="block w-full" onClick={action}><img src={image} alt={banner.title} className="w-full max-h-64 object-contain" /></button>}
+    <div className="p-3"><button type="button" onClick={action} className="text-white font-bold text-left">{banner.title}</button>
+    {banner.couponCode && banner.couponPercent>0 && <p className="text-sm text-amber-300">Offer code: {banner.couponCode} · {banner.couponPercent}% off eligible products</p>}
+    {banner.action==='PRODUCTS' && linked.length>1 && <div className="flex flex-wrap gap-2 mt-2">{linked.map(p=><button key={p.id} onClick={()=>openProduct(p)} className="outline-gold-btn !text-xs">{p.name}</button>)}</div>}
+    </div></article>;
+}
+export default function HomePage({setActivePage,setSelectedProduct,onSelectProduct,onAddToCart,onBuyNow,onShowToast,onSelectCategory,products=[],shopInfo=DEFAULT_SHOP_INFO}) {
+  const info=formatShopInfo(shopInfo);
+  const [config,setConfig]=useState({sections:defaults,bestSellerIds:[]});
+  const [banners,setBanners]=useState([]);
+  const [categories,setCategories]=useState([]);
+  const [recent,setRecent]=useState([]);
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{
+    const off1=onSnapshot(doc(db,'settings','home_sections'),s=>{
+      if(s.metadata.fromCache)return;
+      const d=s.data()||{}, saved=Array.isArray(d.sections)?d.sections.filter(x=>x&&typeof x.id==='string'):[];
+      const distinct=[...new Map(saved.map(x=>[x.id,x])).values()];
+      setConfig({sections:[...distinct,...defaults.filter(x=>!distinct.some(y=>y.id===x.id))],bestSellerIds:Array.isArray(d.bestSellerIds)?[...new Set(d.bestSellerIds)]:[]});
+    },()=>{});
+    const off2=onSnapshot(doc(db,'settings','offer_banners'),s=>{
+      if(!s.metadata.fromCache)setBanners(Array.isArray(s.data()?.banners)?s.data().banners:[]);
+    },()=>{});
+    let mounted=true;
+    fetchCategoriesFromFirestore().then(r=>{if(mounted&&r.success)setCategories((r.data||[]).filter(c=>c.isActive));}).catch(()=>{});
+    const timer=setInterval(()=>setNow(Date.now()),15000);
+    return ()=>{mounted=false;off1();off2();clearInterval(timer);};
+  },[]);
+  const openProduct=p=>{setRecent(old=>[p.id,...old.filter(id=>id!==p.id)].slice(0,50));(onSelectProduct||setSelectedProduct)?.(p);};
+  const selectCategory=slug=>{onSelectCategory?.(slug);setActivePage('products');};
+  const visibleBanners=banners.filter(b=>b?.active===true&&isActive(b,now)&&(!b.hideWhenOutOfStock||!b.productIds?.length||b.productIds.some(id=>products.some(p=>p.id===id&&available(p))))).sort((a,b)=>(b.priority||0)-(a.priority||0));
+  return <div className="container space-y-8 py-6 pb-16">
+    <header className="space-y-3"><h1 className="text-2xl sm:text-4xl font-black text-white">{info.shopName}</h1><p className="text-sm text-gray-300">{info.fullAddress}</p><div className="flex flex-wrap gap-3"><button onClick={()=>selectCategory('ALL')} className="gold-btn">Shop accessories</button><button onClick={()=>setActivePage('repairs')} className="outline-gold-btn">Book repair</button><a href={'tel:'+info.dialPhone} className="outline-gold-btn">Contact shop</a></div></header>
+    {visibleBanners.length>0 && <section aria-label="Shop offers" className="grid grid-cols-1 md:grid-cols-2 gap-3">{visibleBanners.map(b=><Banner key={b.id} banner={b} products={products} openProduct={openProduct} navigate={setActivePage} selectCategory={selectCategory}/>)}</section>}
+    <section><h2 className="text-xl font-bold mb-3">Shop by category</h2><div className="flex flex-wrap gap-2">{categories.filter(c=>! /^(smartphones?|mobile-phones?|old-phones?|repair)$/.test(String(c.slug).toLowerCase())).map(c=><button key={c.id||c.slug} onClick={()=>selectCategory(c.slug)} className="outline-gold-btn !text-xs">{c.name}</button>)}</div></section>
+    {config.sections.filter(s=>s.enabled!==false&&isActive(s,now)).map(s=>{
+      const list=sectionProducts(s,products,config.bestSellerIds,recent,now).slice(0,Math.max(2,Math.min(12,Number(s.limit)||6)));
+      return list.length>0&&<section key={s.id}><h2 className="text-xl font-bold mb-3">{titles[s.kind||s.id]||s.title}</h2><div className="grid-cards">{list.map(p=><ProductCard key={p.id} product={p} onSelect={openProduct} onAddToCart={onAddToCart} onBuyNow={onBuyNow}/>)}</div></section>;
+    })}
+    <section><h2 className="text-xl font-bold mb-3">Mobile repair</h2><p className="text-sm text-gray-300 mb-3">Contact the shop for a quote based on your phone model and the repair required.</p><button className="outline-gold-btn" onClick={()=>setActivePage('repairs')}>Book repair</button></section>
+    <section className="rounded-xl border border-[#333] p-4"><h2 className="font-bold">New & old mobile phones</h2><p className="text-sm text-gray-400">Coming Soon</p></section>
+    <AppDownloadSection onShowToast={onShowToast} shopInfo={shopInfo}/>
+  </div>;
 }
