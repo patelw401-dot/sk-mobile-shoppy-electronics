@@ -2,6 +2,8 @@ import React, { useState, useEffect, lazy, Suspense } from 'react';
 import Navbar from './components/Navbar';
 import NotificationCenter, {useCustomerNotifications} from './components/NotificationCenter';
 import Footer from './components/Footer';
+import PolicyPage,{policyPages} from './pages/PolicyPage';
+const policyFromHash=()=>policyPages.map(([id])=>id).find(id=>window.location.hash==='#policy-'+id);
 import Toast from './components/Toast';
 import ProductDetailsModal from './components/ProductDetailsModal';
 import {
@@ -30,7 +32,9 @@ const ReelsPage = lazy(() => import('./pages/ReelsPage'));
 const AppDownloadPage = lazy(() => import('./pages/AppDownloadPage'));
 
 export default function App() {
-  const [activePage, setActivePage] = useState('home');
+  const [activePage, setActivePage] = useState(()=>policyFromHash()?'policy-'+policyFromHash():'home');
+  useEffect(()=>{const handle=()=>{const id=policyFromHash();if(id)setActivePage('policy-'+id);};window.addEventListener('hashchange',handle);return()=>window.removeEventListener('hashchange',handle);},[]);
+  useEffect(()=>{if(!activePage.startsWith('policy-')&&policyFromHash())window.history.replaceState(null,'',window.location.pathname+window.location.search);},[activePage]);
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [toast, setToast] = useState({ message: '', type: 'info' });
   const [currentUser, setCurrentUser] = useState(null);
@@ -211,6 +215,7 @@ export default function App() {
   const totalCartCount = cart.reduce((sum, item) => sum + (item.quantity || 1), 0);
 
   const renderPage = () => {
+    if (activePage.startsWith('policy-')) return <PolicyPage page={activePage.slice(7)} shopInfo={shopInfo}/>;
     switch (activePage) {
       case 'home':
         return (
