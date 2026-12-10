@@ -1,5 +1,6 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import Navbar from './components/Navbar';
+import NotificationCenter, {useCustomerNotifications} from './components/NotificationCenter';
 import Footer from './components/Footer';
 import Toast from './components/Toast';
 import ProductDetailsModal from './components/ProductDetailsModal';
@@ -32,6 +33,7 @@ export default function App() {
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [toast, setToast] = useState({ message: '', type: 'info' });
   const [currentUser, setCurrentUser] = useState(null);
+  const notifications = useCustomerNotifications(currentUser?.uid);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [selectedProductForDetails, setSelectedProductForDetails] = useState(null);
   const [allStoreProducts, setAllStoreProducts] = useState([]);
@@ -272,6 +274,8 @@ export default function App() {
             shopInfo={shopInfo}
           />
         );
+      case 'notifications':
+        return currentUser ? <NotificationCenter key={currentUser.uid} notifications={notifications} onNavigate={setActivePage} /> : <section className="container py-8"><button className="gold-btn" onClick={()=>setActivePage('login')}>Sign in to see notifications</button></section>;
       case 'my-orders':
         return (
           <MyOrdersPage 
@@ -354,7 +358,8 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col bg-[#0A0A0A] text-[#F5F5F7] selection:bg-[#D4AF37] selection:text-black">
       {/* Navigation Header with Universal Search */}
-      <Navbar 
+      <Navbar
+        unreadNotifications={notifications.unread} 
         activePage={activePage} 
         setActivePage={setActivePage} 
         currentUser={currentUser}
