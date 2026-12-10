@@ -101,6 +101,10 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                 testClient.clearFulfilled(id, result)
                 testNotice("Payment verified", "Order " + result.getString("orderId") + " created. View My Orders. Cart remains unchanged; do not submit it again unless intended.")
             }
+            "refund_processed" -> {
+                testClient.clearFulfilled(id, result)
+                testNotice("Refund processed", "Verify actual credit to the original payment method.")
+            }
             "ready" -> testNotice("No captured payment yet", "You can resume the same checkout with the original cart and details.")
             "creating" -> testNotice("Payment session pending", "Do not start a new payment. Existing gateway session needs reconciliation.")
             else -> testNotice("Payment status: " + result.optString("status"), "Do not pay again. Recover the existing payment or contact the store owner.")
