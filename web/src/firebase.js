@@ -193,19 +193,20 @@ export async function fetchFirestoreProducts() {
       const data = doc.data();
       const priceNum = typeof data.price === 'number' ? data.price : (parseInt(data.price, 10) || 0);
       const origPriceNum = typeof data.originalPrice === 'number' ? data.originalPrice : (data.originalPrice ? parseInt(data.originalPrice, 10) : undefined);
-      const stockNum = typeof data.stock === 'number' ? data.stock : (data.stock !== undefined ? parseInt(data.stock, 10) : 10);
+      const stockNum = typeof data.stock === 'number' ? data.stock : (data.stock !== undefined ? parseInt(data.stock, 10) : 0);
       const inStockBool = data.inStock !== undefined ? Boolean(data.inStock) : stockNum > 0;
 
       items.push({
         id: doc.id,
         ...data,
-        category: (data.category || '').toLowerCase(),
+        category: String(data.categorySlug || data.category || '').toLowerCase(),
+        categorySlug: String(data.categorySlug || data.category || '').toLowerCase(),
         price: priceNum,
         originalPrice: origPriceNum,
         stock: stockNum,
         inStock: inStockBool,
-        rating: data.rating || 4.7,
-        reviewCount: data.reviewCount || 12,
+        rating: Number(data.rating) || 0,
+        reviewCount: Number(data.reviewCount) || 0,
         brand: data.brand || 'Generic',
         name: data.name || 'Product',
         description: data.description || '',
@@ -213,6 +214,7 @@ export async function fetchFirestoreProducts() {
         badge: data.badge || (data.isFeatured ? 'Featured' : (data.isBestSeller ? 'Best Seller' : '')),
         isFeatured: Boolean(data.isFeatured),
         isBestSeller: Boolean(data.isBestSeller),
+        showOriginalBadge: data.showOriginalBadge === true,
         hasWarranty: Boolean(data.hasWarranty),
         warrantyDuration: data.hasWarranty ? (data.warrantyDuration || '') : '',
         warrantyDescription: data.hasWarranty ? (data.warrantyDescription || '') : '',
@@ -265,7 +267,7 @@ export function subscribeToFirestoreProducts(onSuccess, onError) {
       const data = docSnap.data();
       const priceNum = typeof data.price === 'number' ? data.price : (parseInt(data.price, 10) || 0);
       const origPriceNum = typeof data.originalPrice === 'number' ? data.originalPrice : (data.originalPrice ? parseInt(data.originalPrice, 10) : undefined);
-      const stockNum = typeof data.stock === 'number' ? data.stock : (data.stock !== undefined ? parseInt(data.stock, 10) : 10);
+      const stockNum = typeof data.stock === 'number' ? data.stock : (data.stock !== undefined ? parseInt(data.stock, 10) : 0);
       const inStockBool = data.inStock !== undefined ? Boolean(data.inStock) : stockNum > 0;
       const catSlug = (data.categorySlug || data.category || 'smartphones').toLowerCase();
       const singleImg = data.imageUrl || data.image || data.primaryImage || '';
@@ -280,8 +282,8 @@ export function subscribeToFirestoreProducts(onSuccess, onError) {
         originalPrice: origPriceNum,
         stock: stockNum,
         inStock: inStockBool,
-        rating: data.rating || 4.7,
-        reviewCount: data.reviewCount || 12,
+        rating: Number(data.rating) || 0,
+        reviewCount: Number(data.reviewCount) || 0,
         brand: data.brand || 'SK Mobile',
         name: data.name || 'Product',
         description: data.description || '',
@@ -290,6 +292,7 @@ export function subscribeToFirestoreProducts(onSuccess, onError) {
         badge: data.badge || (data.isFeatured ? 'Featured' : (data.isBestSeller ? 'Best Seller' : '')),
         isFeatured: Boolean(data.isFeatured || data.featured),
         isBestSeller: Boolean(data.isBestSeller),
+        showOriginalBadge: data.showOriginalBadge === true,
         hasWarranty: Boolean(data.hasWarranty),
         warrantyDuration: data.hasWarranty ? (data.warrantyDuration || data.warranty || '') : '',
         warrantyDescription: data.hasWarranty ? (data.warrantyDescription || '') : '',
@@ -1459,5 +1462,4 @@ export async function saveAdminShopInfoToFirestore(shopData, currentUser) {
 
   return { success: true, shopInfo: formatShopInfo(payload) };
 }
-
 
