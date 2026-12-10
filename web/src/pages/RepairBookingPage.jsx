@@ -120,11 +120,7 @@ export default function RepairBookingPage({
     setIsSubmitting(true);
 
     try {
-      const bookingId = `SKM-REP-${Date.now().toString().slice(-6)}`;
-      const matchedService = activeRepairServices.find((s) => s.title === selectedProblem);
-      const dynamicEstimate = matchedService
-        ? `${formatRepairPriceDisplay(matchedService)} (Final quote on diagnosis)`
-        : 'Quote on diagnosis';
+      const bookingId = 'SKM-REP-' + crypto.randomUUID();
       const bookingPayload = {
         bookingId,
         customerName: customerName.trim(),
@@ -136,7 +132,7 @@ export default function RepairBookingPage({
         address: pickupRequired ? address.trim() : `Drop-off at ${info.shopName}, ${info.fullAddress}`,
         preferredSlot,
         additionalDetails: additionalDetails.trim(),
-        estimatedCost: dynamicEstimate
+        estimatedCost: ''
       };
 
       // Real write to Cloud Firestore 'repairBookings' collection
@@ -154,7 +150,6 @@ export default function RepairBookingPage({
         preferredSlot,
         additionalDetails: additionalDetails.trim(),
         status: result.booking.repairStatus,
-        estimatedCost: result.booking.estimatedCost || 'Estimate Pending',
         date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
         customerId: currentUser.uid,
         isCloudSaved: true
@@ -184,11 +179,11 @@ export default function RepairBookingPage({
       <div className="border-b border-[#222222] pb-6">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-xs font-bold text-[#D4AF37] mb-2">
           <Wrench size={13} />
-          <span>{info.shopName} Authorized Repair Center • {info.shortLocationLabel}</span>
+          <span>{info.shopName} Mobile repair • {info.shortLocationLabel}</span>
         </div>
         <h1 className="text-3xl font-black text-white">Book Mobile Repair & Service</h1>
         <p className="text-xs sm:text-sm text-gray-400 mt-1 max-w-2xl">
-          Get transparent diagnosis, genuine components, and expert service. Choose free doorstep device pickup or visit us at {info.fullAddress}.
+          Request a repair quote or visit us at {info.fullAddress}.
         </p>
       </div>
 
@@ -356,7 +351,7 @@ export default function RepairBookingPage({
               >
                 {activeRepairServices.map((s) => (
                   <option key={s.id} value={s.title}>
-                    {s.title} ({formatRepairPriceDisplay(s)})
+                    {s.title}
                   </option>
                 ))}
               </select>
@@ -488,64 +483,7 @@ export default function RepairBookingPage({
           </form>
         </div>
 
-        {/* Right Column: Service Trust & Pricing Guide */}
-        <div className="lg:col-span-5 space-y-6">
-          {/* Repair Warranty Guarantee Card */}
-          <div className="p-6 rounded-2xl bg-gradient-to-br from-[#1C180B] to-[#141414] border border-[#D4AF37]/40 shadow-lg">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="p-2.5 rounded-xl bg-[#D4AF37] text-black font-bold">
-                <ShieldCheck size={24} />
-              </div>
-              <div>
-                <h3 className="text-base font-black text-white">SK Service Guarantee</h3>
-                <p className="text-xs text-[#D4AF37] font-semibold">100% Genuine Replacement Parts</p>
-              </div>
-            </div>
-            <p className="text-xs text-gray-300 leading-relaxed mb-4">
-              Every display, battery, and charging port installed at our Udgir center is thoroughly tested and verified with genuine components. Fast diagnosis and dependable turnaround on all repairs.
-            </p>
-            <div className="space-y-2 text-xs text-gray-300 pt-2 border-t border-[#333333]">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 size={14} className="text-emerald-400" />
-                <span>Zero charge if phone is diagnosed irreparable</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <CheckCircle2 size={14} className="text-emerald-400" />
-                <span>Express 30-min repair for displays & batteries</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <CheckCircle2 size={14} className="text-emerald-400" />
-                <span>Free doorstep pickup & delivery in Udgir municipal limits</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Service Price Estimator Table */}
-          <div className="p-6 rounded-2xl bg-[#141414] border border-[#262626]">
-            <h3 className="text-sm font-bold text-white uppercase tracking-wider mb-4 flex items-center gap-2">
-              <Clock size={16} className="text-[#D4AF37]" />
-              <span>Standard Repair Price Guide</span>
-            </h3>
-
-            <div className="space-y-3">
-              {activeRepairServices.map((item) => (
-                <div key={item.id} className="flex justify-between items-center py-2 border-b border-[#222222] last:border-none text-xs">
-                  <div>
-                    <span className="font-semibold text-gray-200 block">{item.title}</span>
-                    <span className="text-[10px] text-gray-500">{item.turnaroundTime || item.timeEstimate || '30 - 60 Minutes'}</span>
-                  </div>
-                  <span className="font-bold text-[#D4AF37]">
-                    {formatRepairPriceDisplay(item)}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-4 pt-3 border-t border-[#222222] text-[11px] text-gray-400">
-              * Exact cost depends on your device make (OLED vs LCD / Flagship models).
-            </div>
-          </div>
-        </div>
+        <aside className="lg:col-span-5 rounded-xl border border-[#333] p-4 space-y-2"><h2 className="font-bold">Repair quote</h2><p className="text-sm text-gray-300">The shop will assess your device model and fault before providing a quote.</p><button type="button" className="outline-gold-btn" onClick={()=>setActivePage('my-repairs')}>My repair bookings</button></aside>
       </div>
 
       {/* Confirmation Modal */}
@@ -607,7 +545,7 @@ export default function RepairBookingPage({
 
             <div className="flex gap-3">
               <button
-                onClick={() => setConfirmedBooking(null)}
+                onClick={() => { setConfirmedBooking(null); setActivePage('my-repairs'); }}
                 className="gold-btn w-full !py-2.5"
               >
                 Done
