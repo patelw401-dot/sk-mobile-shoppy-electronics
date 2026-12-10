@@ -92,7 +92,10 @@ fun ProductsScreen(
     homeSectionTitle: String? = null,
     homeSectionProductIds: List<String>? = null,
     onClearHomeSection: () -> Unit = {},
-    headerVisible: Boolean = true
+    headerVisible: Boolean = true,
+    catalogueLoading: Boolean = false,
+    catalogueError: String? = null,
+    onRetryCatalogue: () -> Unit = {}
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
 
@@ -427,14 +430,22 @@ fun ProductsScreen(
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "No Products Found",
+                        text = when {
+                            catalogueLoading && products.isEmpty() -> "Loading products…"
+                            catalogueError != null && products.isEmpty() -> "Could not load products"
+                            else -> "No Products Found"
+                        },
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextMain
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Try clearing your search or selecting a different category.",
+                        text = when {
+                            catalogueLoading && products.isEmpty() -> "Connecting to the live catalogue."
+                            catalogueError != null && products.isEmpty() -> catalogueError
+                            else -> "Try clearing your search or selecting a different category."
+                        },
                         fontSize = 12.sp,
                         color = TextSecondary,
                         textAlign = TextAlign.Center
@@ -444,13 +455,15 @@ fun ProductsScreen(
                         onClick = {
                             onClearSearch()
                             onCategorySelect(ProductCategory.ALL)
+                            if (products.isEmpty()) onRetryCatalogue()
                         },
+                        enabled = !catalogueLoading,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ShopPrimaryBlue,
                             contentColor = Color.White
                         )
                     ) {
-                        Text("Show All Products", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(if (products.isEmpty() && catalogueError != null) "Retry Products" else "Show All Products", color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }
