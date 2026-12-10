@@ -679,7 +679,7 @@ fun ProductFormDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val currentCategoryLabel = if (categories.isNotEmpty()) {
-                        categories.find { it.slug.equals(selectedCategorySlug, true) }?.name ?: selectedCategory.displayName
+                        categories.find { it.slug.equals(selectedCategorySlug, true) }?.let { if (it.isActive) it.name else "${it.name} (Hidden)" } ?: selectedCategory.displayName
                     } else {
                         selectedCategory.displayName
                     }
@@ -698,17 +698,17 @@ fun ProductFormDialog(
                             modifier = Modifier.heightIn(min = 38.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                         ) {
-                            Text("Select Category", fontSize = 11.sp, color = LightTextPrimary)
+                            Text(if (categories.isNotEmpty()) "Select Category (${categories.size})" else "Select Category", fontSize = 11.sp, color = LightTextPrimary)
                         }
                         DropdownMenu(
                             expanded = categoryExpanded,
                             onDismissRequest = { categoryExpanded = false },
-                            modifier = Modifier.background(Color.White)
+                            modifier = Modifier.heightIn(max = 420.dp).background(Color.White)
                         ) {
                             if (categories.isNotEmpty()) {
-                                categories.filter { it.isActive }.forEach { catRecord ->
+                                categories.sortedWith(compareBy<com.example.admin.model.CategoryRecord> { it.displayOrder }.thenBy { it.name.lowercase() }).forEach { catRecord ->
                                     DropdownMenuItem(
-                                        text = { Text(catRecord.name, color = LightTextPrimary) },
+                                        text = { Text(if (catRecord.isActive) catRecord.name else "${catRecord.name} (Hidden)", color = LightTextPrimary) },
                                         onClick = {
                                             selectedCategory = catRecord.category
                                             selectedCategorySlug = catRecord.slug
@@ -722,7 +722,7 @@ fun ProductFormDialog(
                                         text = { Text(cat.displayName, color = LightTextPrimary) },
                                         onClick = {
                                             selectedCategory = cat
-                                            selectedCategorySlug = cat.name.lowercase().replace("_", "-")
+                                            selectedCategorySlug = cat.slug
                                             categoryExpanded = false
                                         }
                                     )
