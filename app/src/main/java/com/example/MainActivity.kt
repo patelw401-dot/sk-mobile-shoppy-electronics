@@ -101,6 +101,10 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                 testClient.clearFulfilled(id, result)
                 testNotice("Payment verified", "Order " + result.getString("orderId") + " created. View My Orders. Cart remains unchanged; do not submit it again unless intended.")
             }
+            "abandoned" -> {
+                testClient.clearFulfilled(id, result)
+                testNotice("Unused checkout closed", "You can start a new order safely.")
+            }
             "refund_processed" -> {
                 testClient.clearFulfilled(id, result)
                 testNotice("Refund processed", "Verify actual credit to the original payment method.")
@@ -109,6 +113,24 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
             "creating" -> testNotice("Payment session pending", "Do not start a new payment. Existing gateway session needs reconciliation.")
             else -> testNotice("Payment status: " + result.optString("status"), "Do not pay again. Recover the existing payment or contact the store owner.")
         }
+    }
+
+    private fun openExistingCheckout(user: String, id: String, result: JSONObject, expectedPaise: Long) {
+        check(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == user)
+        check(result.has("testMode") && result.optBoolean("testMode") == testClient.testMode && result.optString("sessionId") == id && result.optString("status") == "ready")
+        val key = result.getString("clientKeyId")
+        val gatewayId = result.getString("gatewayOrderId")
+        val amount = result.getLong("amountPaise")
+        check(key.matches(Regex(if (testClient.testMode) "rzp_test_[A-Za-z0-9]+" else "rzp_live_[A-Za-z0-9]+")) && gatewayId.matches(Regex("order_[A-Za-z0-9]+")))
+        check(result.getString("currency") == "INR" && amount == expectedPaise && amount >= 100L && (testClient.testMode || amount <= 1000L)) { "Server total differs. Do not pay; contact owner to reconcile this session." }
+        checkoutOwner = user
+        checkoutSession = id
+        val checkout = Checkout()
+        checkout.setKeyID(key)
+        checkout.open(this@MainActivity, JSONObject().put("name", if (testClient.testMode) "SK Mobile - TEST" else "SK Mobile Shoppy and Electronics")
+            .put("description", if (testClient.testMode) "Test payment only - no real charge" else "Online order payment")
+            .put("order_id", gatewayId).put("currency", "INR").put("amount", amount)
+            .put("retry", JSONObject().put("enabled", false)))
     }
 
     fun startTestCheckout(payload: JSONObject, expectedPaise: Long) {
@@ -132,19 +154,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                     showTestResult(id, testClient.call("recover", JSONObject().put("sessionId", id)))
                     return@launch
                 }
-                val key = result.getString("clientKeyId")
-                val gatewayId = result.getString("gatewayOrderId")
-                val amount = result.getLong("amountPaise")
-                check(key.matches(Regex(if (testClient.testMode) "rzp_test_[A-Za-z0-9]+" else "rzp_live_[A-Za-z0-9]+")) && gatewayId.matches(Regex("order_[A-Za-z0-9]+")))
-                check(result.getString("currency") == "INR" && amount == expectedPaise && amount >= 100L) { "Server total differs. Do not pay; contact owner to reconcile this session." }
-                checkoutOwner = user
-                checkoutSession = id
-                val checkout = Checkout()
-                checkout.setKeyID(key)
-                checkout.open(this@MainActivity, JSONObject().put("name", if (testClient.testMode) "SK Mobile - TEST" else "SK Mobile Shoppy and Electronics")
-                    .put("description", if (testClient.testMode) "Test payment only - no real charge" else "Online order payment")
-                    .put("order_id", gatewayId).put("currency", "INR").put("amount", amount)
-                    .put("retry", JSONObject().put("enabled", false)))
+                openExistingCheckout(user, id, result, expectedPaise)
                 return@launch
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -164,7 +174,30 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
             try {
                 val id = testClient.discoverPending()
                 if (id == null) testNotice("Payment recovery", "No pending checkout on this account.")
-                else showTestResult(id, testClient.call("recover", JSONObject().put("sessionId", id)))
+                else {
+                    val result = testClient.call("recover", JSONObject().put("sessionId", id))
+                    if (result.optString("status") == "ready" && result.optString("clientKeyId").isNotBlank()) {
+                        val owner = checkNotNull(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser).uid
+                        val amount = result.getLong("amountPaise")
+                        val items = result.optJSONArray("items")
+                        val summary = (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it) }.joinToString(", ") { it.optString("name") + " × " + it.optInt("quantity") }
+                        if (!isFinishing && !isDestroyed) {
+                            AlertDialog.Builder(this@MainActivity).setTitle("Resume existing payment?")
+                                .setMessage(summary + "\nAmount: ₹" + String.format(java.util.Locale.US, "%.2f", amount / 100.0))
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Resume") { _, _ ->
+                                    if (!testPaymentBusy) {
+                                        testPaymentBusy = true
+                                        try { openExistingCheckout(owner, id, result, amount) }
+                                        catch (e: Exception) {
+                                            checkoutOwner = null; checkoutSession = null; testPaymentBusy = false
+                                            testNotice("Checkout unavailable", "Recover the original session; do not create another payment.")
+                                        }
+                                    }
+                                }.show()
+                        }
+                    } else showTestResult(id, result)
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { testNotice("Recovery incomplete", "Check connection and configuration. Do not create a second payment.") }
             finally { testPaymentBusy = false }
@@ -616,7 +649,8 @@ private fun SKMobileMainContent(
                             onBack = { shopViewModel.navigateBack() },
                             products = shopUiState.products,
                             repairs = shopUiState.activeRepairBookings.filter { shopUiState.customerUid != null && it.customerUid == shopUiState.customerUid },
-                            onTrackRepair = { shopViewModel.navigateTo(AppScreen.REPAIR_BOOKING) }
+                            onTrackRepair = { shopViewModel.navigateTo(AppScreen.REPAIR_BOOKING) },
+                            onRecoverPayment = if (BuildConfig.ORDER_API.isNotBlank() && context is MainActivity) ({ context.recoverTestCheckout() }) else null
                         )
                     }
 
