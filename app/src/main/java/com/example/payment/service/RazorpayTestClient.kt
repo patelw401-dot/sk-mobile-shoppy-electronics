@@ -43,7 +43,7 @@ class RazorpayTestClient(context: Context) {
     }
     suspend fun call(path: String, payload: JSONObject): JSONObject {
         val user = uid()
-        check(path in listOf("start", "verify", "recover", "availability", "refund", "refund-status"))
+        check(path in listOf("start", "verify", "recover", "availability", "refund", "refund-status", "pending"))
         val token = checkNotNull(FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token)
         check(uid() == user)
         return withContext(Dispatchers.IO) {
@@ -55,6 +55,17 @@ class RazorpayTestClient(context: Context) {
                 JSONObject(checkNotNull(response.body).string()).getJSONObject("data")
             }
         }
+    }
+    suspend fun discoverPending(): String? {
+        val user = uid()
+        val result = call("pending", JSONObject())
+        check(uid() == user && result.has("testMode") && result.optBoolean("testMode") == testMode)
+        val remote = result.optString("sessionId").takeIf { it.isNotBlank() }
+        if (remote != null) {
+            check(UUID.fromString(remote).toString() == remote)
+            if (prefs.getString(user, null) != remote) check(prefs.edit().putString(user, remote).remove(user + "_quote").commit())
+        }
+        return remote ?: pendingId()
     }
     fun clearFulfilled(id: String, result: JSONObject) {
         check(result.has("testMode") && result.optBoolean("testMode") == testMode && result.optString("sessionId") == id && result.optString("status") == "fulfilled")
