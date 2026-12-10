@@ -363,7 +363,7 @@ export async function saveRepairBookingToFirestore(bookingData, currentUser) {
   // ['Requested', 'Submitted Successfully', 'Appointment Booked', 'Pickup Scheduled', 'Pending']
   const validStatus = bookingData.pickupRequired ? 'Pickup Scheduled' : 'Appointment Booked';
 
-  const docId = bookingData.bookingId || `SKM-REP-${Date.now().toString().slice(-6)}`;
+  const docId = bookingData.bookingId || 'SKM-REP-' + crypto.randomUUID();
   const docRef = doc(db, 'repairBookings', docId);
 
   const payload = {
@@ -379,7 +379,8 @@ export async function saveRepairBookingToFirestore(bookingData, currentUser) {
     repairStatus: validStatus,
     notes: (bookingData.additionalDetails || bookingData.notes || '').trim(),
     preferredSlot: (bookingData.preferredSlot || '').trim(),
-    estimatedCost: (bookingData.estimatedCost || '₹499 - ₹1,499 (Final quote on diagnosis)').trim(),
+    estimatedCost: '',
+    preferredDate: (bookingData.preferredSlot || '').trim(),
     createdAt: serverTimestamp()
   };
 
@@ -1462,4 +1463,3 @@ export async function saveAdminShopInfoToFirestore(shopData, currentUser) {
 
   return { success: true, shopInfo: formatShopInfo(payload) };
 }
-
