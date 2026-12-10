@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
+import RazorpayPilot, {pendingPayment} from '../components/RazorpayPilot';
 import { 
   createCustomerOrderInFirestore, 
   signInWithGooglePopup,
@@ -47,6 +48,7 @@ export default function CheckoutPage({
 
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
   const [coupon,setCoupon]=useState('');
+  const [paymentPending,setPaymentPending]=useState(()=>!!pendingPayment(currentUser?.uid));
   const [offers,setOffers]=useState([]);
   const [offersReady,setOffersReady]=useState(false);
   const [now,setNow]=useState(Date.now);
@@ -130,9 +132,28 @@ export default function CheckoutPage({
     return Object.keys(newErrors).length === 0;
   };
 
+  const preparePayload = () => {
+    if (!currentUser || !cart.length || invalidCoupon || !validateForm()) { onShowToast?.('Complete checkout details and use a valid coupon.','error'); return null; }
+    return {
+        customerName: formData.customerName.trim(),
+        phone: formData.phone.trim(),
+        alternatePhone: formData.alternatePhone.trim(),
+        address: formData.address.trim(),
+        city: formData.city.trim(),
+        state: formData.state.trim(),
+        pincode: formData.pincode.trim(),
+        deliveryType: formData.deliveryType,
+        paymentMethod: formData.paymentMethod,
+        notes: formData.notes.trim(),
+        items: cart,
+        total: Math.round(totalAmount),
+        ...(couponCode ? {couponCode,offerExpectedTotal:totalAmount} : {})
+      };
+  };
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
     if (isPlacingOrder) return;
+    if (paymentPending || pendingPayment(currentUser?.uid)) {onShowToast?.('Recover your existing payment before placing another order.','error');return;}
     if (invalidCoupon) {onShowToast?.('Coupon unavailable or expired. Remove it or enter a valid code.','error');return;}
 
     if (!currentUser) {
@@ -152,21 +173,8 @@ export default function CheckoutPage({
 
     setIsPlacingOrder(true);
     try {
-      const orderPayload = {
-        customerName: formData.customerName.trim(),
-        phone: formData.phone.trim(),
-        alternatePhone: formData.alternatePhone.trim(),
-        address: formData.address.trim(),
-        city: formData.city.trim(),
-        state: formData.state.trim(),
-        pincode: formData.pincode.trim(),
-        deliveryType: formData.deliveryType,
-        paymentMethod: formData.paymentMethod,
-        notes: formData.notes.trim(),
-        items: cart,
-        total: Math.round(totalAmount),
-        ...(couponCode ? {couponCode,offerExpectedTotal:totalAmount} : {})
-      };
+      const orderPayload = preparePayload();
+      if (!orderPayload) return;
 
       const attemptKey = JSON.stringify([currentUser.uid, orderPayload]);
       if (orderAttempt.current?.key !== attemptKey) {
@@ -621,10 +629,11 @@ export default function CheckoutPage({
             </div>
 
             <section className="border border-[#333] rounded-xl p-4 space-y-2"><label className="block text-sm font-bold">Offer coupon<input className="mt-2 block w-full bg-[#222] border border-[#444] p-2 rounded" value={coupon} maxLength={40} disabled={isPlacingOrder} onChange={e=>setCoupon(e.target.value)} placeholder="Enter coupon code"/></label>{couponCode&&<p role="status" className="text-xs">{invalidCoupon?(offersReady?'Coupon unavailable, expired or not eligible.':'Checking offers…'):'Estimated coupon discount ₹'+discount.toLocaleString('en-IN')+'; confirmed by server.'}</p>}</section>
+            <RazorpayPilot key={currentUser?.uid} uid={currentUser?.uid} prepare={preparePayload} onPending={setPaymentPending} onComplete={(id)=>{onClearCart?.();onShowToast?.('Verified paid order '+id,'success');setActivePage('my-orders');}} />
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={isPlacingOrder || invalidCoupon}
+              disabled={isPlacingOrder || invalidCoupon || paymentPending}
               className="gold-btn w-full !py-4 !text-sm flex items-center justify-center gap-2 shadow-xl shadow-[#D4AF37]/20 font-black cursor-pointer disabled:opacity-50"
             >
               <Lock size={16} />
