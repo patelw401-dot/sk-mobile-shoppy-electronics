@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import ProductReviews from './ProductReviews';
 import FullScreenPhotos from './FullScreenPhotos';
 import {RatingLabel} from './ApprovedReviews';
@@ -40,6 +40,10 @@ export default function ProductDetailsModal({
   const [quantity, setQuantity] = useState(1);
   const [copiedLink, setCopiedLink] = useState(false);
   const [zoomed, setZoomed] = useState(false);
+  const [spin,setSpin]=useState(false),[spinFrame,setSpinFrame]=useState(0);
+  const drag=useRef(null),dragged=useRef(false);
+  const frames=Array.isArray(product?.spinImages)?product.spinImages.filter(x=>typeof x==='string'&&x.trim()):[];
+  const canSpin=frames.length>=12;
 
   if (!product) return null;
 
@@ -61,7 +65,7 @@ export default function ProductDetailsModal({
   const specEntries = useMemo(()=>validSpecifications(rawSpecs),[rawSpecs]);
   const photos=galleryPhotos(product);
   const galleryViews=photos.map((url,i)=>({label:'Photo '+(i+1),url}));
-  const activeImage = galleryViews[selectedAngle]?.url || galleryViews[0]?.url;
+  const activeImage = spin&&canSpin?frames[spinFrame%frames.length]:(galleryViews[selectedAngle]?.url || galleryViews[0]?.url);
 
   // Related products from the same category or brand
   const relatedProducts = useMemo(() => {
@@ -167,7 +171,7 @@ export default function ProductDetailsModal({
                   <img
                     src={activeImage}
                     alt={product.name}
-                    onClick={()=>setZoomed(true)} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setZoomed(true);}}}
+                    draggable={false} onPointerDown={e=>{drag.current={start:e.clientX,last:e.clientX};dragged.current=false;try{e.currentTarget.setPointerCapture(e.pointerId);}catch{}}} onPointerMove={e=>{if(!drag.current)return;const delta=e.clientX-drag.current.last;if(spin&&canSpin&&Math.abs(delta)>=12){const steps=Math.trunc(delta/12);setSpinFrame(i=>((i-steps)%frames.length+frames.length)%frames.length);drag.current.last+=steps*12;dragged.current=true;}}} onPointerUp={e=>{if(drag.current&&!spin){const dx=e.clientX-drag.current.start;if(Math.abs(dx)>36){dragged.current=true;setSelectedAngle(i=>Math.max(0,Math.min(photos.length-1,i+(dx<0?1:-1))));}}drag.current=null;}} onPointerCancel={()=>{drag.current=null;dragged.current=true;}} style={{touchAction:'pan-y'}} onClick={()=>{if(!spin&&!dragged.current)setZoomed(true);}} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!spin)setZoomed(true);}}}
                     className="w-full h-full object-contain cursor-zoom-in transition-transform duration-300 group-hover:scale-105"
                     onError={(e) => {
                       e.currentTarget.style.display = 'none';
@@ -221,13 +225,14 @@ export default function ProductDetailsModal({
                 </div>
               </div>
 
+              <div className="flex flex-wrap gap-2 py-2">{photos.length>0&&<button type="button" className="outline-gold-btn" onClick={()=>{setSpin(false);setZoomed(true);}}>View full screen</button>}{canSpin&&<button type="button" className="outline-gold-btn" onClick={()=>setSpin(v=>!v)}>{spin?'360° ON · Swipe to rotate':'View product in 360°'}</button>}</div>
               {/* Gallery Angles Thumbnails */}
               <div className="grid grid-cols-4 gap-2">
                 {galleryViews.map((view, idx) => (
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => setSelectedAngle(idx)}
+                    onClick={() => {setSelectedAngle(idx);setSpin(false);}}
                     className={`p-1.5 rounded-xl border text-center transition-all ${
                       selectedAngle === idx
                         ? 'border-[#D4AF37] bg-[#D4AF37]/15 ring-1 ring-[#D4AF37]'
