@@ -279,10 +279,12 @@ export default function App() {
         return <ReelsPage products={allStoreProducts} onSelectProduct={setSelectedProductForDetails} />;
       case 'notifications':
         return currentUser ? <NotificationCenter key={currentUser.uid} notifications={notifications} onNavigate={setActivePage} /> : <section className="container py-8"><button className="gold-btn" onClick={()=>setActivePage('login')}>Sign in to see notifications</button></section>;
+      case 'my-repairs':
       case 'my-orders':
         return (
           <MyOrdersPage 
-            key={currentUser?.uid}
+            key={currentUser?.uid + ':' + activePage}
+            initialTab={activePage==='my-repairs'?'repairs':'orders'}
             currentUser={currentUser} 
             setActivePage={setActivePage} 
             onShowToast={showToast} 
