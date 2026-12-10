@@ -1,5 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import ProductReviews from './ProductReviews';
+import FullScreenPhotos from './FullScreenPhotos';
+import {RatingLabel} from './ApprovedReviews';
+import {validSpecifications,galleryPhotos} from '../productParity';
 import { 
   X, 
   Star, 
@@ -54,22 +57,10 @@ export default function ProductDetailsModal({
   const isOutOfStock = product.inStock === false || (product.stock !== undefined && product.stock <= 0);
 
   // Specifications resolution: strictly use real non-empty specs from Firestore
-  const rawSpecs = product.specs || product.specifications;
-  const specEntries = useMemo(() => {
-    if (!rawSpecs || typeof rawSpecs !== 'object' || Array.isArray(rawSpecs)) {
-      return [];
-    }
-    return Object.entries(rawSpecs).filter(([key, value]) => {
-      const k = String(key ?? '').trim();
-      const v = value !== null && value !== undefined
-        ? (typeof value === 'object' ? JSON.stringify(value) : String(value)).trim()
-        : '';
-      return k.length > 0 && v.length > 0;
-    });
-  }, [rawSpecs]);
-
-  // Gallery angles/views
-  const galleryViews = [...new Set([product.imageUrl || product.image, ...(Array.isArray(product.images) ? product.images : [])].filter(Boolean))].map((url,i)=>({label: 'Photo '+(i+1),url}));
+  const rawSpecs = product.specifications || product.specs;
+  const specEntries = useMemo(()=>validSpecifications(rawSpecs),[rawSpecs]);
+  const photos=galleryPhotos(product);
+  const galleryViews=photos.map((url,i)=>({label:'Photo '+(i+1),url}));
   const activeImage = galleryViews[selectedAngle]?.url || galleryViews[0]?.url;
 
   // Related products from the same category or brand
@@ -126,8 +117,8 @@ export default function ProductDetailsModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-in fade-in overflow-y-auto">
-      {zoomed && activeImage && <div role="dialog" aria-label="Product photo" className="fixed inset-0 z-[60] bg-black flex flex-col items-center justify-center"><button type="button" className="absolute top-4 right-4 text-white p-3" onClick={()=>setZoomed(false)}>Close</button><img src={activeImage} alt={product.name} className="max-h-[80vh] max-w-full object-contain" /><div className="flex gap-4 p-3"><button disabled={selectedAngle<=0} onClick={()=>setSelectedAngle(i=>Math.max(0,i-1))}>Previous</button><button disabled={selectedAngle>=galleryViews.length-1} onClick={()=>setSelectedAngle(i=>Math.min(galleryViews.length-1,i+1))}>Next</button></div></div>}
-      <div className="relative w-full max-w-4xl bg-[#111111] border border-[#D4AF37]/40 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col text-white">
+      {zoomed && activeImage && <FullScreenPhotos photos={photos} index={Math.min(selectedAngle,photos.length-1)} onIndex={setSelectedAngle} onClose={()=>setZoomed(false)} name={product.name}/>} 
+      <div className="relative w-full max-w-4xl bg-[#111111] border border-[#D4AF37]/40 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92dvh] flex flex-col text-white">
         
         {/* Top Header / Bar */}
         <div className="px-5 py-3.5 bg-[#161616] border-b border-[#242424] flex items-center justify-between shrink-0">
@@ -176,8 +167,8 @@ export default function ProductDetailsModal({
                   <img
                     src={activeImage}
                     alt={product.name}
-                    onClick={()=>setZoomed(true)}
-                    className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
+                    onClick={()=>setZoomed(true)} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setZoomed(true);}}}
+                    className="w-full h-full object-contain cursor-zoom-in transition-transform duration-300 group-hover:scale-105"
                     onError={(e) => {
                       e.currentTarget.style.display = 'none';
                       if (e.currentTarget.nextElementSibling) {
@@ -246,7 +237,7 @@ export default function ProductDetailsModal({
                     <div className="w-full h-10 rounded-lg bg-[#202020] flex items-center justify-center overflow-hidden mb-1">
                       {view.url ? (
                         <img 
-                          src={product.imageUrl || product.image} 
+                          src={view.url}
                           alt={view.label}
                           className="w-full h-full object-contain p-0.5" 
                         />
@@ -280,10 +271,10 @@ export default function ProductDetailsModal({
                 <div className="flex items-center gap-1.5 bg-[#1C1C1C] px-2.5 py-1 rounded-lg border border-[#2D2D2D] text-xs">
                   <div className="flex items-center text-amber-400">
                     <Star size={14} className="fill-amber-400 text-amber-400" />
-                    <span className="ml-1 font-extrabold text-white">{Number(product.reviewCount)>0 ? Number(product.rating||0).toFixed(1) : 'Not rated'}</span>
+                    <span className="ml-1 font-extrabold text-white"><RatingLabel productId={product.id}/></span>
                   </div>
                   <span className="text-gray-500 text-[11px]">
-                    ({Number(product.reviewCount)||0} ratings)
+                    
                   </span>
                 </div>
               </div>
