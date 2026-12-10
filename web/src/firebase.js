@@ -1,3 +1,4 @@
+import { canOpenAdmin, STORE_OWNER_EMAIL } from './adminAccess.js';
 import { stagingConfig, sendStagingOrder } from './stagingOrders';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { initializeApp, getApps, getApp } from 'firebase/app';
@@ -462,13 +463,12 @@ export async function saveOldPhoneRequestToFirestore(requestData, currentUser) {
  * Store Admin Authorization Allowlist
  * Used to recognize verified email-based administrators in the storefront.
  */
-const STORE_OWNER_EMAIL = 'skmobileshoppyandelectronics@gmail.com';
 export const AUTHORIZED_ADMIN_EMAILS = [STORE_OWNER_EMAIL];
 
 // UI authorization mirrors the existing Firestore and Worker owner policy.
 // Never grant admin access based on an editable profile or client registry.
 export function isUserAdmin(user) {
-  return Boolean(user?.emailVerified === true && user.email === STORE_OWNER_EMAIL);
+  return canOpenAdmin(user);
 }
 
 /**
