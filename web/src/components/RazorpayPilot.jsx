@@ -34,6 +34,7 @@ export default function RazorpayPilot({uid,prepare,onPending,onComplete}){
  async function finish(result,id,fresh=false){
   if(result.sessionId!==id)throw Error('Session mismatch.');
   if(result.status==='fulfilled'&&typeof result.orderId==='string'&&result.orderId){if(pendingPayment(uid)===id)localStorage.removeItem(key(uid));setPending(null);onPending?.(false);setMessage('Payment and order verified: '+result.orderId);onComplete?.(result.orderId,fresh);}
+  else if(result.status==='abandoned'){if(pendingPayment(uid)===id)localStorage.removeItem(key(uid));setPending(null);onPending?.(false);setMessage('Unused checkout closed safely. You can start a new order.');}
   else if(result.status==='refund_processed'){if(pendingPayment(uid)===id)localStorage.removeItem(key(uid));setPending(null);onPending?.(false);setMessage('Refund processed by gateway; verify actual bank credit.');}
   else setMessage('Payment session '+id+' · '+String(result.status||'unresolved')+'. Do not pay again. Contact the shop if recovery cannot resolve it.');
  }
@@ -69,6 +70,6 @@ export default function RazorpayPilot({uid,prepare,onPending,onComplete}){
    });
   }catch(e){setMessage(e.message||'Payment incomplete. Recover before trying again.');}finally{setBusy(false);lock.current=false;}
  }
- if(!uid||(!prepare&&!pending&&!available))return null;
+ if(!uid||(!prepare&&!pending&&!available&&!message))return null;
  return <section className="border border-[#333] rounded-xl p-4 space-y-2"><h3 className="font-bold">Razorpay Online Payment</h3>{pending?<><p className="text-xs text-amber-300">An existing payment needs reconciliation. Do not place another order for these items.</p><button type="button" className="outline-gold-btn" disabled={busy} onClick={recover}>Recover payment</button></>:available&&prepare?<button type="button" className="gold-btn" disabled={busy} onClick={start}>{busy?'Processing…':production?'Pay online — approved pilot only':'Test online payment'}</button>:<p className="text-xs text-gray-400">Online payment currently unavailable. Use an available offline payment option.</p>}{message&&<p role="status" className="text-xs">{message}</p>}</section>;
 }
