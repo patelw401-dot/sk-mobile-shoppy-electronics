@@ -151,7 +151,7 @@ export default function LoginPage({ currentUser, setActivePage, onShowToast }) {
           <div className="w-12 h-12 rounded-xl bg-[#D4AF37]/10 text-[#D4AF37] border border-[#D4AF37]/30 flex items-center justify-center mx-auto mb-3">
             <Lock size={22} />
           </div>
-          <h1 className="text-2xl font-black text-white">SK Mobile Portal Login</h1>
+          <h1 className="text-2xl font-black text-white">SK Mobile Account Login</h1>
           <p className="text-xs text-gray-400 mt-1">
             Access your customer repair bookings, order tracking, and account details.
           </p>
@@ -433,7 +433,7 @@ export default function LoginPage({ currentUser, setActivePage, onShowToast }) {
           </>
         )}
 
-        {/* Security & Admin Notice */}
+        {/* Security Notice */}
         <div className="mt-8 pt-4 border-t border-[#222222] text-[11px] text-gray-400 space-y-2">
           <div className="flex items-start gap-2">
             <ShieldCheck size={14} className="text-[#D4AF37] shrink-0 mt-0.5" />
@@ -441,19 +441,7 @@ export default function LoginPage({ currentUser, setActivePage, onShowToast }) {
               <strong>Zero-Trust Security:</strong> Repair bookings require an authenticated Firebase UID matching <code className="text-[#D4AF37]">customerId == request.auth.uid</code>.
             </span>
           </div>
-          <div className="flex items-start gap-2">
-            <KeyRound size={14} className="text-amber-400 shrink-0 mt-0.5" />
-            <span>
-              <strong>Authorized Store Admins:</strong> Restricted strictly to <code className="text-gray-300">skmobileshoppyandelectronics@gmail.com</code> and <code className="text-gray-300">patelw401@gmail.com</code>.
-              <button 
-                type="button"
-                onClick={() => setActivePage?.('admin')} 
-                className="text-amber-400 hover:underline font-semibold ml-1.5 inline-flex items-center"
-              >
-                Go to Admin Portal →
-              </button>
-            </span>
-          </div>
+
         </div>
       </div>
     </div>
