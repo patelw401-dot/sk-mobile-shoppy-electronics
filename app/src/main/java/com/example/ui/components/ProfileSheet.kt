@@ -119,6 +119,7 @@ fun ProfileSheet(
     onViewOrders: () -> Unit = {},
     onTrackOrder: (ShopOrder) -> Unit = {},
     onOpenAdmin: () -> Unit = {},
+    canOpenAdmin: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -993,8 +994,8 @@ fun ProfileSheet(
             HorizontalDivider(color = BlackBorder)
             Spacer(Modifier.height(14.dp))
 
-            // Admin Portal Link
-            OutlinedButton(
+            // Admin access is available only to the verified owner session.
+            if (canOpenAdmin) OutlinedButton(
                 onClick = {
                     onDismiss()
                     onOpenAdmin()
@@ -1005,7 +1006,7 @@ fun ProfileSheet(
             ) {
                 Icon(imageVector = Icons.Default.Build, contentDescription = "Admin", modifier = Modifier.size(16.dp), tint = GoldPrimary)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(text = "Store Admin Portal Login", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GoldPrimary)
+                Text(text = "Open Admin Dashboard", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GoldPrimary)
             }
         }
     }
