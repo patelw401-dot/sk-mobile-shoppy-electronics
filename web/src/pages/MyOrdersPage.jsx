@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import RazorpayPilot from '../components/RazorpayPilot';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 const timestamp = v => typeof v?.toMillis === 'function' ? v.toMillis() : (typeof v === 'string' ? (Date.parse(v)||Number(v)||0) : Number(v)||0);
@@ -151,6 +152,7 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
 
   return (
     <div className="container py-8 space-y-8">
+      <RazorpayPilot key={currentUser.uid} uid={currentUser.uid} onComplete={()=>loadOrders()}/>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-[#222222] gap-4">
         <div>
