@@ -225,3 +225,7 @@ test("one unresolved payment per customer across browser and APK",async()=>{
  await startPaymentSession(db,env,"u",other,gateway);
  assert.equal((await pendingPaymentSession(db,env,"u")).sessionId,other.sessionId);
 });
+test("client expected total mismatch rejected before durable claim and gateway call",async()=>{
+ const db=fakeDb();await assert.rejects(startPaymentSession(db,env,"u",{...input,expectedAmountPaise:100},never),/total changed/);
+ assert.equal(db.data.size,1);
+});
