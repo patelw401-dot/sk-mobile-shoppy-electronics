@@ -68,7 +68,7 @@ class RazorpayTestClient(context: Context) {
         return remote ?: pendingId()
     }
     fun clearFulfilled(id: String, result: JSONObject) {
-        check(result.has("testMode") && result.optBoolean("testMode") == testMode && result.optString("sessionId") == id && result.optString("status") in listOf("fulfilled", "refund_processed"))
+        check(result.has("testMode") && result.optBoolean("testMode") == testMode && result.optString("sessionId") == id && result.optString("status") in listOf("fulfilled", "refund_processed", "abandoned"))
         val user = uid()
         check(prefs.getString(user, null) == id)
         check(prefs.edit().remove(user).remove(user + "_quote").commit())
