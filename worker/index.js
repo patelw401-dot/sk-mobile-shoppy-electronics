@@ -10,11 +10,15 @@ export default {
   const origin=request.headers.get("Origin");
   const production=env.BACKEND_ENV==="production";
   const productionConfig=production && env.FIREBASE_PROJECT_ID==="gen-lang-client-0232823199" && env.FIRESTORE_DATABASE==="ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87";
-  const allowed=production?undefined:env.STAGING_WEB_ORIGIN;
+  const browserPayment=paymentPaths.includes(url.pathname)&&/\/payments\/(live|test)\/(availability|start|verify|recover)$/.test(url.pathname);
+  // Production remains closed to browser traffic until the exact reviewed HTTPS origin is configured.
+  let liveOrigin;
+  try {const parsed=new URL(env.PRODUCTION_PAYMENT_WEB_ORIGIN||'');if(parsed.protocol==='https:'&&parsed.origin===env.PRODUCTION_PAYMENT_WEB_ORIGIN)liveOrigin=parsed.origin;}catch{}
+  const allowed=production?(browserPayment?liveOrigin:undefined):env.STAGING_WEB_ORIGIN;
   if(origin && origin!==allowed)return new Response(null,{status:403});
   if(origin){headers["Access-Control-Allow-Origin"]=origin;headers["Vary"]="Origin";}
   if(request.method==="OPTIONS"){
-   if(!origin || !["/orders","/orders/offer","/orders/cancel","/orders/status","/repairs","/repairs/status","/auth-check"].includes(url.pathname))return new Response(null,{status:403});
+   if(!origin || !(browserPayment || ["/orders","/orders/offer","/orders/cancel","/orders/status","/repairs","/repairs/status","/auth-check"].includes(url.pathname)))return new Response(null,{status:403});
    return new Response(null,{status:204,headers:{...headers,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Max-Age":"600"}});
   }
   const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
