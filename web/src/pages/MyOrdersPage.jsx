@@ -1,4 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase';
+const timestamp = v => typeof v?.toMillis === 'function' ? v.toMillis() : (typeof v === 'string' ? (Date.parse(v)||Number(v)||0) : Number(v)||0);
 import { 
   fetchCustomerOrders, 
   cancelCustomerOrder, 
@@ -43,6 +46,11 @@ function CustomerOrderItemThumbnail({ src, alt }) {
 export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, shopInfo = DEFAULT_SHOP_INFO, products = [] }) {
   const info = formatShopInfo(shopInfo);
   const [orders, setOrders] = useState([]);
+  const [repairs, setRepairs] = useState([]);
+  const [repairError,setRepairError]=useState(false);
+  const [repairLoading,setRepairLoading]=useState(true);
+  const [historyTab,setHistoryTab]=useState('orders');
+  const [refreshKey,setRefreshKey]=useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [cancellingId, setCancellingId] = useState(null);
@@ -63,25 +71,20 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
     return (match.imageUrl || match.primaryImage || match.image || (Array.isArray(match.images) && match.images[0]) || '').trim();
   };
 
-  const loadOrders = async () => {
-    if (!currentUser) return;
-    setIsLoading(true);
-    setLoadFailed(false);
-    try {
-      const list = await fetchCustomerOrders(currentUser);
-      setOrders(list);
-    } catch (err) {
-      setLoadFailed(true);
-      console.error('Failed to load customer orders:', err);
-      onShowToast?.('Error loading order history.', 'error');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
+  const loadOrders = () => setRefreshKey(n=>n+1);
   useEffect(() => {
-    loadOrders();
-  }, [currentUser]);
+    setOrders([]);setRepairs([]);setLoadFailed(false);setRepairError(false);
+    setIsLoading(true);setRepairLoading(true);
+    if (!currentUser?.uid) return;
+    let active=true;
+    const byNewest = (a,b)=>timestamp(b.createdAt||b.timestamp||b.bookingTimestamp)-timestamp(a.createdAt||a.timestamp||a.bookingTimestamp);
+    const listen=(name,receive,loading,failed)=>onSnapshot(query(collection(db,name),where('customerId','==',currentUser.uid)),s=>{
+      if(active){receive(s.docs.map(d=>({...d.data(),id:d.id})).sort(byNewest));loading(false);failed(false);}
+    },()=>{if(active){receive([]);loading(false);failed(true);}});
+    const stop1=listen('orders',setOrders,setIsLoading,setLoadFailed);
+    const stop2=listen('repairBookings',setRepairs,setRepairLoading,setRepairError);
+    return()=>{active=false;stop1();stop2();};
+  },[currentUser?.uid,refreshKey]);
 
   const handleCancelOrder = async (orderId) => {
     if (!window.confirm(`Are you sure you want to cancel order #${orderId}?`)) return;
@@ -89,7 +92,7 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
     try {
       await cancelCustomerOrder(orderId, currentUser, 'Cancelled by customer via portal');
       onShowToast?.(`Order #${orderId} was cancelled.`, 'info');
-      await loadOrders();
+      loadOrders();
     } catch (err) {
       console.error('Cancellation error:', err);
       onShowToast?.(err.message || 'Failed to cancel order.', 'error');
@@ -106,8 +109,11 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
       case 'Order Confirmed':
       case 'Confirmed':
         return <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 font-bold border border-blue-500/30 text-[11px]">Confirmed</span>;
+      case 'Preparing':
+      case 'Packed':
       case 'Processing':
         return <span className="px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-bold border border-purple-500/30 text-[11px]">Processing</span>;
+      case 'Out for Delivery':
       case 'Shipped':
         return <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30 text-[11px]">Out for Delivery</span>;
       case 'Delivered':
@@ -179,7 +185,8 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
         </div>
       </div>
 
-      {isLoading ? (
+      <div className="flex gap-3"><button className={historyTab==='orders'?'gold-btn':'outline-gold-btn'} onClick={()=>setHistoryTab('orders')}>Orders ({orders.length})</button><button className={historyTab==='repairs'?'gold-btn':'outline-gold-btn'} onClick={()=>setHistoryTab('repairs')}>Repairs ({repairs.length})</button></div>
+      {historyTab==='repairs' ? <section className="space-y-3">{repairLoading?<p>Loading repair history…</p>:repairError?<p role="alert">Could not load repair history. Use Refresh to try again.</p>:!repairs.length?<p>No repair bookings yet.</p>:repairs.map(r=><article key={r.id} className="border border-[#333] bg-[#141414] rounded-xl p-3 space-y-1"><div className="flex flex-wrap justify-between gap-2"><h2 className="font-bold">{r.brand} {r.model}</h2>{getStatusBadge(r.repairStatus||r.status)}</div><p className="text-sm">{r.problem}</p><p className="text-xs text-gray-400">Booking #{r.id}</p>{timestamp(r.createdAt||r.timestamp)>0&&<p className="text-xs text-gray-400">{new Date(timestamp(r.createdAt||r.timestamp)).toLocaleString('en-IN')}</p>}<p className="text-xs">{r.pickupRequired?'Doorstep pickup':'Store visit'} {r.preferredSlot||r.preferredDate||''}</p></article>)}</section> : isLoading ? (
         <div className="text-center py-16 text-xs text-gray-400 flex items-center justify-center gap-2">
           <RefreshCw size={16} className="animate-spin text-[#D4AF37]" />
           <span>Fetching your store orders...</span>
@@ -201,18 +208,16 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
           </button>
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-3">
           {orders.map((ord) => {
-            const formattedDate = ord.createdAt?.toDate 
-              ? ord.createdAt.toDate().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-              : 'Recent Order';
+            const formattedDate = timestamp(ord.createdAt||ord.timestamp) ? new Date(timestamp(ord.createdAt||ord.timestamp)).toLocaleString('en-IN') : 'Date unavailable';
 
-            const canCancel = (ord.orderStatus === 'Pending' || ord.orderStatus === 'Order Placed');
+            const canCancel = ['Pending','Order Placed'].includes(ord.orderStatus || ord.status);
 
             return (
               <div 
                 key={ord.id}
-                className="bg-[#141414] border border-[#262626] rounded-2xl p-5 sm:p-6 space-y-4 transition hover:border-[#333333]"
+                className="bg-[#141414] border border-[#262626] rounded-xl p-3 sm:p-4 space-y-2 transition hover:border-[#333333]"
               >
                 {/* Top Info Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3">
@@ -226,7 +231,7 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
                   </div>
                   <div>
                     <span className="text-[10px] text-gray-500 uppercase font-bold block">Fulfillment</span>
-                    <span className="text-xs text-gray-300">{ord.deliveryType || 'Store Pickup'}</span>
+                    <span className="text-xs text-gray-300">{ord.deliveryMethod || ord.deliveryType || 'Store Pickup'}</span>
                   </div>
                   <div>
                     <span className="text-[10px] text-gray-500 uppercase font-bold block">Total Amount</span>
@@ -234,10 +239,11 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
                   </div>
                   <div>
                     <span className="text-[10px] text-gray-500 uppercase font-bold block mb-0.5">Status</span>
-                    {getStatusBadge(ord.orderStatus)}
+                    {getStatusBadge(ord.orderStatus || ord.status)}
                   </div>
                 </div>
 
+                {ord.estimatedDeliveryDate && <p className="text-xs text-amber-300">Estimated delivery: {String(ord.estimatedDeliveryDate)}</p>}
                 {/* Items List */}
                 <div className="space-y-2">
                   <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider block">
@@ -266,7 +272,7 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
                 {/* Footer Controls & Cancellation */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#222222] text-xs">
                   <div className="text-gray-400 text-[11px]">
-                    <strong>Delivery Address:</strong> {ord.address}, {ord.city} ({ord.pincode}) • Phone: {ord.phone}
+                    <strong>Delivery Address:</strong> {ord.address}, {ord.city} ({ord.pinCode || ord.pincode}) • Phone: {ord.phone}
                   </div>
 
                   <div className="flex items-center gap-2">
