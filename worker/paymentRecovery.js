@@ -23,7 +23,10 @@ export async function recoverTestPayment(db,env,uid,id,deps={}){
  if(s.status!=="ready")throw new Error("Payment session not ready");
  const list=deps.list||listCapturedTestPayments,verify=deps.verify||fetchCapturedTestPayment;
  const ids=await list(env,s.gatewayOrderId);
- if(!ids.length)return {sessionId:id,status:"ready",testMode:isTestPayment(env)};
+ if(!ids.length){
+  const canResume=isTestPayment(env)||env.ENABLE_RAZORPAY_LIVE_CHECKOUT==="true";
+  return {sessionId:id,status:"ready",testMode:isTestPayment(env),amountPaise:s.amountPaise,currency:"INR",items:(s.order?.items||[]).map(i=>({name:i.name,quantity:i.quantity})),...(canResume?{gatewayOrderId:s.gatewayOrderId,clientKeyId:env.RAZORPAY_KEY_ID}:{})};
+ }
  if(ids.length!==1)throw new Error("Multiple captured payments require reconciliation");
  await recordCapturedPayment(db,env,uid,{sessionId:id,paymentId:ids[0]},(e,t,p)=>verify(e,t,p));
  return fulfillCapturedTestOrder(db,env,uid,{sessionId:id});
