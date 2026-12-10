@@ -65,7 +65,7 @@ export default function ProductsPage({
       }
 
       if (prodRes.status === 'fulfilled' && prodRes.value.success && !prodRes.value.isEmpty && prodRes.value.data.length > 0) {
-        setRawProducts(prodRes.value.data.filter(p => p?.active !== false && Number(p.price)>0).map(p => ({ ...p, isLive: true, isSample: false })));
+        setRawProducts(prodRes.value.data.filter(p => p?.active !== false && p?.isActive !== false && Number.isSafeInteger(p.price) && p.price>0).map(p => ({ ...p, isLive: true, isSample: false })));
         setDataSource('live');
       } else {
         setRawProducts([]);
@@ -84,7 +84,7 @@ export default function ProductsPage({
     loadProducts();
     const unsubscribe = subscribeToFirestoreProducts((res) => {
       if (res && res.success && Array.isArray(res.data)) {
-        setRawProducts(res.data.filter(p => p?.active !== false && Number(p.price)>0).map(p => ({ ...p, isLive: true, isSample: false })));
+        setRawProducts(res.data.filter(p => p?.active !== false && p?.isActive !== false && Number.isSafeInteger(p.price) && p.price>0).map(p => ({ ...p, isLive: true, isSample: false })));
         setDataSource('live');
         setIsLoading(false);
       }
