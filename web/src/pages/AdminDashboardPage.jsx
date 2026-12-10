@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { AdminReviews } from '../components/ProductReviews';
 import AdminLedger from '../components/AdminLedger';
+import {AdminOffers,AdminHomeSections} from '../components/AdminMarketing';
 import {AdminInventory, AdminReels} from '../components/AdminInventoryMedia';
 import { REAL_PRODUCTS, ACCESSORIES } from '../data/storeData';
 import { 
@@ -729,7 +730,7 @@ export default function AdminDashboardPage({
 
       {/* Tabs Bar */}
       <div className="flex border-b border-[#262626] overflow-x-auto gap-2">
-        {currentUser?.emailVerified && currentUser.email === 'skmobileshoppyandelectronics@gmail.com' && [['inventory','Inventory'],['reels','Reels'],['accounting','Accounting']].map(([id,label])=><button key={id} onClick={()=>setActiveTab(id)} className={'py-3 px-4 text-sm font-bold whitespace-nowrap '+(activeTab===id?'text-[#D4AF37] border-b-2 border-[#D4AF37]':'text-gray-400')}>{label}</button>)}
+        {currentUser?.emailVerified && currentUser.email === 'skmobileshoppyandelectronics@gmail.com' && [['inventory','Inventory'],['reels','Reels'],['accounting','Accounting'],['offers','Offer Banners'],['home-sections','Homepage Sections']].map(([id,label])=><button key={id} onClick={()=>setActiveTab(id)} className={'py-3 px-4 text-sm font-bold whitespace-nowrap '+(activeTab===id?'text-[#D4AF37] border-b-2 border-[#D4AF37]':'text-gray-400')}>{label}</button>)}
         <button onClick={()=>setActiveTab("reviews")} className={"py-3 px-4 text-sm font-bold whitespace-nowrap "+(activeTab==="reviews"?"text-[#D4AF37] border-b-2 border-[#D4AF37]":"text-gray-400")}>Reviews</button>
         <button
           onClick={() => setActiveTab('repairs')}
@@ -1143,7 +1144,7 @@ export default function AdminDashboardPage({
       )}
 
       {activeTab === 'reviews' && <AdminReviews />}
-      {currentUser?.emailVerified && currentUser.email === 'skmobileshoppyandelectronics@gmail.com' && <>{activeTab==='inventory' && <AdminInventory key={currentUser.uid}/>} {activeTab==='reels' && <AdminReels key={currentUser.uid} products={products}/>} {activeTab==='accounting' && <AdminLedger key={currentUser.uid} currentUser={currentUser}/>}</>}
+      {currentUser?.emailVerified && currentUser.email === 'skmobileshoppyandelectronics@gmail.com' && <>{activeTab==='inventory' && <AdminInventory key={currentUser.uid}/>} {activeTab==='reels' && <AdminReels key={currentUser.uid} products={products}/>} {activeTab==='accounting' && <AdminLedger key={currentUser.uid} currentUser={currentUser}/>} {activeTab==='offers' && <AdminOffers key={currentUser.uid} products={products}/>} {activeTab==='home-sections' && <AdminHomeSections key={currentUser.uid} products={products}/>}</>}
       {/* ----------------- TAB: ORDERS MANAGEMENT ----------------- */}
       {activeTab === 'orders' && (
         <OrdersManagementTab
