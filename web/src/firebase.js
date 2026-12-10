@@ -53,7 +53,6 @@ export function subscribeToAuthChanges(callback) {
   let subscribed = true;
   const unsubscribe = onIdTokenChanged(auth, async user => {
     const allowed = user && (user.emailVerified || !user.providerData.some(p => p.providerId === 'password') || user.providerData.some(p => p.providerId === 'phone'));
-    if (allowed) await refreshAdminAccess(user);
     if (subscribed && auth.currentUser === user) callback(allowed ? user : null);
   });
   return () => {
@@ -69,7 +68,6 @@ export async function signInWithGooglePopup() {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   const result = await signInWithPopup(auth, provider);
-  await refreshAdminAccess(result.user);
   return result;
 }
 
@@ -100,7 +98,6 @@ async function requireVerifiedEmail(user) {
 export async function signInWithEmail(email, password) {
   const result = await signInWithEmailAndPassword(auth, (email || '').trim(), password);
   await requireVerifiedEmail(result.user);
-  await refreshAdminAccess(result.user);
   return result;
 }
 
@@ -466,45 +463,12 @@ export async function saveOldPhoneRequestToFirestore(requestData, currentUser) {
  * Used to recognize verified email-based administrators in the storefront.
  */
 const STORE_OWNER_EMAIL = 'skmobileshoppyandelectronics@gmail.com';
-export const AUTHORIZED_ADMIN_EMAILS = staging ? [STORE_OWNER_EMAIL] : [
-  STORE_OWNER_EMAIL,
-  'patelw401@gmail.com',
-  'admin@skmobile.com',
-  'admin.skmobile@gmail.com'
-];
+export const AUTHORIZED_ADMIN_EMAILS = [STORE_OWNER_EMAIL];
 
-/**
- * Check if a Firebase user is an authorized store administrator.
- */
-const adminUsers = new WeakSet();
-
-async function refreshAdminAccess(user) {
-  if (staging) return;
-  adminUsers.delete(user);
-  try {
-    const { claims } = await user.getIdTokenResult();
-    if (claims.admin === true) {
-      adminUsers.add(user);
-      return;
-    }
-    const ids = user.emailVerified && user.email ? [user.uid, user.email] : [user.uid];
-    for (const id of ids) {
-      const record = (await getDoc(doc(db, 'admins', id))).data();
-      if (record && record.active !== false &&
-          (record.isAdmin ?? ['admin', 'superadmin'].includes(record.role)) === true) {
-        adminUsers.add(user);
-        return;
-      }
-    }
-  } catch (error) {
-    console.warn('Could not check administrator access:', error);
-  }
-}
-
+// UI authorization mirrors the existing Firestore and Worker owner policy.
+// Never grant admin access based on an editable profile or client registry.
 export function isUserAdmin(user) {
-  if (staging) return user?.emailVerified === true && user.email === STORE_OWNER_EMAIL;
-  return Boolean(user && (adminUsers.has(user) ||
-    (user.emailVerified && AUTHORIZED_ADMIN_EMAILS.includes(user.email))));
+  return Boolean(user?.emailVerified === true && user.email === STORE_OWNER_EMAIL);
 }
 
 /**
