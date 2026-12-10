@@ -7,7 +7,7 @@ import AppDownloadSection from '../components/AppDownloadSection';
 const titles = { DEALS: "Today's Deals", BEST_SELLERS: 'Best Sellers', NEW_ARRIVALS: 'New Arrivals', UNDER_499: 'Under ₹499', UNDER_999: 'Under ₹999', RECENTLY_VIEWED: 'Recently Viewed' };
 const defaults = Object.keys(titles).map(kind => ({ id: kind, kind, enabled: true, limit: 6 }));
 const category = p => String(p.categorySlug || p.category || '').trim().toLowerCase().replace(/[_ ]+/g, '-');
-const eligible = p => p.active !== false && Number(p.price) > 0 && !/^(smartphones?|mobile-phones?|phones?|old-phones?|pre-owned|repair(-services)?|mobile-repair)$/.test(category(p));
+const eligible = p => p.active !== false && p.isActive !== false && Number.isSafeInteger(p.price) && p.price > 0 && !/^(smartphones?|mobile-phones?|phones?|old-phones?|pre-owned|repair(-services)?|mobile-repair)$/.test(category(p));
 const available = p => eligible(p) && p.inStock !== false && Number(p.stock) > 0;
 const millis = v => typeof v?.toMillis === 'function' ? v.toMillis() : Number(v) || 0;
 const isActive = (item, now) => (!item.startsAt || now >= Number(item.startsAt)) && (!item.endsAt || now < Number(item.endsAt));
@@ -70,14 +70,14 @@ export default function HomePage({setActivePage,setSelectedProduct,onSelectProdu
   const [recent,setRecent]=useState([]);
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{
-    const off1=onSnapshot(doc(db,'settings','home_sections'),s=>{
-      if(s.metadata.fromCache)return;
+    const off1=onSnapshot(doc(db,'settings','home_sections'),{includeMetadataChanges:true},s=>{
+      if(s.metadata.fromCache||s.metadata.hasPendingWrites)return;
       const d=s.data()||{}, saved=Array.isArray(d.sections)?d.sections.filter(x=>x&&typeof x.id==='string'):[];
       const distinct=[...new Map(saved.map(x=>[x.id,x])).values()];
       setConfig({sections:[...distinct,...defaults.filter(x=>!distinct.some(y=>y.id===x.id))],bestSellerIds:Array.isArray(d.bestSellerIds)?[...new Set(d.bestSellerIds)]:[]});
     },()=>{});
-    const off2=onSnapshot(doc(db,'settings','offer_banners'),s=>{
-      if(!s.metadata.fromCache)setBanners(Array.isArray(s.data()?.banners)?s.data().banners:[]);
+    const off2=onSnapshot(doc(db,'settings','offer_banners'),{includeMetadataChanges:true},s=>{
+      if(!s.metadata.fromCache&&!s.metadata.hasPendingWrites)setBanners(Array.isArray(s.data()?.banners)?s.data().banners:[]);
     },()=>{});
     let mounted=true;
     fetchCategoriesFromFirestore().then(r=>{if(mounted&&r.success)setCategories((r.data||[]).filter(c=>c.isActive));}).catch(()=>{});
