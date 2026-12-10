@@ -36,7 +36,7 @@ export default function NotificationCenter({notifications,onNavigate}){
     setBusy(true);setError('');
     try{
       if(!n.isRead)await Promise.all(n.refs.map(ref=>updateDoc(ref,{isRead:true})));
-      if(navigate&&['ORDER','REPAIR'].includes(n.type))onNavigate('my-orders');
+      if(navigate&&['ORDER','REPAIR'].includes(n.type))onNavigate(n.type==='REPAIR'?'my-repairs':'my-orders');
     }catch{setError('Unable to mark notification as read. Try again.');}
     finally{setBusy(false);}
   }
