@@ -1,0 +1,68 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {auth} from '../firebase';
+
+const config=import.meta.env;
+const production=auth.app.options.projectId==='gen-lang-client-0232823199';
+const staging=auth.app.options.projectId==='sk-mobile-staging';
+const enabled=production?config.VITE_RAZORPAY_LIVE_PILOT==='true':staging&&config.VITE_RAZORPAY_TEST_PILOT==='true';
+const endpoint=production?'https://sk-mobile-production.patelw401.workers.dev':'https://sk-mobile-shoppy-electronics.patelw401.workers.dev';
+const mode=production?'live':'test';
+const key=uid=>'skm-web-payment-'+mode+'-'+uid;
+const validId=id=>/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id||'');
+export function pendingPayment(uid){if(!uid)return null;try{const value=localStorage.getItem(key(uid));return validId(value)?value:value?'storage-error':null;}catch{return 'storage-error';}}
+async function call(uid,action,payload){
+ if(!enabled&&!['recover','verify'].includes(action))throw Error('Checkout not enabled.');
+ const user=auth.currentUser;if(!user||user.uid!==uid||!production&&!staging)throw Error('Sign in with the original account.');
+ const response=await fetch(endpoint+'/payments/'+mode+'/'+action,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await user.getIdToken()},body:JSON.stringify(payload)});
+ if(!response.ok)throw Error('Payment status unavailable. Recover the existing session before trying again.');
+ const result=await response.json();
+ if(auth.currentUser?.uid!==uid||!result?.data||result.data.testMode!==!production)throw Error('Payment environment or account changed.');
+ return result.data;
+}
+let scriptPromise;
+function loadGateway(){
+ if(window.Razorpay)return Promise.resolve();
+ if(!scriptPromise)scriptPromise=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://checkout.razorpay.com/v1/checkout.js';s.async=true;s.onload=()=>window.Razorpay?resolve():reject(Error('Checkout unavailable'));s.onerror=()=>{scriptPromise=null;s.remove();reject(Error('Checkout could not load'));};document.head.append(s);});
+ return scriptPromise;
+}
+export default function RazorpayPilot({uid,prepare,onPending,onComplete}){
+ const [available,setAvailable]=useState(false),[pending,setPending]=useState(()=>pendingPayment(uid)),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const lock=useRef(false);
+ useEffect(()=>{let alive=true;setAvailable(false);setPending(pendingPayment(uid));if(uid&&enabled)call(uid,'availability',{}).then(d=>{if(alive)setAvailable(d.checkoutEnabled===true);}).catch(()=>{});return()=>{alive=false;};},[uid]);
+ useEffect(()=>{onPending?.(!!pending);},[pending,onPending]);
+ function save(id){localStorage.setItem(key(uid),id);if(localStorage.getItem(key(uid))!==id)throw Error('Cannot securely retain payment session.');setPending(id);onPending?.(true);}
+ async function finish(result,id){
+  if(result.sessionId!==id)throw Error('Session mismatch.');
+  if(result.status==='fulfilled'&&typeof result.orderId==='string'&&result.orderId){if(pendingPayment(uid)===id)localStorage.removeItem(key(uid));setPending(null);onPending?.(false);setMessage('Payment and order verified: '+result.orderId);onComplete?.(result.orderId);}
+  else setMessage('Payment session '+id+' · '+String(result.status||'unresolved')+'. Do not pay again. Contact the shop if recovery cannot resolve it.');
+ }
+ async function recover(){if(lock.current)return;const id=pendingPayment(uid);if(!validId(id)){setMessage('Payment storage unavailable. Contact the shop before making another payment.');return;}lock.current=true;setBusy(true);try{await finish(await call(uid,'recover',{sessionId:id}),id);}catch(e){setMessage(e.message);}finally{setBusy(false);lock.current=false;}}
+ async function start(){
+  if(lock.current||!available||!uid)return;
+  lock.current=true;setBusy(true);setMessage('');
+  try{
+   if(pendingPayment(uid))throw Error('Recover the existing payment first.');
+   const payload=prepare?.();if(!payload)return;
+   if(!Number.isSafeInteger(payload.total)||payload.total<1||production&&payload.total>10)throw Error('Live pilot is limited to ₹1–₹10.');
+   if(!navigator.locks?.request)throw Error('Use a browser supporting secure checkout locking.');
+   await loadGateway();
+   await navigator.locks.request(key(uid),{ifAvailable:true},async l=>{
+    if(!l||pendingPayment(uid))throw Error('An existing checkout must be recovered first.');
+    const id=crypto.randomUUID();save(id);
+    const s=await call(uid,'start',{...payload,sessionId:id});
+    if(s.sessionId!==id||s.status!=='ready'||s.amountPaise!==payload.total*100||s.currency!=='INR'||!/^order_[A-Za-z0-9]+$/.test(s.gatewayOrderId||'')||!(production?/^rzp_live_[A-Za-z0-9]+$/:/^rzp_test_[A-Za-z0-9]+$/).test(s.clientKeyId||''))throw Error('Server quote changed or checkout not ready. Recover this session.');
+    await new Promise(resolve=>{
+      let handling=false,done=false;
+      const end=()=>{if(!done){done=true;resolve();}};
+      const rz=new window.Razorpay({key:s.clientKeyId,amount:s.amountPaise,currency:'INR',order_id:s.gatewayOrderId,name:'SK Mobile Shoppy & Electronics',
+       handler:async r=>{if(handling||done)return;handling=true;try{if(r.razorpay_order_id!==s.gatewayOrderId)throw Error('Gateway order mismatch. Recover session.');await finish(await call(uid,'verify',{sessionId:id,paymentId:r.razorpay_payment_id,signature:r.razorpay_signature}),id);}catch(e){setMessage(e.message);}finally{end();}},
+       modal:{ondismiss:()=>{if(!handling){setMessage('Checkout closed. Recover the existing session before paying again.');end();}}}});
+      rz.on('payment.failed',()=>{setMessage('Payment not confirmed. Close checkout and recover the session.');});
+      try{rz.open();}catch(e){setMessage('Checkout did not open. Recover the session.');end();}
+    });
+   });
+  }catch(e){setMessage(e.message||'Payment incomplete. Recover before trying again.');}finally{setBusy(false);lock.current=false;}
+ }
+ if(!uid)return null;
+ return <section className="border border-[#333] rounded-xl p-4 space-y-2"><h3 className="font-bold">Razorpay Online Payment</h3>{pending?<><p className="text-xs text-amber-300">An existing payment needs reconciliation. Do not place another order for these items.</p><button type="button" className="outline-gold-btn" disabled={busy||!validId(pending)} onClick={recover}>Recover payment</button></>:available?<button type="button" className="gold-btn" disabled={busy} onClick={start}>{busy?'Processing…':production?'Pay online — approved pilot only':'Test online payment'}</button>:<p className="text-xs text-gray-400">Online payment currently unavailable. Use an available offline payment option.</p>}{message&&<p role="status" className="text-xs">{message}</p>}</section>;
+}
