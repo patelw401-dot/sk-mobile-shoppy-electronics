@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import ProductReviews from './ProductReviews';
 import { 
   X, 
   Star, 
@@ -494,7 +495,7 @@ export default function ProductDetailsModal({
             </div>
           )}
 
-          {/* No fabricated review entries. Approved review integration is a separate step. */}
+          <ProductReviews key={product.id} product={product} />
           {/* 16. Related Products */}
           {relatedProducts.length > 0 && (
             <div className="space-y-3 pt-2">
