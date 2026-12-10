@@ -43,13 +43,13 @@ function CustomerOrderItemThumbnail({ src, alt }) {
   );
 }
 
-export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, shopInfo = DEFAULT_SHOP_INFO, products = [] }) {
+export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, shopInfo = DEFAULT_SHOP_INFO, products = [], initialTab = 'orders' }) {
   const info = formatShopInfo(shopInfo);
   const [orders, setOrders] = useState([]);
   const [repairs, setRepairs] = useState([]);
   const [repairError,setRepairError]=useState(false);
   const [repairLoading,setRepairLoading]=useState(true);
-  const [historyTab,setHistoryTab]=useState('orders');
+  const [historyTab,setHistoryTab]=useState(initialTab);
   const [refreshKey,setRefreshKey]=useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -112,10 +112,10 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
       case 'Preparing':
       case 'Packed':
       case 'Processing':
-        return <span className="px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-bold border border-purple-500/30 text-[11px]">Processing</span>;
+        return <span className="px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-bold border border-purple-500/30 text-[11px]" >{status === 'Processing' ? 'Processing' : status}</span>;
       case 'Out for Delivery':
       case 'Shipped':
-        return <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30 text-[11px]">Out for Delivery</span>;
+        return <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30 text-[11px]" >{status}</span>;
       case 'Delivered':
         return <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30 text-[11px]">Delivered</span>;
       case 'Cancelled':
@@ -169,7 +169,7 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
         <div className="flex items-center gap-3">
           <button
             onClick={loadOrders}
-            disabled={isLoading}
+            disabled={historyTab==='repairs'?repairLoading:isLoading}
             className="py-2 px-3 rounded-xl bg-[#1C1C1C] hover:bg-[#262626] border border-[#333333] text-xs font-semibold text-gray-300 hover:text-white transition flex items-center gap-1.5"
           >
             <RefreshCw size={13} className={isLoading ? 'animate-spin text-[#D4AF37]' : ''} />
