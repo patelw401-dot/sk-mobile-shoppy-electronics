@@ -6,6 +6,7 @@ import PolicyPage,{policyPages} from './pages/PolicyPage';
 const policyFromHash=()=>policyPages.map(([id])=>id).find(id=>window.location.hash==='#policy-'+id);
 import Toast from './components/Toast';
 import ProductDetailsModal from './components/ProductDetailsModal';
+import {ApprovedReviewProvider} from './components/ApprovedReviews';
 import {
   subscribeToAuthChanges,
   fetchFirestoreProducts,
@@ -31,7 +32,8 @@ const MyOrdersPage = lazy(() => import('./pages/MyOrdersPage'));
 const ReelsPage = lazy(() => import('./pages/ReelsPage'));
 const AppDownloadPage = lazy(() => import('./pages/AppDownloadPage'));
 
-export default function App() {
+export default function App(){return <ApprovedReviewProvider><Storefront/></ApprovedReviewProvider>;}
+function Storefront() {
   const [activePage, setActivePage] = useState(()=>policyFromHash()?'policy-'+policyFromHash():'home');
   useEffect(()=>{const handle=()=>{const id=policyFromHash();if(id)setActivePage('policy-'+id);};window.addEventListener('hashchange',handle);return()=>window.removeEventListener('hashchange',handle);},[]);
   useEffect(()=>{if(!activePage.startsWith('policy-')&&policyFromHash())window.history.replaceState(null,'',window.location.pathname+window.location.search);},[activePage]);
@@ -396,7 +398,8 @@ export default function App() {
       {/* Universal Product Details Modal (16-point feature set for EVERY product category) */}
       {selectedProductForDetails && (
         <ProductDetailsModal
-          product={selectedProductForDetails}
+          key={selectedProductForDetails.id}
+          product={allStoreProducts.find(p=>p.id===selectedProductForDetails.id)||selectedProductForDetails}
           onClose={() => setSelectedProductForDetails(null)}
           onAddToCart={handleAddToCart}
           onBuyNow={handleBuyNow}
