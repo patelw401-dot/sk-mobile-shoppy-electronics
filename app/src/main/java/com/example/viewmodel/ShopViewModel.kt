@@ -70,6 +70,8 @@ data class ShopUiState(
     val currentScreen: AppScreen = AppScreen.HOME,
     val screenStack: List<AppScreen> = listOf(AppScreen.HOME),
     val products: List<Product> = emptyList(),
+    val catalogueLoading: Boolean = true,
+    val catalogueError: String? = null,
     val repairServices: List<RepairService> = MockData.repairServices,
     val shopInfo: ShopSettings = ShopSettings(),
     val reviews: List<CustomerReview> = MockData.customerReviews,
@@ -189,6 +191,29 @@ class ShopViewModel(
     private val _uiState = MutableStateFlow(ShopUiState())
     val uiState: StateFlow<ShopUiState> = _uiState.asStateFlow()
 
+    private var catalogueJob: kotlinx.coroutines.Job? = null
+
+    fun refreshCatalogue(retry: Boolean = true) {
+        if (catalogueJob?.isActive == true) return
+        catalogueJob = viewModelScope.launch {
+            _uiState.update { it.copy(catalogueLoading = true, catalogueError = null) }
+            try {
+                val loaded = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                    if (retry) dataService.retryCatalogue() else dataService.getProducts()
+                }
+                if (loaded == null && _uiState.value.products.isEmpty()) {
+                    _uiState.update { it.copy(catalogueError = "Catalogue sync timed out. Check connection and retry.") }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                Log.w("ShopViewModel", "Catalogue refresh failed", e)
+                _uiState.update { it.copy(catalogueError = "Unable to load products. Retry catalogue sync.") }
+            } finally {
+                _uiState.update { it.copy(catalogueLoading = false) }
+            }
+        }
+    }
+
     private var notifsJob: kotlinx.coroutines.Job? = null
     private var customerOrdersJob: kotlinx.coroutines.Job? = null
     private val notifiedTransitions = mutableSetOf<String>()
@@ -264,9 +289,16 @@ class ShopViewModel(
         // Collect products continuously from DataService (reflects admin changes in real time)
         viewModelScope.launch {
             dataService.observeProducts().collect { products ->
-                _uiState.update { it.copy(products = products) }
+                _uiState.update { it.copy(products = products, catalogueLoading = if (products.isNotEmpty()) false else it.catalogueLoading) }
             }
         }
+
+        viewModelScope.launch {
+            dataService.observeCatalogueError().collect { error ->
+                _uiState.update { it.copy(catalogueError = error) }
+            }
+        }
+        refreshCatalogue(retry = false)
 
         // Collect published reels continuously from DataService
         viewModelScope.launch {
