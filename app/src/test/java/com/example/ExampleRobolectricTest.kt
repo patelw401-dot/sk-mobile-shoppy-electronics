@@ -64,11 +64,14 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `verify authorized admin allowlist contains required owners and user`() {
-    val allowlist = com.example.admin.auth.AdminAuthService.AUTHORIZED_ADMIN_GMAILS
-    assertTrue("Store owner email must be authorized", allowlist.contains("skmobileshoppyandelectronics@gmail.com"))
-    assertTrue("Admin user email must be authorized", allowlist.contains("patelw401@gmail.com"))
-    assertFalse("Arbitrary customer accounts must be rejected", allowlist.contains("random.customer@gmail.com"))
+  fun `verify admin visibility matches current verified owner backend rule`() {
+    val service = com.example.admin.auth.AdminAuthService
+    assertTrue(service.canOpenAdmin("skmobileshoppyandelectronics@gmail.com", true))
+    assertFalse(service.canOpenAdmin("skmobileshoppyandelectronics@gmail.com", false))
+    assertFalse(service.canOpenAdmin("patelw401@gmail.com", true))
+    assertFalse(service.canOpenAdmin("random.customer@gmail.com", true))
+    assertFalse(service.canOpenAdmin(null, false))
+    assertEquals(setOf(service.STORE_OWNER_EMAIL), service.AUTHORIZED_ADMIN_GMAILS)
   }
 
   @Test
@@ -406,4 +409,3 @@ class ExampleRobolectricTest {
     assertEquals("iPhone 13", stored?.model)
   }
 }
-

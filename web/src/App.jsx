@@ -9,6 +9,7 @@ import ProductDetailsModal from './components/ProductDetailsModal';
 import {ApprovedReviewProvider} from './components/ApprovedReviews';
 import {
   subscribeToAuthChanges,
+  isUserAdmin,
   fetchFirestoreProducts,
   subscribeToFirestoreProducts,
   DEFAULT_REPAIR_PRICING,
@@ -42,6 +43,8 @@ function Storefront() {
   const [currentUser, setCurrentUser] = useState(null);
   const notifications = useCustomerNotifications(currentUser?.uid);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const canOpenAdmin = !isAuthLoading && isUserAdmin(currentUser);
+  useEffect(()=>{if(!isAuthLoading && activePage==='admin' && !canOpenAdmin)setActivePage('home');},[activePage,isAuthLoading,canOpenAdmin]);
   const [selectedProductForDetails, setSelectedProductForDetails] = useState(null);
   const [allStoreProducts, setAllStoreProducts] = useState([]);
   const [repairServices, setRepairServices] = useState(DEFAULT_REPAIR_PRICING);
@@ -339,8 +342,9 @@ function Storefront() {
           />
         );
       case 'admin':
+        if (!canOpenAdmin) return <section className="container py-8" role="status">{isAuthLoading?'Loading account…':'Return to the store.'}<button className="gold-btn ml-3" onClick={()=>setActivePage('home')}>Home</button></section>;
         return (
-          <AdminDashboardPage 
+          <AdminDashboardPage key={currentUser.uid}
             currentUser={currentUser} 
             setActivePage={setActivePage} 
             onShowToast={showToast}
@@ -393,7 +397,7 @@ function Storefront() {
       </main>
 
       {/* Footer */}
-      <Footer setActivePage={setActivePage} shopInfo={shopInfo} />
+      <Footer setActivePage={setActivePage} shopInfo={shopInfo} currentUser={currentUser} />
 
       {/* Universal Product Details Modal (16-point feature set for EVERY product category) */}
       {selectedProductForDetails && (

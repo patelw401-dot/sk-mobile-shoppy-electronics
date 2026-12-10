@@ -28,12 +28,11 @@ object AdminAuthService {
      * Explicit authorized administrator Gmail allowlist (Phase 11 Requirement 4).
      * Normal customer Google logins outside this list or Firestore /admins registry will NEVER receive admin access.
      */
-    val AUTHORIZED_ADMIN_GMAILS = setOf(
-        "skmobileshoppyandelectronics@gmail.com",
-        "patelw401@gmail.com",
-        "admin@skmobile.com",
-        "admin.skmobile@gmail.com"
-    )
+    const val STORE_OWNER_EMAIL = "skmobileshoppyandelectronics@gmail.com"
+    val AUTHORIZED_ADMIN_GMAILS = setOf(STORE_OWNER_EMAIL)
+
+    fun canOpenAdmin(email: String?, verified: Boolean): Boolean =
+        verified && email == STORE_OWNER_EMAIL
 
     /**
      * Programmatically extract the running application's exact APK signing certificate SHA-1.
@@ -197,87 +196,7 @@ object AdminAuthService {
         }
     }
 
-    /**
-     * Server-side Authorization Check (Phase 6 Audit):
-     *
-     * Authenticated customers must NEVER automatically receive admin privileges.
-     * Admin access is strictly determined by verified server-side credentials:
-     * 1. Firebase Authentication custom claims ("admin" == true)
-     * 2. Server-side Cloud Firestore /admins collection document matching UID or Email
-     *
-     * No client-side self-promotion or automatic email-string grant is permitted.
-     */
-    suspend fun verifyAdminAuthorization(user: FirebaseUser, context: Context? = null): Boolean {
-        try {
-            val userEmail = user.email?.trim()?.lowercase()
-            val userUid = user.uid
-
-            // 1. Check explicit authorized Gmail allowlist (Phase 11 Requirement 4)
-            if (user.isEmailVerified && !userEmail.isNullOrBlank() && AUTHORIZED_ADMIN_GMAILS.contains(userEmail)) {
-                Log.i(TAG, "Admin confirmed via authorized Gmail allowlist: $userEmail")
-                return true
-            }
-
-            // 2. Check Firebase ID Token custom claims (set via Firebase Admin SDK / Cloud Functions)
-            try {
-                val tokenResult = user.getIdToken(false).await()
-                val claims = tokenResult.claims
-                if (claims["admin"] == true) {
-                    Log.i(TAG, "Admin confirmed via Firebase ID Token custom claim for UID: $userUid")
-                    return true
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not check ID token claims: ${e.message}")
-            }
-
-            // 2. Query Cloud Firestore /admins collection on the backend
-            val firestore = if (context != null) {
-                FirebaseConfig.getFirestore(context)
-            } else {
-                val app = com.google.firebase.FirebaseApp.getInstance()
-                FirebaseConfig.databaseFor(app, "ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87")
-            }
-
-            // Check document /admins/{userUid}
-            try {
-                val uidDoc = firestore.collection(COLLECTION_ADMINS).document(userUid).get().await()
-                if (uidDoc.exists()) {
-                    val role = uidDoc.getString("role").orEmpty().lowercase()
-                    val isAdmin = uidDoc.getBoolean("isAdmin") ?: (role == "admin" || role == "superadmin")
-                    val isActive = uidDoc.getBoolean("active") ?: true
-                    if (isAdmin && isActive) {
-                        Log.i(TAG, "Admin confirmed via /admins/$userUid")
-                        return true
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed reading /admins/$userUid: ${e.message}")
-            }
-
-            // Check document /admins/{userEmail}
-            if (user.isEmailVerified && !userEmail.isNullOrBlank()) {
-                try {
-                    val emailDoc = firestore.collection(COLLECTION_ADMINS).document(userEmail).get().await()
-                    if (emailDoc.exists()) {
-                        val role = emailDoc.getString("role").orEmpty().lowercase()
-                        val isAdmin = emailDoc.getBoolean("isAdmin") ?: (role == "admin" || role == "superadmin")
-                        val isActive = emailDoc.getBoolean("active") ?: true
-                        if (isAdmin && isActive) {
-                            Log.i(TAG, "Admin confirmed via /admins/$userEmail")
-                            return true
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed reading /admins/$userEmail: ${e.message}")
-                }
-            }
-
-            // If neither matched, the authenticated account is a regular customer
-            Log.w(TAG, "Authorization denied: $userEmail (UID: $userUid) is not an authorized administrator.")
-            return false
-        } catch (e: Exception) {
-            Log.e(TAG, "Error evaluating admin authorization", e)
-            return false
-        }
-    }
+    /** UI authorization mirrors existing Firestore and Worker owner policy. */
+    suspend fun verifyAdminAuthorization(user: FirebaseUser, context: Context? = null): Boolean =
+        canOpenAdmin(user.email, user.isEmailVerified)
 }

@@ -1,6 +1,6 @@
 import React from 'react';
 import {policyPages} from '../pages/PolicyPage';
-import { DEFAULT_SHOP_INFO, formatShopInfo } from '../firebase';
+import { DEFAULT_SHOP_INFO, formatShopInfo, isUserAdmin } from '../firebase';
 import { 
   MapPin, 
   Phone, 
@@ -16,7 +16,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 
-export default function Footer({ setActivePage, shopInfo = DEFAULT_SHOP_INFO }) {
+export default function Footer({ setActivePage, shopInfo = DEFAULT_SHOP_INFO, currentUser }) {
   const info = formatShopInfo(shopInfo);
   const handleNav = (page) => {
     setActivePage(page);
@@ -99,12 +99,12 @@ export default function Footer({ setActivePage, shopInfo = DEFAULT_SHOP_INFO }) 
                   Store Location & Directions
                 </button>
               </li>
-              <li className="pt-1 border-t border-[#1C1C1C]">
+              {isUserAdmin(currentUser) && <li className="pt-1 border-t border-[#1C1C1C]">
                 <button onClick={() => handleNav('admin')} className="text-amber-400 hover:text-[#D4AF37] transition flex items-center gap-1 font-semibold">
                   <ShieldCheck size={12} className="text-[#D4AF37]" />
-                  Store Admin Portal
+                  Admin Dashboard
                 </button>
-              </li>
+              </li>}
             </ul>
           </div>
 
@@ -200,14 +200,14 @@ export default function Footer({ setActivePage, shopInfo = DEFAULT_SHOP_INFO }) 
         <div className="pt-6 border-t border-[#1C1C1C] flex flex-col sm:flex-row items-center justify-between text-[11px] text-gray-500 gap-3">
           <p>© {new Date().getFullYear()} {info.shopName} • All Rights Reserved.</p>
           <div className="flex items-center gap-3">
-            <button
+            {isUserAdmin(currentUser) && <><button
               onClick={() => handleNav('admin')}
               className="text-gray-400 hover:text-[#D4AF37] transition flex items-center gap-1 font-semibold"
             >
               <Lock size={11} className="text-[#D4AF37]" />
-              <span>Admin Portal</span>
+              <span>Admin Dashboard</span>
             </button>
-            <span className="text-gray-600">|</span>
+            <span className="text-gray-600">|</span></>}
             <p className="text-gray-400">
               {info.shortLocationLabel}
             </p>

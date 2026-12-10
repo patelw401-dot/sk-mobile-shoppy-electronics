@@ -37,6 +37,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import com.example.admin.auth.AdminAuthService
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.admin.ui.AdminDashboardLayout
-import com.example.admin.ui.AdminLoginScreen
 import com.example.admin.viewmodel.AdminViewModel
 import com.example.data.service.DataServiceLocator
 import com.example.data.storage.LocalStorageManager
@@ -347,6 +348,17 @@ private fun SKMobileMainContent(
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val sessionAuth = remember { runCatching { com.example.data.firebase.FirebaseConfig.getAuth() }.getOrNull() }
+    var ownerUid by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(sessionAuth) {
+        val listener = com.google.firebase.auth.FirebaseAuth.IdTokenListener { auth ->
+            val user = auth.currentUser
+            ownerUid = user?.takeIf { AdminAuthService.canOpenAdmin(it.email, it.isEmailVerified) }?.uid
+        }
+        sessionAuth?.addIdTokenListener(listener)
+        onDispose { sessionAuth?.removeIdTokenListener(listener) }
+    }
+    val canOpenAdmin = ownerUid != null && ownerUid == sessionAuth?.currentUser?.uid && AdminAuthService.canOpenAdmin(sessionAuth?.currentUser?.email, sessionAuth?.currentUser?.isEmailVerified == true)
     var updateDismissed by rememberSaveable { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
 
@@ -377,41 +389,25 @@ private fun SKMobileMainContent(
         }
     }
 
-    // Automatically navigate to Admin Dashboard when authenticated as an authorized administrator
+    // Admin screen is never mounted for guests or customers. Legacy navigation
+    // targets are redirected without opening a second login screen.
     if (currentScreen == AppScreen.ADMIN_LOGIN || currentScreen == AppScreen.ADMIN_DASHBOARD) {
-        val activeAdminViewModel: AdminViewModel = adminViewModel ?: viewModel()
-        val adminUiState by activeAdminViewModel.uiState.collectAsState()
-        LaunchedEffect(currentScreen, adminUiState.isAuthenticated) {
-            if (currentScreen == AppScreen.ADMIN_LOGIN && adminUiState.isAuthenticated) {
-                shopViewModel.navigateTo(AppScreen.ADMIN_DASHBOARD)
+        LaunchedEffect(currentScreen, canOpenAdmin) {
+            if (!canOpenAdmin) shopViewModel.navigateTo(AppScreen.HOME)
+            else if (currentScreen == AppScreen.ADMIN_LOGIN) shopViewModel.navigateTo(AppScreen.ADMIN_DASHBOARD)
+        }
+        if (canOpenAdmin && currentScreen == AppScreen.ADMIN_DASHBOARD) {
+            val activeAdminViewModel: AdminViewModel = adminViewModel ?: viewModel(key = "admin-${ownerUid}")
+            val adminUiState by activeAdminViewModel.uiState.collectAsState()
+            if (adminUiState.isAuthenticated) {
+                AdminDashboardLayout(
+                    adminViewModel = activeAdminViewModel,
+                    uiState = adminUiState,
+                    onReturnToStore = { shopViewModel.navigateTo(AppScreen.HOME) }
+                )
             }
         }
-        if (currentScreen == AppScreen.ADMIN_DASHBOARD) {
-        AdminDashboardLayout(
-            adminViewModel = activeAdminViewModel,
-            uiState = adminUiState,
-            onReturnToStore = { shopViewModel.navigateTo(AppScreen.HOME) }
-        )
         return
-    }
-
-    if (currentScreen == AppScreen.ADMIN_LOGIN) {
-        AdminLoginScreen(
-            onLoginSuccess = { shopViewModel.navigateTo(AppScreen.ADMIN_DASHBOARD) },
-            onBackToStore = { shopViewModel.navigateTo(AppScreen.HOME) },
-            onGoogleSignIn = { idToken, onComplete ->
-                activeAdminViewModel.signInWithGoogleToken(idToken, onComplete)
-            },
-            onGoogleSignInProvider = { activity, onComplete ->
-                activeAdminViewModel.signInWithGoogleProvider(activity, onComplete)
-            },
-            onEmailPasswordSignIn = { email, password, onComplete ->
-                activeAdminViewModel.signInWithEmailPassword(email, password, onComplete)
-            }
-        )
-        return
-    }
-
     }
 
     ModalNavigationDrawer(
@@ -419,6 +415,7 @@ private fun SKMobileMainContent(
         drawerContent = {
             MobileMenuDrawerSheet(
                 currentScreen = currentScreen,
+                canOpenAdmin = canOpenAdmin,
                 cartCount = shopUiState.cartItemCount,
                 userName = shopUiState.userName,
                 unreadNotificationCount = shopUiState.unreadNotificationCount,
@@ -763,6 +760,7 @@ private fun SKMobileMainContent(
     if (shopUiState.isLoginSheetVisible) {
         ProfileSheet(
             uiState = shopUiState,
+            canOpenAdmin = canOpenAdmin,
             onGoogleSignIn = { idToken, onComplete ->
                 shopViewModel.signInCustomerWithGoogle(idToken) { success, error ->
                     onComplete(success, error)
@@ -816,7 +814,7 @@ private fun SKMobileMainContent(
             },
             onOpenAdmin = {
                 shopViewModel.setLoginSheetVisible(false)
-                shopViewModel.navigateTo(AppScreen.ADMIN_LOGIN)
+                if (canOpenAdmin) shopViewModel.navigateTo(AppScreen.ADMIN_DASHBOARD)
             },
             onDismiss = { shopViewModel.setLoginSheetVisible(false) }
         )

@@ -65,7 +65,8 @@ fun MobileMenuDrawerSheet(
     onNavigate: (AppScreen) -> Unit,
     onProfileClick: () -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    canOpenAdmin: Boolean = false
 ) {
     ModalDrawerSheet(
         modifier = modifier
@@ -194,9 +195,8 @@ fun MobileMenuDrawerSheet(
                 NavigationItem("Sell Your Old Phone", Icons.Default.SwapHoriz, AppScreen.SELL_OLD_PHONE),
                 NavigationItem("Notification Center", Icons.Default.Notifications, AppScreen.NOTIFICATIONS, hasBadge = true),
                 NavigationItem("Shopping Cart", Icons.Default.ShoppingCart, AppScreen.CART, hasBadge = true),
-                NavigationItem("Contact & Store Info", Icons.Default.LocationOn, AppScreen.CONTACT),
-                NavigationItem("Store Admin Portal", Icons.Default.AdminPanelSettings, AppScreen.ADMIN_LOGIN)
-            )
+                NavigationItem("Contact & Store Info", Icons.Default.LocationOn, AppScreen.CONTACT)
+            ) + if (canOpenAdmin) listOf(NavigationItem("Admin Dashboard", Icons.Default.AdminPanelSettings, AppScreen.ADMIN_DASHBOARD)) else emptyList()
 
             Column(
                 modifier = Modifier
