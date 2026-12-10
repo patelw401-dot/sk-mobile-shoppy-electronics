@@ -22,7 +22,7 @@ export function stagingConfig(env) {
 }
 
 export async function sendStagingOrder(name, payload, auth, send = fetch) {
-  const routes = { createStoreOrder: '/orders', cancelStoreOrder: '/orders/cancel', updateStoreOrderStatus: '/orders/status', createRepair: '/repairs', updateRepairStatus: '/repairs/status' };
+  const routes = { createStoreOrder: '/orders', createOfferOrder: '/orders/offer', cancelStoreOrder: '/orders/cancel', updateStoreOrderStatus: '/orders/status', createRepair: '/repairs', updateRepairStatus: '/repairs/status' };
   if (!Object.hasOwn(routes, name)) throw new Error('Unknown order operation.');
   if (auth.app.options.projectId !== 'sk-mobile-staging') throw new Error('Staging authentication required.');
   const user = auth.currentUser;
