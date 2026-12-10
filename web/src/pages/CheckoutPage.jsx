@@ -41,7 +41,7 @@ export default function CheckoutPage({
     city: 'Udgir',
     state: 'Maharashtra',
     pincode: info.pincode || '413517',
-    deliveryType: 'Store Pickup (Udgir Showroom)',
+    deliveryType: 'Standard Free Delivery in Udgir',
     paymentMethod: 'Cash on Delivery (COD)',
     notes: ''
   });
@@ -509,52 +509,8 @@ export default function CheckoutPage({
                 <span>Fulfillment Method</span>
               </h2>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label 
-                  className={`p-4 rounded-xl border cursor-pointer transition flex items-start gap-3 ${
-                    formData.deliveryType.includes('Store Pickup') 
-                      ? 'border-[#D4AF37] bg-[#D4AF37]/10' 
-                      : 'border-[#2E2E2E] bg-[#0E0E0E] hover:border-gray-500'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="deliveryType"
-                    value="Store Pickup (Udgir Showroom)"
-                    checked={formData.deliveryType.includes('Store Pickup')}
-                    onChange={handleInputChange}
-                    className="mt-0.5 accent-[#D4AF37]"
-                  />
-                  <div>
-                    <strong className="text-xs font-bold text-white block">Local Store Pickup (Free)</strong>
-                    <p className="text-[11px] text-gray-400 mt-0.5">
-                      Pickup instantly at {info.shopName}, {info.fullAddress}.
-                    </p>
-                  </div>
-                </label>
-
-                <label 
-                  className={`p-4 rounded-xl border cursor-pointer transition flex items-start gap-3 ${
-                    formData.deliveryType.includes('Doorstep') 
-                      ? 'border-[#D4AF37] bg-[#D4AF37]/10' 
-                      : 'border-[#2E2E2E] bg-[#0E0E0E] hover:border-gray-500'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="deliveryType"
-                    value="Udgir Doorstep Delivery"
-                    checked={formData.deliveryType.includes('Doorstep')}
-                    onChange={handleInputChange}
-                    className="mt-0.5 accent-[#D4AF37]"
-                  />
-                  <div>
-                    <strong className="text-xs font-bold text-white block">Udgir Doorstep Delivery (currently free)</strong>
-                    <p className="text-[11px] text-gray-400 mt-0.5">
-                      Delivery timing confirmed by the shop.
-                    </p>
-                  </div>
-                </label>
+              <div className="grid grid-cols-1 gap-3">
+                {['Standard Free Delivery in Udgir','Express 2-Hour Delivery in Udgir','Store Pickup at '+info.shopName].map(option=><label key={option} className={'flex gap-3 p-4 rounded-xl border '+(formData.deliveryType===option?'border-[#D4AF37]':'border-[#333]')}><input type="radio" name="deliveryType" value={option} checked={formData.deliveryType===option} onChange={handleInputChange}/><span>{option}<span className="block text-xs text-gray-400">Current delivery fee ₹0; availability and timing confirmed by shop.</span></span></label>)}
               </div>
             </div>
 
