@@ -114,6 +114,11 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
             try {
                 val available = testClient.call("availability", JSONObject())
                 check(available.has("testMode") && available.optBoolean("testMode") == testClient.testMode && available.optBoolean("checkoutEnabled")) { "Online checkout is not enabled." }
+                val existing = testClient.discoverPending()
+                if (existing != null && testClient.pendingId() == existing) {
+                    val recovered = testClient.call("recover", JSONObject().put("sessionId", existing))
+                    if (recovered.optString("status") != "ready") { showTestResult(existing, recovered); return@launch }
+                }
                 val id = testClient.sessionFor(payload)
                 val user = checkNotNull(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser).uid
                 val result = testClient.call("start", JSONObject(payload.toString()).put("sessionId", id))
@@ -153,8 +158,8 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         testPaymentBusy = true
         lifecycleScope.launch {
             try {
-                val id = testClient.pendingId()
-                if (id == null) testNotice("Test payment", "No pending test checkout on this account and device.")
+                val id = testClient.discoverPending()
+                if (id == null) testNotice("Payment recovery", "No pending checkout on this account.")
                 else showTestResult(id, testClient.call("recover", JSONObject().put("sessionId", id)))
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { testNotice("Recovery incomplete", "Check connection and configuration. Do not create a second payment.") }
