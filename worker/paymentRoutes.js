@@ -1,11 +1,11 @@
 import {isTestPayment,assertRazorpayTestConfig} from "./razorpay.js";
-import {startPaymentSession,recordCapturedPayment,fulfillCapturedTestOrder} from "./paymentSessions.js";
+import {startPaymentSession,recordCapturedPayment,fulfillCapturedTestOrder,pendingPaymentSession} from "./paymentSessions.js";
 import {recoverTestPayment,handleTestWebhook,verifyWebhookSignature} from "./paymentRecovery.js";
 import {requestTestRefund,recoverTestRefund} from "./paymentRefunds.js";
 import {verifyFirebaseToken} from "./auth.js";
 import {firestore} from "./firestore.js";
 import {isStoreOwner} from "./orders.js";
-export const paymentPaths=["/payments/test/start","/payments/test/verify","/payments/test/recover","/payments/test/refund","/payments/test/refund-status","/payments/test/webhook","/payments/live/start","/payments/live/verify","/payments/live/recover","/payments/live/refund","/payments/live/refund-status","/payments/live/webhook","/payments/test/availability","/payments/live/availability"];
+export const paymentPaths=["/payments/test/start","/payments/test/verify","/payments/test/recover","/payments/test/refund","/payments/test/refund-status","/payments/test/webhook","/payments/live/start","/payments/live/verify","/payments/live/recover","/payments/live/refund","/payments/live/refund-status","/payments/live/webhook","/payments/test/availability","/payments/live/availability","/payments/live/pending","/payments/test/pending"];
 async function readLimited(request){
  const reader=request.body?.getReader();
  if(!reader)throw new Error("Missing request body");
@@ -33,7 +33,8 @@ export async function paymentRoute(request,env,reply,deps={}){
  let input;try{input=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await readLimited(request)));if(!input||typeof input!=="object"||Array.isArray(input))throw new Error("Invalid input");}catch{return reply({error:"Invalid request body"},400);}
  try{
   const db=await openDb(env);let data;
-  if(path.endsWith("/start"))data=await startPaymentSession(db,env,claims.sub,input);
+  if(path.endsWith("/pending"))data=await pendingPaymentSession(db,env,claims.sub);
+  else if(path.endsWith("/start"))data=await startPaymentSession(db,env,claims.sub,input);
   else if(path.endsWith("/verify")){await recordCapturedPayment(db,env,claims.sub,input);data=await fulfillCapturedTestOrder(db,env,claims.sub,input);}
   else if(path.endsWith("/recover"))data=await recoverTestPayment(db,env,claims.sub,input.sessionId);
   else if(path.endsWith("/refund"))data=await requestTestRefund(db,env,claims,input.sessionId);
