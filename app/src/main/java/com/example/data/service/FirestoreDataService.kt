@@ -410,7 +410,7 @@ class FirestoreDataService(
                     Log.w(TAG, "Products listener failed", error)
                     return@addSnapshotListener
                 }
-                if (snapshot != null && !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites) {
+                if (snapshot != null && !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) {
                     val productList = snapshot.documents.mapNotNull { parseProductDocument(it) }
                     if (productList.size != snapshot.size()) {
                         catalogueServerReady = false
