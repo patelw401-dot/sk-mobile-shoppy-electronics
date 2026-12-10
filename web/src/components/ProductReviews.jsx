@@ -1,21 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { addDoc, collection, onSnapshot, query, where, serverTimestamp, updateDoc, doc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
+import {useApprovedReviews} from './ApprovedReviews';
 
 export default function ProductReviews({product}) {
-  const [entries,setEntries]=useState([]);
+  const {entries,average,ready,error}=useApprovedReviews(product.id);
   const [rating,setRating]=useState(0);
   const [comment,setComment]=useState('');
   const [busy,setBusy]=useState(false);
-  const [loadError,setLoadError]=useState('');
   const [message,setMessage]=useState('');
-  useEffect(()=>{
-    setEntries([]);setLoadError('');
-    return onSnapshot(query(collection(db,'reviews'),where('productId','==',product.id),where('isApproved','==',true)),s=>{
-      setEntries(s.docs.map(d=>({...d.data(),id:d.id})).filter(r=>Number.isInteger(r.rating)&&r.rating>=1&&r.rating<=5));
-      setLoadError('');
-    },()=>{setEntries([]);setLoadError('Could not load reviews.');});
-  },[product.id]);
   async function submit(e){
     e.preventDefault();
     if(busy||rating<1||rating>5||!comment.trim())return;
@@ -28,10 +21,9 @@ export default function ProductReviews({product}) {
     }catch{setMessage('Could not submit review. Please try again.');}
     finally{setBusy(false);}
   }
-  const average=entries.length?entries.reduce((sum,r)=>sum+r.rating,0)/entries.length:null;
   return <section className="p-4 rounded-xl border border-[#333] space-y-3">
     <h2 className="font-bold">Customer Reviews &amp; Ratings</h2>
-    {loadError?<p role="alert">{loadError}</p>:<p className="text-sm text-gray-400">{average===null?'No approved reviews yet.':average.toFixed(1)+' / 5 · '+entries.length+' approved reviews'}</p>}
+    {error?<p role="alert">Could not load reviews.</p>:<p className="text-sm text-gray-400">{!ready?'Loading reviews…':average===null?'No approved reviews yet.':average.toFixed(1)+' / 5 · '+entries.length+' approved reviews'}</p>}
     {entries.map(r=><article key={r.id} className="border-b border-[#333] py-2"><p className="font-semibold">{r.author||'Customer'} · {r.rating} ★</p><p className="text-sm whitespace-pre-wrap break-words">{r.comment}</p></article>)}
     <form onSubmit={submit} className="space-y-3"><label className="block text-sm">Your rating</label><div role="group" aria-label="Your rating" className="flex gap-2">{[1,2,3,4,5].map(n=><button key={n} type="button" disabled={busy} aria-label={n+' stars'} aria-pressed={rating===n} onClick={()=>setRating(n)} className={'text-2xl '+(n<=rating?'text-amber-400':'text-gray-500')}>★</button>)}</div>
     <label className="block text-sm">Write your review<textarea required maxLength={1000} value={comment} onChange={e=>setComment(e.target.value)} disabled={busy} className="mt-1 block w-full bg-[#181818] border border-[#444] rounded p-2"/></label>
