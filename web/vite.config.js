@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   define: {
     'import.meta.env.STAGING_BRANCH_PREVIEW': JSON.stringify(
-      process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'feature/cloudflare-backend'
+      process.env.VERCEL_ENV === 'preview' && ['feature/cloudflare-backend','feature/web-apk-parity'].includes(process.env.VERCEL_GIT_COMMIT_REF)
     )
   },
   build: {
