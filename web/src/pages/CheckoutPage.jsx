@@ -585,7 +585,7 @@ export default function CheckoutPage({
             </div>
 
             <section className="border border-[#333] rounded-xl p-4 space-y-2"><label className="block text-sm font-bold">Offer coupon<input className="mt-2 block w-full bg-[#222] border border-[#444] p-2 rounded" value={coupon} maxLength={40} disabled={isPlacingOrder} onChange={e=>setCoupon(e.target.value)} placeholder="Enter coupon code"/></label>{couponCode&&<p role="status" className="text-xs">{invalidCoupon?(offersReady?'Coupon unavailable, expired or not eligible.':'Checking offers…'):'Estimated coupon discount ₹'+discount.toLocaleString('en-IN')+'; confirmed by server.'}</p>}</section>
-            <RazorpayPilot key={currentUser?.uid} uid={currentUser?.uid} prepare={preparePayload} onPending={setPaymentPending} onComplete={(id)=>{onClearCart?.();onShowToast?.('Verified paid order '+id,'success');setActivePage('my-orders');}} />
+            <RazorpayPilot key={currentUser?.uid} uid={currentUser?.uid} prepare={preparePayload} onPending={setPaymentPending} onComplete={(id,fresh)=>{if(fresh)onClearCart?.();onShowToast?.('Verified paid order '+id,'success');setActivePage('my-orders');}} />
             {/* Submit Button */}
             <button
               type="submit"

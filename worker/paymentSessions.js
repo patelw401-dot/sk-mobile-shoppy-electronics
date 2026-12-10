@@ -5,6 +5,8 @@ import {isTestPayment,assertRazorpayTestConfig,createTestGatewayOrder,verifyTest
 
 // Internal staging-only functions. No public checkout until fulfillment/reconciliation is implemented.
 const collection="paymentSessions";
+const lockCollection="paymentCustomerLocks";
+const lockId=(uid,env)=>(isTestPayment(env)?"test-":"live-")+requireId(uid);
 const requireId=v=>{if(typeof v!=="string"||! /^[\w-]{1,128}$/.test(v))throw new Error("Invalid identifier");return v};
 const sessionId=v=>{if(typeof v!=="string"||! /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v))throw new Error("Invalid checkout ID");return v};
 const text=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
@@ -33,16 +35,29 @@ async function quote(get,input,now){
  // Match current COD Worker delivery pricing (zero). Review before enabling online checkout.
  return {customerName,phone,address,pinCode:text(input.pinCode,12),city:text(input.city,100),state:text(input.state,100),deliveryMethod:text(input.deliveryMethod,140),notes:text(input.notes,800),items,subtotal,...offer,deliveryCharge:0};
 }
+export async function pendingPaymentSession(db,env,uid){
+ assertRazorpayTestConfig(env);requireId(uid);
+ return db.transaction(async get=>{
+  const lock=unpack(await get(lockCollection,lockId(uid,env)));
+  if(!lock.sessionId)return {writes:[],result:{sessionId:"",status:"none",testMode:isTestPayment(env)}};
+  const s=owned(await get(collection,sessionId(lock.sessionId)),uid,env);
+  const terminal=s.status==="fulfilled"||s.refundState==="processed";
+  return {writes:[],result:{sessionId:terminal?"":s.id,status:terminal?"none":s.status,testMode:isTestPayment(env)}};
+ });
+}
 export async function startPaymentSession(db,env,uid,input,gateway=createTestGatewayOrder){
  assertRazorpayTestConfig(env);requireId(uid);
  const id=sessionId(input.sessionId);
  const claimed=await db.transaction(async get=>{
   const existing=await get(collection,id);
   if(existing){const s=owned(existing,uid,env);return {writes:[],result:{fresh:false,s}}}
+  const lock=unpack(await get(lockCollection,lockId(uid,env)));
+  if(lock.sessionId){const prior=owned(await get(collection,sessionId(lock.sessionId)),uid,env);if(prior.status!=="fulfilled"&&prior.refundState!=="processed")throw new Error("Existing payment requires reconciliation");}
   const now=Date.now(),order=await quote(get,input,now);
+  if(input.expectedAmountPaise!==undefined&&(!Number.isSafeInteger(input.expectedAmountPaise)||input.expectedAmountPaise!==order.total*100))throw new Error("Checkout total changed");
   if(!isTestPayment(env) && (env.ENABLE_RAZORPAY_LIVE_CHECKOUT!=="true" || order.total>10))throw new Error("Live pilot checkout disabled or exceeds ₹10");
   const s={id,customerId:uid,order,amountPaise:order.total*100,currency:"INR",receipt:id,status:"creating",testMode:isTestPayment(env),createdAt:now,updatedAt:now};
-  return {writes:[{update:{name:db.name(collection,id),fields:fields(s)},currentDocument:{exists:false}}],result:{fresh:true,s}};
+  return {writes:[{update:{name:db.name(collection,id),fields:fields(s)},currentDocument:{exists:false}},{update:{name:db.name(lockCollection,lockId(uid,env)),fields:fields({sessionId:id,customerId:uid,testMode:isTestPayment(env),updatedAt:now})}}],result:{fresh:true,s}};
  });
  if(!claimed.fresh){
   if(claimed.s.status==="ready"||claimed.s.status==="captured_pending_fulfillment")return clientSession(claimed.s,env);

@@ -254,14 +254,14 @@ test("live endpoints require exact production configuration and explicit enable 
  assert.equal((await paymentRoute(paymentReq("/payments/live/start"),live,reply,{auth:async()=>({sub:"approved"}),firestore:noDb})).status,503);
  assert.equal((await paymentRoute(paymentReq("/payments/live/start"),{...live,ENABLE_RAZORPAY_LIVE_CHECKOUT:"true"},reply,{auth:async()=>({sub:"other"}),firestore:noDb})).status,403);
 });
-test('browser payment preflight is restricted to explicit HTTPS origin and customer routes',async()=>{
+test('browser payment preflight is restricted to explicit HTTPS origin and authenticated payment routes',async()=>{
  const base={BACKEND_ENV:'production'};
  const req=(origin,path='/payments/live/availability')=>new Request('https://api.example'+path,{method:'OPTIONS',headers:{Origin:origin}});
  assert.equal((await worker.fetch(req('https://shop.example'),base)).status,403);
  const env={...base,PRODUCTION_PAYMENT_WEB_ORIGIN:'https://shop.example'};
  assert.equal((await worker.fetch(req('https://shop.example'),env)).status,204);
  assert.equal((await worker.fetch(req('https://other.example'),env)).status,403);
- assert.equal((await worker.fetch(req('https://shop.example','/payments/live/refund'),env)).status,403);
+ assert.equal((await worker.fetch(req('https://shop.example','/payments/live/refund'),env)).status,204);
  assert.equal((await worker.fetch(req('https://shop.example','/orders'),env)).status,403);
  assert.equal((await worker.fetch(req('https://shop.example'),{...base,PRODUCTION_PAYMENT_WEB_ORIGIN:'https://shop.example/path'})).status,403);
 });
