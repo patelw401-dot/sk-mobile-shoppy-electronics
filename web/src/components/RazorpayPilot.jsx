@@ -28,7 +28,7 @@ function loadGateway(){
 export default function RazorpayPilot({uid,prepare,onPending,onComplete}){
  const [available,setAvailable]=useState(false),[pending,setPending]=useState(()=>pendingPayment(uid)),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const lock=useRef(false);
- useEffect(()=>{let alive=true;setAvailable(false);setPending(pendingPayment(uid));if(uid&&enabled)call(uid,'availability',{}).then(d=>{if(alive)setAvailable(d.checkoutEnabled===true);}).catch(()=>{});return()=>{alive=false;};},[uid]);
+ useEffect(()=>{let alive=true;setAvailable(false);setPending(pendingPayment(uid));if(uid&&enabled&&prepare)call(uid,'availability',{}).then(d=>{if(alive)setAvailable(d.checkoutEnabled===true);}).catch(()=>{});return()=>{alive=false;};},[uid]);
  useEffect(()=>{onPending?.(!!pending);},[pending,onPending]);
  function save(id){localStorage.setItem(key(uid),id);if(localStorage.getItem(key(uid))!==id)throw Error('Cannot securely retain payment session.');setPending(id);onPending?.(true);}
  async function finish(result,id){
@@ -49,7 +49,7 @@ export default function RazorpayPilot({uid,prepare,onPending,onComplete}){
    await navigator.locks.request(key(uid),{ifAvailable:true},async l=>{
     if(!l||pendingPayment(uid))throw Error('An existing checkout must be recovered first.');
     const id=crypto.randomUUID();save(id);
-    const s=await call(uid,'start',{...payload,sessionId:id});
+    const s=await call(uid,'start',{...payload,deliveryMethod:payload.deliveryType,pinCode:payload.pincode,items:payload.items.map(({id,quantity,selectedColor})=>({id,quantity,color:selectedColor||''})),sessionId:id});
     if(s.sessionId!==id||s.status!=='ready'||s.amountPaise!==payload.total*100||s.currency!=='INR'||!/^order_[A-Za-z0-9]+$/.test(s.gatewayOrderId||'')||!(production?/^rzp_live_[A-Za-z0-9]+$/:/^rzp_test_[A-Za-z0-9]+$/).test(s.clientKeyId||''))throw Error('Server quote changed or checkout not ready. Recover this session.');
     await new Promise(resolve=>{
       let handling=false,done=false;
@@ -63,6 +63,6 @@ export default function RazorpayPilot({uid,prepare,onPending,onComplete}){
    });
   }catch(e){setMessage(e.message||'Payment incomplete. Recover before trying again.');}finally{setBusy(false);lock.current=false;}
  }
- if(!uid)return null;
+ if(!uid||(!prepare&&!pending))return null;
  return <section className="border border-[#333] rounded-xl p-4 space-y-2"><h3 className="font-bold">Razorpay Online Payment</h3>{pending?<><p className="text-xs text-amber-300">An existing payment needs reconciliation. Do not place another order for these items.</p><button type="button" className="outline-gold-btn" disabled={busy||!validId(pending)} onClick={recover}>Recover payment</button></>:available?<button type="button" className="gold-btn" disabled={busy} onClick={start}>{busy?'Processing…':production?'Pay online — approved pilot only':'Test online payment'}</button>:<p className="text-xs text-gray-400">Online payment currently unavailable. Use an available offline payment option.</p>}{message&&<p role="status" className="text-xs">{message}</p>}</section>;
 }
