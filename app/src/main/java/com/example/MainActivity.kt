@@ -477,6 +477,9 @@ private fun SKMobileMainContent(
                     AppScreen.PRODUCTS -> {
                         ProductsScreen(
                             products = shopUiState.products,
+                            catalogueLoading = shopUiState.catalogueLoading,
+                            catalogueError = shopUiState.catalogueError,
+                            onRetryCatalogue = { shopViewModel.refreshCatalogue() },
                             homeSectionTitle = shopUiState.homeSectionTitle,
                             homeSectionProductIds = shopUiState.homeSectionProductIds,
                             onClearHomeSection = { shopViewModel.clearHomeSection() },
