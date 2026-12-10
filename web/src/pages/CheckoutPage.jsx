@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase';
 import { 
   createCustomerOrderInFirestore, 
   signInWithGooglePopup,
@@ -44,6 +46,11 @@ export default function CheckoutPage({
   });
 
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
+  const [coupon,setCoupon]=useState('');
+  const [offers,setOffers]=useState([]);
+  const [offersReady,setOffersReady]=useState(false);
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{const stop=onSnapshot(doc(db,'settings','offer_banners'),{includeMetadataChanges:true},s=>{if(!s.metadata.fromCache&&!s.metadata.hasPendingWrites){setOffers(Array.isArray(s.data()?.banners)?s.data().banners:[]);setOffersReady(true);}},()=>{setOffers([]);setOffersReady(false);});const timer=setInterval(()=>setNow(Date.now()),1000);return()=>{stop();clearInterval(timer);};},[]);
   const orderAttempt = useRef(null);
   const [placedOrder, setPlacedOrder] = useState(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
@@ -61,8 +68,16 @@ export default function CheckoutPage({
     return sum + (price * qty);
   }, 0);
 
+  // Current production and staging server quote contracts both use zero delivery charge.
   const deliveryFee = 0;
-  const totalAmount = subtotal + deliveryFee;
+  const couponCode=coupon.trim().toUpperCase();
+  const matching=offers.filter(b=>b?.active===true&&Number(b.startsAt||0)<=now&&(!b.endsAt||Number(b.endsAt)>now)&&String(b.couponCode||'').toUpperCase()===couponCode&&['PRODUCT','PRODUCTS'].includes(b.action)&&Number.isInteger(b.couponPercent)&&b.couponPercent>0&&b.couponPercent<=90&&Array.isArray(b.productIds));
+  const offer=couponCode&&offersReady&&/^[A-Z0-9_-]{3,40}$/.test(couponCode)&&matching.length===1?matching[0]:null;
+  const eligible=offer?cart.filter(i=>offer.productIds.includes(i.id)).reduce((s,i)=>s+Number(i.price)*Number(i.quantity),0):0;
+  const discount=offer?Math.floor(eligible*offer.couponPercent/100):0;
+  const totalAmount = subtotal + deliveryFee - discount;
+  const invalidCoupon=!!couponCode&&(!offer||discount<1||!Number.isSafeInteger(totalAmount)||totalAmount<1);
+
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -117,6 +132,8 @@ export default function CheckoutPage({
 
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
+    if (isPlacingOrder) return;
+    if (invalidCoupon) {onShowToast?.('Coupon unavailable or expired. Remove it or enter a valid code.','error');return;}
 
     if (!currentUser) {
       onShowToast?.('Please sign in with Google to place and track your order securely.', 'error');
@@ -147,7 +164,8 @@ export default function CheckoutPage({
         paymentMethod: formData.paymentMethod,
         notes: formData.notes.trim(),
         items: cart,
-        total: Math.round(totalAmount)
+        total: Math.round(totalAmount),
+        ...(couponCode ? {couponCode,offerExpectedTotal:totalAmount} : {})
       };
 
       const attemptKey = JSON.stringify([currentUser.uid, orderPayload]);
@@ -523,9 +541,9 @@ export default function CheckoutPage({
                     className="mt-0.5 accent-[#D4AF37]"
                   />
                   <div>
-                    <strong className="text-xs font-bold text-white block">Udgir Doorstep Express (Free)</strong>
+                    <strong className="text-xs font-bold text-white block">Udgir Doorstep Delivery (currently free)</strong>
                     <p className="text-[11px] text-gray-400 mt-0.5">
-                      Hand-delivered to your door within Udgir city on the same day.
+                      Delivery timing confirmed by the shop.
                     </p>
                   </div>
                 </label>
@@ -602,10 +620,11 @@ export default function CheckoutPage({
               </div>
             </div>
 
+            <section className="border border-[#333] rounded-xl p-4 space-y-2"><label className="block text-sm font-bold">Offer coupon<input className="mt-2 block w-full bg-[#222] border border-[#444] p-2 rounded" value={coupon} maxLength={40} disabled={isPlacingOrder} onChange={e=>setCoupon(e.target.value)} placeholder="Enter coupon code"/></label>{couponCode&&<p role="status" className="text-xs">{invalidCoupon?(offersReady?'Coupon unavailable, expired or not eligible.':'Checking offers…'):'Estimated coupon discount ₹'+discount.toLocaleString('en-IN')+'; confirmed by server.'}</p>}</section>
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={isPlacingOrder}
+              disabled={isPlacingOrder || invalidCoupon}
               className="gold-btn w-full !py-4 !text-sm flex items-center justify-center gap-2 shadow-xl shadow-[#D4AF37]/20 font-black cursor-pointer disabled:opacity-50"
             >
               <Lock size={16} />
@@ -669,6 +688,7 @@ export default function CheckoutPage({
                 <span className="text-gray-400">Included</span>
               </div>
 
+              {discount>0&&<div className="flex justify-between text-emerald-300"><span>Coupon discount</span><span>−₹{discount.toLocaleString('en-IN')}</span></div>}
               <div className="pt-3 border-t border-[#262626] flex justify-between items-baseline">
                 <span className="text-sm font-bold text-white">Final Total</span>
                 <span className="text-2xl font-black text-[#D4AF37]">
