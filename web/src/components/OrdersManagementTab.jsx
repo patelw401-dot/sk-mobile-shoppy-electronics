@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import {callPayment} from './RazorpayPilot';
 import { 
   subscribeAdminOrders,
   updateAdminOrderStatus,
@@ -53,6 +54,12 @@ export default function OrdersManagementTab({ currentUser, onShowToast, products
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [refundBusy,setRefundBusy]=useState(false),[refundSession,setRefundSession]=useState(''),[refundMessage,setRefundMessage]=useState('');
+  const owner=currentUser?.emailVerified===true&&currentUser.email==='skmobileshoppyandelectronics@gmail.com';
+  async function refundAction(id,action){if(!owner||refundBusy||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id))return;
+    if(action==='refund'&&!window.confirm('Request a full refund to the original payment method? The server checks eligibility.'))return;
+    setRefundBusy(true);setRefundMessage('');try{const r=await callPayment(currentUser.uid,action,{sessionId:id});if(r.sessionId!==id||!Number.isSafeInteger(r.amountPaise))throw Error('Refund response mismatch');setRefundMessage('Session '+id+' · ₹'+(r.amountPaise/100).toFixed(2)+' · '+r.status+' '+(r.refundId||'')+' (bank credit must be verified separately).');}catch(e){setRefundMessage('Refund not confirmed. Check existing refund status before retrying.');}finally{setRefundBusy(false);}
+  }
 
   const resolveItemImage = (it) => {
     const direct = (it?.imageUrl || it?.primaryImage || it?.image || (Array.isArray(it?.images) && it.images[0]) || '').trim();
@@ -335,7 +342,8 @@ export default function OrdersManagementTab({ currentUser, onShowToast, products
                       <span>Status: <strong className={ord.paymentStatus === 'Paid' ? 'text-emerald-400' : 'text-amber-400'}>{ord.paymentStatus || 'Pending'}</strong></span>
                     </div>
 
-                    {isUserAdmin(currentUser) && ord.paymentStatus !== 'Paid' &&
+                    {ord.paymentGatewayRef&&<div className="space-y-1 text-xs"><p>Gateway receipt: {ord.paymentGatewayRef}</p><p>Capture: {ord.transactionStatus||'Unknown'} · Settlement: {ord.bankSettlementStatus||'Not verified'}</p>{ord.refundState&&<p>Refund: {ord.refundState} {ord.refundId}</p>}{owner&&ord.orderStatus==='Cancelled'&&ord.paymentSessionId&&<div className="flex flex-wrap gap-2"><button type="button" className="outline-gold-btn" disabled={refundBusy||!!ord.refundState&&ord.refundState!=='none'} onClick={()=>refundAction(ord.paymentSessionId,'refund')}>Request full refund</button><button type="button" className="outline-gold-btn" disabled={refundBusy} onClick={()=>refundAction(ord.paymentSessionId,'refund-status')}>Check refund status</button></div>}</div>}
+                    {isUserAdmin(currentUser) && !ord.paymentGatewayRef && ord.paymentStatus !== 'Paid' &&
                       ord.orderStatus !== 'Cancelled' && ord.status !== 'Cancelled' && (
                         <button
                           type="button"
