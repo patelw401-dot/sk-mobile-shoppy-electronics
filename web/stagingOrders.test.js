@@ -1,3 +1,4 @@
+import './src/productParity.test.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stagingConfig, sendStagingOrder } from './src/stagingOrders.js';
