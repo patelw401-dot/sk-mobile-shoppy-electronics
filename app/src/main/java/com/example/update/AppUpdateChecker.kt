@@ -144,8 +144,12 @@ object AppUpdateChecker {
         if (!trustedApkUrl(staging, info.versionCode, info.apkUrl) ||
             info.versionCode <= BuildConfig.VERSION_CODE || !validChecksum(info.sha256)) return "Invalid update"
         if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
-            context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return "Allow installation for this app, then tap Update Now again."
+            return try {
+                context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                "Allow installation for this app, then tap Update Now again."
+            } catch (_: Exception) {
+                "Installation permission is unavailable. Check Android settings and retry."
+            }
         }
         val dir = File(context.cacheDir, "verified-updates")
         var file: File? = null
