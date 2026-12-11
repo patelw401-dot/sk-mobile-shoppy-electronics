@@ -3,6 +3,16 @@ package com.example
 import android.os.Bundle
 import android.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.Alignment
 import com.razorpay.Checkout
 import com.razorpay.PaymentData
 import com.razorpay.PaymentResultWithDataListener
@@ -349,6 +359,32 @@ private fun SKMobileMainContent(
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                shopViewModel.refreshCatalogue(retry = false)
+                delay(15 * 60 * 1000L)
+            }
+        }
+    }
+    var checkoutVerifyRetry by remember { mutableStateOf(0) }
+    val cartKey = shopUiState.cartItems.map { Triple(it.product.id, it.quantity, it.selectedColor) }
+    var checkoutVerified by remember(currentScreen, cartKey, shopUiState.customerUid, checkoutVerifyRetry) { mutableStateOf(false) }
+    var checkoutVerifyError by remember(currentScreen, cartKey, shopUiState.customerUid, checkoutVerifyRetry) { mutableStateOf<String?>(null) }
+    LaunchedEffect(currentScreen, cartKey, shopUiState.customerUid, checkoutVerifyRetry) {
+        if (currentScreen == AppScreen.CHECKOUT && shopUiState.isCustomerAuthenticated) {
+            try {
+                kotlinx.coroutines.withTimeout(20_000L) { shopViewModel.verifyCheckoutCart() }
+                checkoutVerified = true
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                checkoutVerifyError = "Could not verify current stock and price. Retry when online."
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                checkoutVerifyError = "Cart could not be verified. Check connection, availability and quantity."
+            }
+        }
+    }
     val sessionAuth = remember { runCatching { com.example.data.firebase.FirebaseConfig.getAuth() }.getOrNull() }
     var ownerUid by remember { mutableStateOf<String?>(null) }
     DisposableEffect(sessionAuth) {
@@ -629,7 +665,15 @@ private fun SKMobileMainContent(
                     }
 
                     AppScreen.CHECKOUT -> {
-                        CheckoutScreen(
+                        if (shopUiState.isCustomerAuthenticated && !checkoutVerified) {
+                            Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                if (checkoutVerifyError == null) CircularProgressIndicator()
+                                Text(checkoutVerifyError ?: "Checking current prices and stock…")
+                                if (checkoutVerifyError != null) TextButton(onClick = { checkoutVerifyRetry++ }) { Text("Retry") }
+                                TextButton(onClick = { shopViewModel.navigateTo(AppScreen.CART) }) { Text("Return to cart") }
+                                TextButton(onClick = { shopViewModel.navigateTo(AppScreen.MY_ORDERS) }) { Text("My orders / recover payment") }
+                            }
+                        } else CheckoutScreen(
                             cartItems = shopUiState.cartItems,
                             subtotal = shopUiState.cartSubtotal,
                             total = shopUiState.cartTotal,
