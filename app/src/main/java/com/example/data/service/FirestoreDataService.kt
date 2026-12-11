@@ -81,7 +81,11 @@ class FirestoreDataService(
     // In-memory state flows for real-time reactivity
     private val catalogueScope = if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "staging" else "production"
     private val savedCatalogue = localStorage.loadConfirmedCatalogue(catalogueScope)
-    private val _productsFlow = MutableStateFlow<List<Product>>(savedCatalogue?.products.orEmpty())
+    private var lastConfirmedProducts = savedCatalogue?.products.orEmpty()
+    private val _productsFlow = MutableStateFlow<List<Product>>(lastConfirmedProducts)
+    private var ownerCatalogueMode = false
+    private var catalogueRoleRevision = 0L
+    @Volatile private var catalogueSaveRevision = 0L
     @Volatile private var catalogueSyncedAt = savedCatalogue?.syncedAt ?: 0L
     private val catalogueSyncMutex = kotlinx.coroutines.sync.Mutex()
     private val cacheWriteMutex = kotlinx.coroutines.sync.Mutex()
@@ -412,14 +416,22 @@ class FirestoreDataService(
     }.getOrDefault(false)
 
     private fun updateProductListenerRole() {
-        if (currentOwner()) {
-            if (productsListener == null) setupProductsListener()
-        } else if (productsListener != null) {
-            productsListener?.remove()
-            productsListener = null
-            catalogueAttempt.complete(Unit)
+        val owner = currentOwner()
+        if (owner != ownerCatalogueMode) {
+            ownerCatalogueMode = owner
+            catalogueRoleRevision++
             catalogueServerReady = false
+            if (owner) {
+                // Never present old customer cache as live admin inventory.
+                _productsFlow.value = emptyList()
+            } else {
+                productsListener?.remove()
+                productsListener = null
+                catalogueAttempt.complete(Unit)
+                _productsFlow.value = lastConfirmedProducts
+            }
         }
+        if (owner && productsListener == null) setupProductsListener()
     }
 
     private fun setupProductsListener() {
@@ -462,13 +474,15 @@ class FirestoreDataService(
     // including deletions and a legitimately empty catalogue.
     private fun publishConfirmedCatalogue(products: List<Product>) {
         val now = System.currentTimeMillis()
+        val revision = ++catalogueSaveRevision
         catalogueSyncedAt = now
+        lastConfirmedProducts = products
         _productsFlow.value = products
         catalogueStatus.value = null
         localStorage.saveProducts(products)
         serviceScope.launch {
             cacheWriteMutex.withLock {
-                if (catalogueSyncedAt == now) localStorage.saveConfirmedCatalogue(catalogueScope, products, now)
+                if (catalogueSaveRevision == revision) localStorage.saveConfirmedCatalogue(catalogueScope, products, now)
             }
         }
     }
@@ -481,6 +495,7 @@ class FirestoreDataService(
     private suspend fun syncCatalogue(force: Boolean): List<Product> =
         kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
             catalogueSyncMutex.withLock {
+                updateProductListenerRole()
                 if (currentOwner()) {
                     if (force && !catalogueServerReady || productsListener == null) setupProductsListener()
                     if (!catalogueServerReady) {
@@ -490,7 +505,6 @@ class FirestoreDataService(
                     }
                     return@withLock _productsFlow.value
                 }
-                updateProductListenerRole()
                 val now = System.currentTimeMillis()
                 if (!force && CatalogueCachePolicy.isFresh(catalogueSyncedAt, now)) return@withLock _productsFlow.value
                 val elapsed = android.os.SystemClock.elapsedRealtime()
@@ -498,11 +512,12 @@ class FirestoreDataService(
                     return@withLock _productsFlow.value
                 }
                 lastCatalogueAttemptElapsed = elapsed
+                val roleRevision = catalogueRoleRevision
                 try {
                     val snapshot = kotlinx.coroutines.withTimeout(20_000L) {
                         firestore.collection(COLLECTION_PRODUCTS).get(com.google.firebase.firestore.Source.SERVER).await()
                     }
-                    if (!currentOwner()) {
+                    if (!currentOwner() && roleRevision == catalogueRoleRevision) {
                         val list = snapshot.documents.mapNotNull { parseProductDocument(it) }
                         check(list.size == snapshot.size()) { "Unreadable catalogue records" }
                         publishConfirmedCatalogue(list)
