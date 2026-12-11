@@ -41,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -173,6 +174,22 @@ fun ProductsScreen(
             .background(com.example.ui.theme.BlackBackground)
             .testTag("products_catalog_screen")
     ) {
+        if (products.isNotEmpty() || catalogueError != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = catalogueError ?: if (catalogueLoading) "Syncing catalogue…" else "Saved catalogue • prices and stock verified at checkout",
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onRetryCatalogue, enabled = !catalogueLoading) {
+                    Text("Refresh", color = GoldHighlight)
+                }
+            }
+        }
         // The shared scroll controller collapses both customer headers.
         AnimatedVisibility(visible = headerVisible || sortedProducts.isEmpty(), enter = expandVertically(), exit = shrinkVertically()) {
         Surface(

@@ -95,6 +95,40 @@ class LocalStorageManager(private val context: Context? = null) {
         }
     }
 
+    // Separate from legacy/demo products. A confirmed empty list is valid.
+    data class ConfirmedCatalogue(val products: List<Product>, val syncedAt: Long)
+
+    @Synchronized
+    fun loadConfirmedCatalogue(scope: String): ConfirmedCatalogue? {
+        return try {
+            val raw = prefs?.getString("confirmed_catalogue_v1_$scope", null) ?: return null
+            val root = JSONObject(raw)
+            val timestamp = root.getLong("syncedAt")
+            require(timestamp > 0)
+            val array = root.getJSONArray("products")
+            val products = (0 until array.length()).map { jsonToProduct(array.getJSONObject(it)) }
+            require(products.map { it.id }.toSet().size == products.size)
+            ConfirmedCatalogue(products, timestamp)
+        } catch (e: Exception) {
+            Log.w(TAG, "Ignoring invalid saved catalogue", e)
+            null
+        }
+    }
+
+    @Synchronized
+    fun saveConfirmedCatalogue(scope: String, products: List<Product>, syncedAt: Long): Boolean {
+        return try {
+            require(syncedAt > 0 && products.map { it.id }.toSet().size == products.size)
+            val array = JSONArray()
+            products.forEach { array.put(productToJson(it)) }
+            val root = JSONObject().put("syncedAt", syncedAt).put("products", array)
+            prefs?.edit()?.putString("confirmed_catalogue_v1_$scope", root.toString())?.commit() == true
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not persist confirmed catalogue", e)
+            false
+        }
+    }
+
     // ==========================================
     // ORDERS
     // ==========================================
@@ -502,6 +536,12 @@ class LocalStorageManager(private val context: Context? = null) {
         val imgArray = JSONArray()
         p.images.forEach { imgArray.put(it) }
         obj.put("images", imgArray)
+        val spinArray = JSONArray()
+        p.spinImages.forEach { spinArray.put(it) }
+        obj.put("spinImages", spinArray)
+        obj.put("active", p.active)
+        obj.put("featured", p.featured)
+        obj.put("createdAt", p.createdAt)
 
         val specsObj = JSONObject()
         p.specifications.forEach { (k, v) -> specsObj.put(k, v) }
@@ -573,7 +613,11 @@ class LocalStorageManager(private val context: Context? = null) {
             stock = parsedStock,
             sku = obj.optString("sku", "SKM-PROD-${obj.getString("id")}"),
             imageUrl = singleImageUrl.ifBlank { imagesList.firstOrNull() ?: "" },
-            images = imagesList
+            images = imagesList,
+            spinImages = obj.optJSONArray("spinImages")?.let { array -> (0 until array.length()).map { array.getString(it) } } ?: emptyList(),
+            active = obj.optBoolean("active", true),
+            featured = obj.optBoolean("featured", obj.optBoolean("isFeatured", false)),
+            createdAt = obj.optLong("createdAt", 0L)
         )
     }
 
