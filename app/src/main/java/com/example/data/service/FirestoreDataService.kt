@@ -117,7 +117,10 @@ class FirestoreDataService(
 
     init {
         // Only the owner needs continuous product reads. Customers use a confirmed local snapshot.
-        runCatching { FirebaseConfig.getAuth().addIdTokenListener { updateProductListenerRole() } }
+        runCatching {
+            val listener = com.google.firebase.auth.FirebaseAuth.IdTokenListener { updateProductListenerRole() }
+            FirebaseConfig.getAuth().addIdTokenListener(listener)
+        }
         setupReelsListener()
         setupCategoriesListener()
         setupRepairServicesListener()
