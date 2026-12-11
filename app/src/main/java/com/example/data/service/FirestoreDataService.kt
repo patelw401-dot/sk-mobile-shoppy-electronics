@@ -472,7 +472,7 @@ class FirestoreDataService(
 
     // Called on Main; a complete server snapshot replaces the previous snapshot,
     // including deletions and a legitimately empty catalogue.
-    private fun publishConfirmedCatalogue(products: List<Product>) {
+    private fun publishConfirmedCatalogue(products: List<Product>): kotlinx.coroutines.Job {
         val now = System.currentTimeMillis()
         val revision = ++catalogueSaveRevision
         catalogueSyncedAt = now
@@ -480,9 +480,16 @@ class FirestoreDataService(
         _productsFlow.value = products
         catalogueStatus.value = null
         localStorage.saveProducts(products)
-        serviceScope.launch {
+        return serviceScope.launch {
             cacheWriteMutex.withLock {
-                if (catalogueSaveRevision == revision) localStorage.saveConfirmedCatalogue(catalogueScope, products, now)
+                if (catalogueSaveRevision == revision &&
+                    !localStorage.saveConfirmedCatalogue(catalogueScope, products, now)) {
+                    kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                        if (catalogueSaveRevision == revision) {
+                            catalogueStatus.value = "Catalogue loaded, but offline storage could not be saved."
+                        }
+                    }
+                }
             }
         }
     }
@@ -520,7 +527,7 @@ class FirestoreDataService(
                     if (!currentOwner() && roleRevision == catalogueRoleRevision) {
                         val list = snapshot.documents.mapNotNull { parseProductDocument(it) }
                         check(list.size == snapshot.size()) { "Unreadable catalogue records" }
-                        publishConfirmedCatalogue(list)
+                        publishConfirmedCatalogue(list).join()
                     }
                 } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                     catalogueStatus.value = "Catalogue sync timed out. Saved products retained."
