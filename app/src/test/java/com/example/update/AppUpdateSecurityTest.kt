@@ -1,10 +1,21 @@
 package com.example.update
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppUpdateSecurityTest {
+    @Test fun downloadProgressIsBoundedAndSupportsUnknownLength() {
+        assertEquals(0.0f, UpdateDownloadProgress(0, 100).fraction!!, 0.001f)
+        assertEquals(0.5f, UpdateDownloadProgress(50, 100).fraction!!, 0.001f)
+        assertEquals(1.0f, UpdateDownloadProgress(200, 100).fraction!!, 0.001f)
+        assertNull(UpdateDownloadProgress(50, null).fraction)
+        assertNull(UpdateDownloadProgress(0, 0).fraction)
+        assertTrue(UpdateDownloadProgress(100, 100, verifying = true).verifying)
+    }
+
     @Test fun exactReleaseChannels() {
         val root = "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/"
         val staging = root + "staging-20/staging.apk"
