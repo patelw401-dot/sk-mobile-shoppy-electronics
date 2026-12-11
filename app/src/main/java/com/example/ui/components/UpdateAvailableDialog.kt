@@ -18,6 +18,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,15 +40,19 @@ import com.example.ui.theme.LightTextPrimary
 import com.example.ui.theme.LightTextSecondary
 import com.example.ui.theme.ShopPrimaryBlue
 import com.example.update.AppUpdateInfo
+import com.example.update.UpdateDownloadProgress
 
 @Composable
 fun UpdateAvailableDialog(
     updateInfo: AppUpdateInfo,
     onUpdateNow: () -> Unit,
-    onLater: () -> Unit
+    onLater: () -> Unit,
+    downloading: Boolean = false,
+    progress: UpdateDownloadProgress? = null,
+    message: String? = null
 ) {
     AlertDialog(
-        onDismissRequest = onLater,
+        onDismissRequest = { if (!downloading) onLater() },
         containerColor = LightCardBg,
         shape = RoundedCornerShape(20.dp),
         icon = {
@@ -125,11 +130,36 @@ fun UpdateAvailableDialog(
                     lineHeight = 19.sp,
                     color = LightTextSecondary
                 )
+                if (downloading) {
+                    val fraction = progress?.fraction
+                    val verifying = progress?.verifying == true
+                    Text(
+                        text = if (verifying) "Verifying update security…" else "Downloading update…",
+                        fontWeight = FontWeight.Bold, color = LightTextPrimary
+                    )
+                    if (fraction != null && !verifying) {
+                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), color = ShopPrimaryBlue)
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = ShopPrimaryBlue)
+                    }
+                    if (!verifying && progress != null) {
+                        val mb = { bytes: Long -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0)) }
+                        Text(
+                            text = if (fraction != null) "${(fraction * 100).toInt()}% • ${mb(progress.downloadedBytes)} / ${mb(progress.totalBytes!!)}" else mb(progress.downloadedBytes),
+                            fontSize = 12.sp, color = LightTextSecondary
+                        )
+                    }
+                }
+                if (message != null && !downloading) {
+                    Text(message, fontSize = 12.sp, color = LightTextPrimary)
+                }
+                Text("Android will ask you to confirm installation after the download is verified.", fontSize = 11.sp, color = LightTextSecondary)
             }
         },
         confirmButton = {
             Button(
                 onClick = onUpdateNow,
+                enabled = !downloading,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ShopPrimaryBlue,
                     contentColor = Color.White
@@ -147,7 +177,7 @@ fun UpdateAvailableDialog(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Update Now",
+                    text = if (downloading) "Updating…" else if (message != null) "Retry Update" else "Update Now",
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
@@ -156,6 +186,7 @@ fun UpdateAvailableDialog(
         dismissButton = {
             OutlinedButton(
                 onClick = onLater,
+                enabled = !downloading,
                 border = BorderStroke(1.dp, LightOutline),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier

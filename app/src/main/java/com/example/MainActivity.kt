@@ -62,6 +62,7 @@ import com.example.ui.components.ProfileSheet
 import com.example.ui.components.UpdateAvailableDialog
 import com.example.update.AppUpdateChecker
 import com.example.update.AppUpdateInfo
+import com.example.update.UpdateDownloadProgress
 import com.example.ui.screens.CartScreen
 import com.example.ui.screens.CheckoutScreen
 import com.example.ui.screens.ContactScreen
@@ -361,14 +362,36 @@ private fun SKMobileMainContent(
     val canOpenAdmin = ownerUid != null && ownerUid == sessionAuth?.currentUser?.uid && AdminAuthService.canOpenAdmin(sessionAuth?.currentUser?.email, sessionAuth?.currentUser?.isEmailVerified == true)
     var updateDismissed by rememberSaveable { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var downloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableStateOf<UpdateDownloadProgress?>(null) }
+    var updateMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        while (true) {
+    suspend fun checkUpdate(manual: Boolean) {
+        if (checkingUpdate || downloadingUpdate) return
+        checkingUpdate = true
+        try {
             val latest = AppUpdateChecker.checkForUpdate(context)
             if (latest != null && latest.versionCode != availableUpdate?.versionCode) {
                 availableUpdate = latest
                 updateDismissed = false
+                updateMessage = null
             }
+            if (manual) {
+                if (latest != null) {
+                    updateDismissed = false
+                } else {
+                    shopViewModel.showToast("No verified new update found. Check your connection and try again later.")
+                }
+            }
+        } finally {
+            checkingUpdate = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            checkUpdate(false)
             kotlinx.coroutines.delay(15 * 60 * 1000L)
         }
     }
@@ -416,6 +439,19 @@ private fun SKMobileMainContent(
             MobileMenuDrawerSheet(
                 currentScreen = currentScreen,
                 canOpenAdmin = canOpenAdmin,
+                updateVersion = availableUpdate?.versionName,
+                checkingUpdate = checkingUpdate || downloadingUpdate,
+                onCheckUpdate = {
+                    if (!downloadingUpdate) {
+                        if (availableUpdate != null) {
+                            updateDismissed = false
+                            shopViewModel.navigateTo(AppScreen.HOME)
+                        } else {
+                            shopViewModel.navigateTo(AppScreen.HOME)
+                            coroutineScope.launch { checkUpdate(true) }
+                        }
+                    }
+                },
                 cartCount = shopUiState.cartItemCount,
                 userName = shopUiState.userName,
                 unreadNotificationCount = shopUiState.unreadNotificationCount,
@@ -848,22 +884,37 @@ private fun SKMobileMainContent(
     }
 
     val pendingUpdate = availableUpdate
-    if (pendingUpdate != null && !updateDismissed) {
+    if (pendingUpdate != null && !updateDismissed && currentScreen == AppScreen.HOME && !shopUiState.isLoginSheetVisible && drawerState.isClosed) {
         UpdateAvailableDialog(
             updateInfo = pendingUpdate,
+            downloading = downloadingUpdate,
+            progress = downloadProgress,
+            message = updateMessage,
             onUpdateNow = {
-                updateDismissed = true
-                coroutineScope.launch {
-                    shopViewModel.showToast("Preparing update...")
-                    val result = AppUpdateChecker.downloadVerifiedUpdate(context, pendingUpdate)
-                    shopViewModel.showToast(result)
-                    if (result != "Verified update ready to install" && result != "Download opened") {
-                        updateDismissed = false
+                if (!downloadingUpdate) {
+                    downloadingUpdate = true
+                    downloadProgress = null
+                    updateMessage = null
+                    coroutineScope.launch {
+                        try {
+                            val result = AppUpdateChecker.downloadVerifiedUpdate(context, pendingUpdate) { progress ->
+                                downloadProgress = progress
+                            }
+                            if (result == "Verified update ready to install") {
+                                updateDismissed = true
+                                shopViewModel.showToast(result)
+                            } else {
+                                updateMessage = result
+                            }
+                        } finally {
+                            downloadingUpdate = false
+                            downloadProgress = null
+                        }
                     }
                 }
             },
             onLater = {
-                updateDismissed = true
+                if (!downloadingUpdate) updateDismissed = true
             }
         )
     }

@@ -14,6 +14,8 @@ import com.example.BuildConfig
 import com.example.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import android.os.SystemClock
 import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
 import okhttp3.OkHttpClient
@@ -28,6 +30,10 @@ data class AppUpdateInfo(
     val releaseNotes: String,
     val sha256: String = ""
 )
+
+data class UpdateDownloadProgress(val downloadedBytes: Long, val totalBytes: Long?, val verifying: Boolean = false) {
+    val fraction: Float? get() = totalBytes?.takeIf { it > 0 }?.let { (downloadedBytes.toDouble() / it).coerceIn(0.0, 1.0).toFloat() }
+}
 
 object AppUpdateChecker {
     private const val TAG = "AppUpdateChecker"
@@ -129,13 +135,21 @@ object AppUpdateChecker {
         validChecksum(expected) && expected == actual.joinToString("") { "%02x".format(it.toInt() and 255) }
 
     @Suppress("DEPRECATION")
-    suspend fun downloadVerifiedUpdate(context: Context, info: AppUpdateInfo): String {
+    suspend fun downloadVerifiedUpdate(
+        context: Context,
+        info: AppUpdateInfo,
+        onProgress: (UpdateDownloadProgress) -> Unit = {}
+    ): String {
         val staging = BuildConfig.STAGING_ORDER_API.isNotBlank()
         if (!trustedApkUrl(staging, info.versionCode, info.apkUrl) ||
             info.versionCode <= BuildConfig.VERSION_CODE || !validChecksum(info.sha256)) return "Invalid update"
         if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
-            context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return "Allow installation for this app, then tap Update Now again."
+            return try {
+                context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                "Allow installation for this app, then tap Update Now again."
+            } catch (_: Exception) {
+                "Installation permission is unavailable. Check Android settings and retry."
+            }
         }
         val dir = File(context.cacheDir, "verified-updates")
         var file: File? = null
@@ -148,21 +162,34 @@ object AppUpdateChecker {
                 httpClient.newCall(Request.Builder().url(info.apkUrl).build()).execute().use { response ->
                     check(response.isSuccessful)
                     val body = response.body ?: error("Empty APK")
+                    val contentLength = body.contentLength().takeIf { it > 0L }
+                    check(contentLength == null || contentLength <= 150L * 1024 * 1024)
                     var total = 0L
+                    var lastProgressAt = 0L
+                    withContext(Dispatchers.Main) { onProgress(UpdateDownloadProgress(0L, contentLength)) }
                     body.byteStream().use { input ->
                         apk.outputStream().use { output ->
                             val buffer = ByteArray(65536)
                             while (true) {
+                                ensureActive()
                                 val n = input.read(buffer)
                                 if (n < 0) break
                                 total += n
                                 check(total <= 150L * 1024 * 1024)
                                 digest.update(buffer, 0, n)
                                 output.write(buffer, 0, n)
+                                val now = SystemClock.elapsedRealtime()
+                                if (now - lastProgressAt >= 200L) {
+                                    lastProgressAt = now
+                                    withContext(Dispatchers.Main) { onProgress(UpdateDownloadProgress(total, contentLength)) }
+                                }
                             }
                         }
                     }
+                    check(contentLength == null || total == contentLength)
+                    withContext(Dispatchers.Main) { onProgress(UpdateDownloadProgress(total, contentLength, verifying = true)) }
                 }
+                ensureActive()
                 check(checksumMatches(info.sha256, digest.digest()))
                 val pm = context.packageManager
                 val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
