@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { DEFAULT_CATEGORIES } from '../data/storeData';
-import { fetchFirestoreProducts, fetchCategoriesFromFirestore, subscribeToFirestoreProducts, FIREBASE_PROJECT_ID, DEFAULT_SHOP_INFO, formatShopInfo } from '../firebase';
+import { fetchCategoriesFromFirestore, FIREBASE_PROJECT_ID, DEFAULT_SHOP_INFO, formatShopInfo } from '../firebase';
 import ProductCard from '../components/ProductCard';
 import ProductDetailsModal from '../components/ProductDetailsModal';
 import { 
@@ -25,7 +25,8 @@ export default function ProductsPage({
   selectedCategory: parentCategory, 
   setSelectedCategory: setParentCategory,
   onSelectProduct: parentOnSelectProduct,
-  shopInfo = DEFAULT_SHOP_INFO
+  shopInfo = DEFAULT_SHOP_INFO,
+  products = [], catalogueLoading = true, catalogueError = null, onRetryCatalogue
 }) {
   const info = formatShopInfo(shopInfo);
   const [internalCategory, setInternalCategory] = useState(parentCategory || 'ALL');
@@ -41,59 +42,18 @@ export default function ProductsPage({
     setInternalCategory(slug);
   };
 
-  // Firestore integration state
-  const [rawProducts, setRawProducts] = useState(
-    []
-  );
-  const [dataSource, setDataSource] = useState('loading'); // 'loading' | 'live' | 'sample-empty' | 'sample-error'
-  const [firestoreError, setFirestoreError] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-
-  const loadProducts = async () => {
-    setIsLoading(true);
-    setFirestoreError(null);
-    try {
-      const [prodRes, catRes] = await Promise.allSettled([
-        fetchFirestoreProducts(),
-        fetchCategoriesFromFirestore()
-      ]);
-
-      if (catRes.status === 'fulfilled' && catRes.value.success && catRes.value.data.length > 0) {
-        setCategories(catRes.value.data.filter(c => c.isActive));
-      } else {
-        setCategories(DEFAULT_CATEGORIES.filter(c => c.isActive));
-      }
-
-      if (prodRes.status === 'fulfilled' && prodRes.value.success && !prodRes.value.isEmpty && prodRes.value.data.length > 0) {
-        setRawProducts(prodRes.value.data.filter(p => p?.active !== false && p?.isActive !== false && Number.isSafeInteger(p.price) && p.price>0).map(p => ({ ...p, isLive: true, isSample: false })));
-        setDataSource('live');
-      } else {
-        setRawProducts([]);
-        setDataSource('sample-empty');
-      }
-    } catch (err) {
-      setRawProducts([]);
-      setDataSource('sample-error');
-      setFirestoreError(err.message || 'Unknown network error');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
+  const rawProducts = products;
+  const isLoading = catalogueLoading;
+  const firestoreError = catalogueError;
+  const dataSource = catalogueError ? 'sample-error' : products.length ? 'live' : 'sample-empty';
   useEffect(() => {
-    loadProducts();
-    const unsubscribe = subscribeToFirestoreProducts((res) => {
-      if (res && res.success && Array.isArray(res.data)) {
-        setRawProducts(res.data.filter(p => p?.active !== false && p?.isActive !== false && Number.isSafeInteger(p.price) && p.price>0).map(p => ({ ...p, isLive: true, isSample: false })));
-        setDataSource('live');
-        setIsLoading(false);
-      }
-    });
-    return () => {
-      if (unsubscribe) unsubscribe();
-    };
+    let active = true;
+    fetchCategoriesFromFirestore().then(result => {
+      if (active && result.success && result.data.length > 0) setCategories(result.data.filter(c => c.isActive));
+    }).catch(() => {});
+    return () => { active = false; };
   }, []);
-
+  
   const brands = useMemo(() => {
     const defaultBrands = ['All', 'OnePlus', 'Samsung', 'Xiaomi', 'Realme', 'Apple'];
     const dynamicSet = new Set(defaultBrands);
@@ -188,13 +148,13 @@ export default function ProductsPage({
           {/* Cloud Firestore Status Badge & Sync CTA */}
           <div className="flex items-center gap-3">
             <button
-              onClick={loadProducts}
-              disabled={isLoading}
+              onClick={onRetryCatalogue}
+              disabled={isLoading || !catalogueError}
               className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1C1C1C] border border-[#333333] text-gray-300 hover:text-white hover:border-[#D4AF37] transition disabled:opacity-50"
-              title="Query Firebase Firestore 'products' collection"
+              title="Shared live catalogue sync"
             >
               <RefreshCw size={13} className={isLoading ? 'animate-spin text-[#D4AF37]' : ''} />
-              <span>{isLoading ? 'Checking Firestore...' : 'Sync Cloud Data'}</span>
+              <span>{isLoading ? 'Checking Firestore...' : catalogueError ? 'Retry Cloud Sync' : 'Auto Sync Active'}</span>
             </button>
           </div>
         </div>
@@ -235,7 +195,7 @@ export default function ProductsPage({
               <div className="flex items-center gap-2">
                 <AlertCircle size={16} className="text-red-400 shrink-0" />
                 <span>
-                  <strong>Firestore Notice:</strong> Unable to fetch cloud documents ({firestoreError || 'Connection unavailable'}). No products shown until the connection is restored.
+                  <strong>Firestore Notice:</strong> Unable to fetch cloud documents ({firestoreError || 'Connection unavailable'}). Previously loaded products may be outdated.
                 </span>
               </div>
               <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/30 self-start sm:self-auto shrink-0">
