@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { fetchFirestoreProducts, FIREBASE_PROJECT_ID, DEFAULT_SHOP_INFO, formatShopInfo } from '../firebase';
+import React, { useState, useMemo } from 'react';
+import { FIREBASE_PROJECT_ID, DEFAULT_SHOP_INFO, formatShopInfo } from '../firebase';
 import ProductCard from '../components/ProductCard';
 import { 
   Zap, 
@@ -15,64 +15,17 @@ import {
   AlertCircle
 } from 'lucide-react';
 
-export default function AccessoriesPage({ onShowToast, onAddToCart, onBuyNow, onSelectProduct, shopInfo = DEFAULT_SHOP_INFO }) {
+export default function AccessoriesPage({ onShowToast, onAddToCart, onBuyNow, onSelectProduct, shopInfo = DEFAULT_SHOP_INFO, products = [], catalogueLoading = true, catalogueError = null, onRetryCatalogue }) {
   const info = formatShopInfo(shopInfo);
   const [selectedCategory, setSelectedCategory] = useState('all');
 
-  // Firestore integration state
-  const [rawAccessories, setRawAccessories] = useState(
-    []
-  );
-  const [dataSource, setDataSource] = useState('loading'); // 'loading' | 'live' | 'sample-empty' | 'sample-error'
-  const [firestoreError, setFirestoreError] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-
-  const loadAccessories = async () => {
-    setIsLoading(true);
-    setFirestoreError(null);
-    try {
-      const result = await fetchFirestoreProducts();
-      if (result.success && !result.isEmpty && result.data.length > 0) {
-        // Filter for accessory products
-        const accessoriesList = result.data.filter(p => {
-          if (p.active === false || p.isActive === false || !Number.isSafeInteger(p.price) || p.price<=0) return false;
-          const cat = (p.categorySlug || p.category || '').toLowerCase();
-          return cat.includes('charger') || 
-                 cat.includes('cable') || 
-                 cat.includes('audio') || 
-                 cat.includes('headphone') || 
-                 cat.includes('bluetooth') || 
-                 cat.includes('accessori');
-        });
-
-        if (accessoriesList.length > 0) {
-          setRawAccessories(accessoriesList.map(item => ({ ...item, isLive: true, isSample: false })));
-          setDataSource('live');
-          onShowToast?.(`Loaded ${accessoriesList.length} accessories live from Cloud Firestore!`, 'success');
-        } else {
-          setRawAccessories([]);
-          setDataSource('sample-empty');
-        }
-      } else if (result.success && result.isEmpty) {
-        setRawAccessories([]);
-        setDataSource('sample-empty');
-      } else {
-        setRawAccessories([]);
-        setDataSource('sample-error');
-        setFirestoreError(result.error);
-      }
-    } catch (err) {
-      setRawAccessories([]);
-      setDataSource('sample-error');
-      setFirestoreError(err.message || 'Unknown network error');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadAccessories();
-  }, []);
+  const rawAccessories = useMemo(() => products.filter(p => {
+    const cat = (p.categorySlug || p.category || '').toLowerCase();
+    return ['charger','cable','audio','headphone','bluetooth','accessori'].some(key => cat.includes(key));
+  }), [products]);
+  const isLoading = catalogueLoading;
+  const firestoreError = catalogueError;
+  const dataSource = catalogueError ? 'sample-error' : rawAccessories.length ? 'live' : 'sample-empty';
 
   const categories = [
     { id: 'all', label: 'All Accessories', icon: Sparkles },
@@ -112,13 +65,13 @@ export default function AccessoriesPage({ onShowToast, onAddToCart, onBuyNow, on
           {/* Cloud Firestore Status Badge & Sync CTA */}
           <div className="flex items-center gap-3">
             <button
-              onClick={loadAccessories}
-              disabled={isLoading}
+              onClick={onRetryCatalogue}
+              disabled={isLoading || !catalogueError}
               className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1C1C1C] border border-[#333333] text-gray-300 hover:text-white hover:border-[#D4AF37] transition disabled:opacity-50"
-              title="Query Firebase Firestore 'products' collection"
+              title="Shared live catalogue sync"
             >
               <RefreshCw size={13} className={isLoading ? 'animate-spin text-[#D4AF37]' : ''} />
-              <span>{isLoading ? 'Checking Firestore...' : 'Sync Cloud Data'}</span>
+              <span>{isLoading ? 'Checking Firestore...' : catalogueError ? 'Retry Cloud Sync' : 'Auto Sync Active'}</span>
             </button>
           </div>
         </div>
@@ -147,7 +100,7 @@ export default function AccessoriesPage({ onShowToast, onAddToCart, onBuyNow, on
               <div className="flex items-center gap-2">
                 <Database size={16} className="text-[#D4AF37] shrink-0" />
                 <span>
-                  <strong>Firestore Connected (Empty Collection):</strong> The Firestore collection <code>products</code> in project <code>{FIREBASE_PROJECT_ID}</code> contains 0 accessory items. No products displayed.
+                  <strong>Firestore Connected (Empty Collection):</strong> The Firestore collection <code>products</code> in project <code>{FIREBASE_PROJECT_ID}</code> contains 0 accessory items. Previously loaded products may be outdated.
                 </span>
               </div>
               <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 self-start sm:self-auto shrink-0">
