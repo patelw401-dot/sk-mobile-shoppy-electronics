@@ -519,6 +519,22 @@ class FirestoreDataService(
             }
         }
 
+    override suspend fun verifyCheckoutCart(items: List<CartItem>): List<CartItem> {
+        val quantities = items.groupBy { it.product.id }.mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+        val verified = mutableMapOf<String, Product>()
+        for ((id, quantity) in quantities) {
+            require(quantity in 1..99) { "Invalid quantity. Review your cart." }
+            val doc = firestore.collection(COLLECTION_PRODUCTS).document(id)
+                .get(com.google.firebase.firestore.Source.SERVER).await()
+            val product = if (doc.exists()) parseProductDocument(doc) else null
+            require(product != null && product.active && product.inStock && product.price > 0 && product.stock >= quantity) {
+                "A cart item is unavailable. Remove it or reduce quantity and retry."
+            }
+            verified[id] = product
+        }
+        return items.map { it.copy(product = verified.getValue(it.product.id)) }
+    }
+
     override suspend fun getProductById(id: String): Product? {
         return _productsFlow.value.find { it.id == id } ?: try {
             val doc = firestore.collection(COLLECTION_PRODUCTS).document(id).get().await()
