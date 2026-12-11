@@ -254,7 +254,8 @@ export async function fetchFirestoreProducts() {
  */
 export function subscribeToFirestoreProducts(onSuccess, onError) {
   const productsRef = collection(db, 'products');
-  return onSnapshot(productsRef, (querySnapshot) => {
+  return onSnapshot(productsRef, {includeMetadataChanges:true}, (querySnapshot) => {
+    if (querySnapshot.metadata.fromCache || querySnapshot.metadata.hasPendingWrites) return;
     if (querySnapshot.empty) {
       if (onSuccess) onSuccess({ success: true, data: [], isLive: true, isEmpty: true, error: null });
       return;

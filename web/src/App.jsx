@@ -10,7 +10,6 @@ import {ApprovedReviewProvider} from './components/ApprovedReviews';
 import {
   subscribeToAuthChanges,
   isUserAdmin,
-  fetchFirestoreProducts,
   subscribeToFirestoreProducts,
   DEFAULT_REPAIR_PRICING,
   subscribeToRepairPricing,
@@ -47,6 +46,10 @@ function Storefront() {
   useEffect(()=>{if(!isAuthLoading && activePage==='admin' && !canOpenAdmin)setActivePage('home');},[activePage,isAuthLoading,canOpenAdmin]);
   const [selectedProductForDetails, setSelectedProductForDetails] = useState(null);
   const [allStoreProducts, setAllStoreProducts] = useState([]);
+  const [catalogueLoading, setCatalogueLoading] = useState(true);
+  const [catalogueError, setCatalogueError] = useState(null);
+  const [catalogueRevision, setCatalogueRevision] = useState(0);
+  const retryCatalogue = () => { if (!catalogueLoading && catalogueError) setCatalogueRevision(n => n + 1); };
   const [repairServices, setRepairServices] = useState(DEFAULT_REPAIR_PRICING);
   const [shopInfo, setShopInfo] = useState(() => formatShopInfo(DEFAULT_SHOP_INFO));
 
@@ -78,17 +81,34 @@ function Storefront() {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = subscribeToFirestoreProducts((res) => {
-      if (res?.success && Array.isArray(res.data)) {
-        setAllStoreProducts(res.data.filter(p => p?.id && p.active !== false && p.isActive !== false && Number.isSafeInteger(p.price) && p.price > 0));
+    let active = true;
+    setCatalogueLoading(true);
+    setCatalogueError(null);
+    const timer = setTimeout(() => {
+      if (active) {
+        setCatalogueLoading(false);
+        setCatalogueError('Catalogue sync timed out. Retry cloud sync.');
       }
+    }, 20000);
+    const unsubscribe = subscribeToFirestoreProducts((res) => {
+      if (!active || !res?.success || !Array.isArray(res.data) || !res.isLive) return;
+      clearTimeout(timer);
+      setAllStoreProducts(res.data.filter(p => p?.id && p.active !== false && p.isActive !== false && Number.isSafeInteger(p.price) && p.price > 0));
+      setCatalogueLoading(false);
+      setCatalogueError(null);
     }, (err) => {
+      if (!active) return;
+      clearTimeout(timer);
+      setCatalogueLoading(false);
+      setCatalogueError(err?.code === 'resource-exhausted' ? 'Firestore quota temporarily exhausted. Retry after quota reset.' : 'Catalogue sync unavailable. Retry cloud sync.');
       console.warn('Real-time products subscription notice:', err);
     });
     return () => {
-      if (unsubscribe) unsubscribe();
+      active = false;
+      clearTimeout(timer);
+      unsubscribe?.();
     };
-  }, []);
+  }, [catalogueRevision]);
 
   useEffect(() => {
     const unsubscribe = subscribeToRepairPricing((services) => {
@@ -244,7 +264,11 @@ function Storefront() {
         );
       case 'products':
         return (
-          <ProductsPage 
+          <ProductsPage
+            products={allStoreProducts}
+            catalogueLoading={catalogueLoading}
+            catalogueError={catalogueError}
+            onRetryCatalogue={retryCatalogue}
             selectedCategory={selectedCategory}
             setSelectedCategory={setSelectedCategory}
             onShowToast={showToast} 
@@ -256,7 +280,11 @@ function Storefront() {
         );
       case 'accessories':
         return (
-          <AccessoriesPage 
+          <AccessoriesPage
+            products={allStoreProducts}
+            catalogueLoading={catalogueLoading}
+            catalogueError={catalogueError}
+            onRetryCatalogue={retryCatalogue}
             onShowToast={showToast} 
             onAddToCart={handleAddToCart}
             onBuyNow={handleBuyNow}
@@ -276,6 +304,7 @@ function Storefront() {
           />
         );
       case 'checkout':
+        if (catalogueLoading || catalogueError) return <section className="p-8 text-center">Catalogue verification unavailable. New checkout requires current stock and prices. <button className="outline-gold-btn" onClick={()=>setActivePage('products')}>Check catalogue</button><button className="outline-gold-btn" onClick={()=>setActivePage('my-orders')}>Recover existing payment</button></section>;
         if (invalidCart) return <section className="p-8 text-center">Some cart items are unavailable or exceed current stock. Review your cart. <button className="outline-gold-btn" onClick={()=>setActivePage('cart')}>Return to cart</button><button className="outline-gold-btn" onClick={()=>setActivePage('my-orders')}>Recover existing payment</button></section>;
         if (cart.some(phoneComingSoon)) return <section className="p-8 text-center">Phone sales — Coming Soon. Remove phones from your cart. <button onClick={() => setActivePage('cart')}>Return to cart</button></section>;
         return (
@@ -391,6 +420,7 @@ function Storefront() {
 
       {/* Main Page Body */}
       <main className="flex-1">
+        {catalogueError && <div role="status" className="container py-2 text-sm text-amber-300">{catalogueError} Previously loaded catalogue may be outdated. <button className="underline" onClick={retryCatalogue}>Retry cloud sync</button></div>}
         <Suspense fallback={<p role="status" className="p-4">Loading…</p>}>
           {renderPage()}
         </Suspense>
