@@ -82,6 +82,8 @@ class FirestoreDataService(
     private val catalogueScope = if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "staging" else "production"
     private val savedCatalogue = localStorage.loadConfirmedCatalogue(catalogueScope)
     private var lastConfirmedProducts = savedCatalogue?.products.orEmpty()
+    private var hasConfirmedCatalogue = savedCatalogue != null
+    private var recoveredSdkProducts: List<Product> = emptyList()
     private val _productsFlow = MutableStateFlow<List<Product>>(lastConfirmedProducts)
     private var ownerCatalogueMode = false
     private var catalogueRoleRevision = 0L
@@ -431,7 +433,7 @@ class FirestoreDataService(
                 productsListener?.remove()
                 productsListener = null
                 catalogueAttempt.complete(Unit)
-                _productsFlow.value = lastConfirmedProducts
+                _productsFlow.value = if (hasConfirmedCatalogue) lastConfirmedProducts else recoveredSdkProducts
             }
         }
         if (owner && productsListener == null) setupProductsListener()
@@ -468,10 +470,45 @@ class FirestoreDataService(
             }
     }
 
-    private fun catalogueFailureMessage(error: Exception): String =
-        if ((error as? com.google.firebase.firestore.FirebaseFirestoreException)?.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED)
-            "Firestore quota exhausted. Saved products remain available."
-        else "Catalogue could not sync. Saved products may be out of date."
+    private fun catalogueFailureMessage(error: Exception): String {
+        val reason = if ((error as? com.google.firebase.firestore.FirebaseFirestoreException)?.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED)
+            "Firestore quota exhausted." else "Catalogue could not sync."
+        val detail = when {
+            _productsFlow.value.isNotEmpty() && !hasConfirmedCatalogue -> " Showing unverified cached products; list may be incomplete."
+            _productsFlow.value.isNotEmpty() -> " Showing saved products; prices and stock may be outdated."
+            hasConfirmedCatalogue && !ownerCatalogueMode -> " Last confirmed catalogue was empty."
+            else -> " No saved products available. Refresh once the service is available."
+        }
+        return reason + detail
+    }
+
+    // The previous APK also used Firestore's persistent SDK cache. Recover it
+    // locally on upgrades, without treating a partial cache query as a complete
+    // server-confirmed list or trusting legacy demo SharedPreferences.
+    private suspend fun recoverSdkCatalogue(roleRevision: Long) {
+        if (hasConfirmedCatalogue || currentOwner() || recoveredSdkProducts.isNotEmpty()) return
+        try {
+            val snapshot = kotlinx.coroutines.withTimeout(3_000L) {
+                firestore.collection(COLLECTION_PRODUCTS)
+                    .get(com.google.firebase.firestore.Source.CACHE).await()
+            }
+            if (currentOwner() || catalogueRoleRevision != roleRevision || hasConfirmedCatalogue || snapshot.metadata.hasPendingWrites()) return
+            val list = snapshot.documents.mapNotNull { doc ->
+                if (doc.metadata.hasPendingWrites()) null else parseProductDocument(doc)
+            }
+            if (list.isNotEmpty()) {
+                recoveredSdkProducts = list
+                _productsFlow.value = list
+                catalogueStatus.value = "Showing unverified cached products; list may be incomplete. Refresh when online."
+            }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            Log.w(TAG, "Local catalogue recovery timed out", e)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "No recoverable local catalogue", e)
+        }
+    }
 
     // Called on Main; a complete server snapshot replaces the previous snapshot,
     // including deletions and a legitimately empty catalogue.
@@ -480,6 +517,8 @@ class FirestoreDataService(
         val revision = ++catalogueSaveRevision
         catalogueSyncedAt = now
         lastConfirmedProducts = products
+        hasConfirmedCatalogue = true
+        recoveredSdkProducts = emptyList()
         _productsFlow.value = products
         catalogueStatus.value = null
         localStorage.saveProducts(products)
@@ -515,6 +554,9 @@ class FirestoreDataService(
                     }
                     return@withLock _productsFlow.value
                 }
+                val roleRevision = catalogueRoleRevision
+                recoverSdkCatalogue(roleRevision)
+                if (currentOwner() || roleRevision != catalogueRoleRevision) return@withLock _productsFlow.value
                 val now = System.currentTimeMillis()
                 if (!force && CatalogueCachePolicy.isFresh(catalogueSyncedAt, now)) return@withLock _productsFlow.value
                 val elapsed = android.os.SystemClock.elapsedRealtime()
@@ -522,7 +564,6 @@ class FirestoreDataService(
                     return@withLock _productsFlow.value
                 }
                 lastCatalogueAttemptElapsed = elapsed
-                val roleRevision = catalogueRoleRevision
                 try {
                     val snapshot = kotlinx.coroutines.withTimeout(20_000L) {
                         firestore.collection(COLLECTION_PRODUCTS).get(com.google.firebase.firestore.Source.SERVER).await()
@@ -533,7 +574,7 @@ class FirestoreDataService(
                         publishConfirmedCatalogue(list).join()
                     }
                 } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                    catalogueStatus.value = "Catalogue sync timed out. Saved products retained."
+                    catalogueStatus.value = catalogueFailureMessage(e)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
