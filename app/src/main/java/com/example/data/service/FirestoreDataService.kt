@@ -10,6 +10,7 @@ import com.example.admin.model.CustomerRecord
 import com.example.admin.model.ShopSettings
 import com.example.data.firebase.FirebaseConfig
 import com.example.data.storage.LocalStorageManager
+import com.example.data.storage.CatalogueCachePolicy
 import com.example.model.AppNotification
 import com.example.model.CartItem
 import com.example.model.CustomerReview
@@ -78,7 +79,13 @@ class FirestoreDataService(
     private val serviceScope = CoroutineScope(Dispatchers.IO)
 
     // In-memory state flows for real-time reactivity
-    private val _productsFlow = MutableStateFlow<List<Product>>(emptyList())
+    private val catalogueScope = if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "staging" else "production"
+    private val savedCatalogue = localStorage.loadConfirmedCatalogue(catalogueScope)
+    private val _productsFlow = MutableStateFlow<List<Product>>(savedCatalogue?.products.orEmpty())
+    @Volatile private var catalogueSyncedAt = savedCatalogue?.syncedAt ?: 0L
+    private val catalogueSyncMutex = kotlinx.coroutines.sync.Mutex()
+    private val cacheWriteMutex = kotlinx.coroutines.sync.Mutex()
+    private var lastCatalogueAttemptElapsed: Long? = null
     @Volatile private var productsListener: ListenerRegistration? = null
     private val catalogueStatus = MutableStateFlow<String?>(null)
     @Volatile private var catalogueServerReady = false
@@ -105,8 +112,8 @@ class FirestoreDataService(
 
 
     init {
-        // Products, Reels, Categories, Repair Pricing, and Shop Info have public read rules, so safe to listen without auth
-        setupProductsListener()
+        // Only the owner needs continuous product reads. Customers use a confirmed local snapshot.
+        runCatching { FirebaseConfig.getAuth().addIdTokenListener { updateProductListenerRole() } }
         setupReelsListener()
         setupCategoriesListener()
         setupRepairServicesListener()
@@ -399,61 +406,118 @@ class FirestoreDataService(
 
     override fun observeCatalogueError(): Flow<String?> = catalogueStatus.asStateFlow()
 
-    @Synchronized
+    private fun currentOwner(): Boolean = runCatching {
+        val user = FirebaseConfig.getAuth().currentUser
+        AdminAuthService.canOpenAdmin(user?.email, user?.isEmailVerified == true)
+    }.getOrDefault(false)
+
+    private fun updateProductListenerRole() {
+        if (currentOwner()) {
+            if (productsListener == null) setupProductsListener()
+        } else if (productsListener != null) {
+            productsListener?.remove()
+            productsListener = null
+            catalogueAttempt.complete(Unit)
+            catalogueServerReady = false
+        }
+    }
+
     private fun setupProductsListener() {
         productsListener?.remove()
         catalogueAttempt.complete(Unit)
         val attempt = kotlinx.coroutines.CompletableDeferred<Unit>()
         catalogueAttempt = attempt
         catalogueServerReady = false
-        catalogueStatus.value = null
         productsListener = firestore.collection(COLLECTION_PRODUCTS)
             .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
-                if (catalogueAttempt !== attempt) return@addSnapshotListener
+                if (catalogueAttempt !== attempt || !currentOwner()) return@addSnapshotListener
                 if (error != null) {
                     catalogueServerReady = false
-                    catalogueStatus.value = if (error.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) "Firestore quota exhausted. Retry after quota reset." else "Products could not sync. Check your connection and retry."
+                    productsListener?.remove()
+                    productsListener = null
+                    catalogueStatus.value = catalogueFailureMessage(error)
                     attempt.complete(Unit)
-                    Log.w(TAG, "Products listener failed", error)
                     return@addSnapshotListener
                 }
                 if (snapshot != null && !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) {
-                    val productList = snapshot.documents.mapNotNull { parseProductDocument(it) }
-                    if (productList.size != snapshot.size()) {
-                        catalogueServerReady = false
-                        catalogueStatus.value = "Some product records could not be read. Retry catalogue sync."
-                        if (productList.isNotEmpty()) _productsFlow.value = productList
+                    val list = snapshot.documents.mapNotNull { parseProductDocument(it) }
+                    if (list.size != snapshot.size()) {
+                        catalogueStatus.value = "Catalogue contains unreadable records. Saved products retained."
                         attempt.complete(Unit)
                         return@addSnapshotListener
                     }
-                    _productsFlow.value = productList
-                    localStorage.saveProducts(productList)
                     catalogueServerReady = true
-                    catalogueStatus.value = null
+                    publishConfirmedCatalogue(list)
                     attempt.complete(Unit)
                 }
             }
     }
 
-    override suspend fun retryCatalogue(): List<Product> {
-        catalogueServerReady = false
-        setupProductsListener()
-        return getProducts()
+    private fun catalogueFailureMessage(error: Exception): String =
+        if ((error as? com.google.firebase.firestore.FirebaseFirestoreException)?.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED)
+            "Firestore quota exhausted. Saved products remain available."
+        else "Catalogue could not sync. Saved products may be out of date."
+
+    // Called on Main; a complete server snapshot replaces the previous snapshot,
+    // including deletions and a legitimately empty catalogue.
+    private fun publishConfirmedCatalogue(products: List<Product>) {
+        val now = System.currentTimeMillis()
+        catalogueSyncedAt = now
+        _productsFlow.value = products
+        catalogueStatus.value = null
+        localStorage.saveProducts(products)
+        serviceScope.launch {
+            cacheWriteMutex.withLock {
+                if (catalogueSyncedAt == now) localStorage.saveConfirmedCatalogue(catalogueScope, products, now)
+            }
+        }
     }
 
     override fun observeProducts(): Flow<List<Product>> = _productsFlow.asStateFlow()
 
-    // The existing listener already reads the complete collection. Wait for its
-    // first server result instead of running an additional paginated server read.
-    override suspend fun getProducts(): List<Product> {
-        if (catalogueServerReady) return _productsFlow.value
-        val attempt = catalogueAttempt
-        val completed = kotlinx.coroutines.withTimeoutOrNull(20_000L) { attempt.await(); true } ?: false
-        if (!completed && catalogueAttempt === attempt && !catalogueServerReady && catalogueStatus.value == null) {
-            catalogueStatus.value = "Catalogue sync timed out. Check connection and retry."
+    override suspend fun retryCatalogue(): List<Product> = syncCatalogue(force = true)
+    override suspend fun getProducts(): List<Product> = syncCatalogue(force = false)
+
+    private suspend fun syncCatalogue(force: Boolean): List<Product> =
+        kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+            catalogueSyncMutex.withLock {
+                if (currentOwner()) {
+                    if (force && !catalogueServerReady || productsListener == null) setupProductsListener()
+                    if (!catalogueServerReady) {
+                        val attempt = catalogueAttempt
+                        val ready = kotlinx.coroutines.withTimeoutOrNull(20_000L) { attempt.await(); true } ?: false
+                        if (!ready && !catalogueServerReady) catalogueStatus.value = "Catalogue sync timed out."
+                    }
+                    return@withLock _productsFlow.value
+                }
+                updateProductListenerRole()
+                val now = System.currentTimeMillis()
+                if (!force && CatalogueCachePolicy.isFresh(catalogueSyncedAt, now)) return@withLock _productsFlow.value
+                val elapsed = android.os.SystemClock.elapsedRealtime()
+                if (lastCatalogueAttemptElapsed != null && elapsed - lastCatalogueAttemptElapsed!! < CatalogueCachePolicy.RETRY_INTERVAL_MS) {
+                    return@withLock _productsFlow.value
+                }
+                lastCatalogueAttemptElapsed = elapsed
+                try {
+                    val snapshot = kotlinx.coroutines.withTimeout(20_000L) {
+                        firestore.collection(COLLECTION_PRODUCTS).get(com.google.firebase.firestore.Source.SERVER).await()
+                    }
+                    if (!currentOwner()) {
+                        val list = snapshot.documents.mapNotNull { parseProductDocument(it) }
+                        check(list.size == snapshot.size()) { "Unreadable catalogue records" }
+                        publishConfirmedCatalogue(list)
+                    }
+                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                    catalogueStatus.value = "Catalogue sync timed out. Saved products retained."
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    catalogueStatus.value = catalogueFailureMessage(e)
+                    Log.w(TAG, "Catalogue sync failed", e)
+                }
+                _productsFlow.value
+            }
         }
-        return _productsFlow.value
-    }
 
     override suspend fun getProductById(id: String): Product? {
         return _productsFlow.value.find { it.id == id } ?: try {
