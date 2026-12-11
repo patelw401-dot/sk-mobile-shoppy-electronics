@@ -304,6 +304,7 @@ function Storefront() {
           />
         );
       case 'checkout':
+        if (catalogueLoading || catalogueError) return <section className="p-8 text-center">Catalogue verification unavailable. New checkout requires current stock and prices. <button className="outline-gold-btn" onClick={()=>setActivePage('products')}>Check catalogue</button><button className="outline-gold-btn" onClick={()=>setActivePage('my-orders')}>Recover existing payment</button></section>;
         if (invalidCart) return <section className="p-8 text-center">Some cart items are unavailable or exceed current stock. Review your cart. <button className="outline-gold-btn" onClick={()=>setActivePage('cart')}>Return to cart</button><button className="outline-gold-btn" onClick={()=>setActivePage('my-orders')}>Recover existing payment</button></section>;
         if (cart.some(phoneComingSoon)) return <section className="p-8 text-center">Phone sales — Coming Soon. Remove phones from your cart. <button onClick={() => setActivePage('cart')}>Return to cart</button></section>;
         return (
@@ -419,6 +420,7 @@ function Storefront() {
 
       {/* Main Page Body */}
       <main className="flex-1">
+        {catalogueError && <div role="status" className="container py-2 text-sm text-amber-300">{catalogueError} Previously loaded catalogue may be outdated. <button className="underline" onClick={retryCatalogue}>Retry cloud sync</button></div>}
         <Suspense fallback={<p role="status" className="p-4">Loading…</p>}>
           {renderPage()}
         </Suspense>
