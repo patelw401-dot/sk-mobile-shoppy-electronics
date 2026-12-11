@@ -193,10 +193,18 @@ class ShopViewModel(
 
     private var catalogueJob: kotlinx.coroutines.Job? = null
 
+    suspend fun verifyCheckoutCart() {
+        val initial = _uiState.value
+        val verified = dataService.verifyCheckoutCart(initial.cartItems)
+        check(_uiState.value.cartItems == initial.cartItems && _uiState.value.customerUid == initial.customerUid) { "Cart changed. Retry checkout." }
+        _uiState.update { it.copy(cartItems = verified) }
+        dataService.saveCart(verified)
+    }
+
     fun refreshCatalogue(retry: Boolean = true) {
         if (catalogueJob?.isActive == true) return
         catalogueJob = viewModelScope.launch {
-            _uiState.update { it.copy(catalogueLoading = true, catalogueError = null) }
+            _uiState.update { it.copy(catalogueLoading = true) }
             try {
                 val loaded = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
                     if (retry) dataService.retryCatalogue() else dataService.getProducts()
