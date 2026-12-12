@@ -265,3 +265,11 @@ test('browser payment preflight is restricted to explicit HTTPS origin and authe
  assert.equal((await worker.fetch(req('https://shop.example','/orders'),env)).status,403);
  assert.equal((await worker.fetch(req('https://shop.example'),{...base,PRODUCTION_PAYMENT_WEB_ORIGIN:'https://shop.example/path'})).status,403);
 });
+import {paymentDiagnostic} from "./paymentRoutes.js";
+test("payment diagnostics classify errors without leaking arbitrary messages",()=>{
+ assert.deepEqual(paymentDiagnostic(new Error("Razorpay request failed (401)")),{category:"gateway_http",upstreamStatus:401});
+ assert.deepEqual(paymentDiagnostic(new Error("Firestore request failed: 409")),{category:"firestore_http",upstreamStatus:409});
+ assert.deepEqual(paymentDiagnostic(new Error("Invalid stored receipt")),{category:"invalid_stored_receipt"});
+ assert.deepEqual(paymentDiagnostic(new Error("Razorpay transport failed")),{category:"gateway_transport"});
+ assert.deepEqual(paymentDiagnostic(new Error("secret private details")),{category:"unclassified"});
+});
