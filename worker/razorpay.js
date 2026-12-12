@@ -22,12 +22,13 @@ const validId=(v,prefix)=>typeof v==="string" && new RegExp("^"+prefix+"_[A-Za-z
 const validAmount=v=>Number.isSafeInteger(v) && v>=100 && v<=2147483647;
 async function api(env,path,body,transport=fetch) {
   const {id,secret}=assertRazorpayTestConfig(env);
-  const response=await transport("https://api.razorpay.com/v1/"+path,{
+  let response;
+  try { response=await transport("https://api.razorpay.com/v1/"+path,{
     method:body===undefined?"GET":"POST",
     redirect:"error",
     headers:{Authorization:"Basic "+btoa(id+":"+secret),"Content-Type":"application/json"},
     ...(body===undefined?{}:{body:JSON.stringify(body)})
-  });
+  }); } catch { throw new Error("Razorpay transport failed"); }
   if(!response.ok){
     // Never log credentials, raw gateway errors, request bodies or customer details.
     let category="unclassified";
@@ -42,7 +43,7 @@ async function api(env,path,body,transport=fetch) {
     console.warn(JSON.stringify({event:"razorpay_api_rejected",operation:path==="orders"?"create_order":path.startsWith("orders?")?"lookup_orders":"gateway_operation",httpStatus:response.status,category}));
     throw new Error("Razorpay request failed ("+response.status+")");
   }
-  return response.json();
+  try { return await response.json(); } catch { throw new Error("Razorpay response invalid"); }
 }
 export async function createTestGatewayOrder(env, trustedAmountPaise, receipt, transport=fetch) {
   const {id}=assertRazorpayTestConfig(env);
