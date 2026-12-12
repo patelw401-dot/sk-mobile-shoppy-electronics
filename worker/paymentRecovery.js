@@ -1,5 +1,5 @@
 import {unpack,fields} from "./firestore.js";
-import {isTestPayment,assertRazorpayTestConfig,fetchCapturedTestPayment,fetchTestOrderForRecovery,listCapturedTestPayments} from "./razorpay.js";
+import {isTestPayment,assertRazorpayTestConfig,fetchCapturedTestPayment,fetchTestOrderForRecovery,listCapturedTestPayments,findGatewayOrderByReceipt} from "./razorpay.js";
 import {recordCapturedPayment,fulfillCapturedTestOrder} from "./paymentSessions.js";
 
 const validSession=id=>typeof id==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id);
@@ -17,7 +17,7 @@ export async function verifyWebhookSignature(env,raw,signature){
 export async function recoverTestPayment(db,env,uid,id,deps={}){
  assertRazorpayTestConfig(env);
  if(!validSession(id)||typeof uid!=="string"||! /^[\w-]{1,128}$/.test(uid))throw new Error("Invalid checkout ID");
- const s=await db.transaction(async get=>{
+ let s=await db.transaction(async get=>{
   const doc=await get("paymentSessions",id);
   if(doc)return {writes:[],result:unpack(doc)};
   // Close the unused client ID before allowing it to be cleared.
@@ -27,7 +27,40 @@ export async function recoverTestPayment(db,env,uid,id,deps={}){
  if(s.customerId!==uid||s.testMode!==isTestPayment(env))throw new Error("Payment session unavailable");
  if(s.status==="abandoned")return {sessionId:id,status:"abandoned",testMode:isTestPayment(env)};
  if(s.status==="fulfilled"||s.status==="captured_pending_fulfillment")return fulfillCapturedTestOrder(db,env,uid,{sessionId:id});
- if(s.status==="creating")return {sessionId:id,status:"creating",testMode:isTestPayment(env)};
+ if(s.status==="creating"){
+  // A successful lookup can recover an order without issuing another POST.
+  const gatewayOrder=await (deps.find||findGatewayOrderByReceipt)(env,s);
+  if(!gatewayOrder){
+   console.info(JSON.stringify({event:"razorpay_creating_reconciliation",result:"no_matching_order",testMode:isTestPayment(env)}));
+   // One explicitly selected live pilot session only. No automatic unlock on a timeout.
+   if(!isTestPayment(env)&&env.ENABLE_RAZORPAY_LIVE_CHECKOUT==="false"&&env.RAZORPAY_RECONCILE_SESSION_ID===id){
+    const result=await db.transaction(async get=>{
+     const current=unpack(await get("paymentSessions",id));
+     const lock=unpack(await get("paymentCustomerLocks","live-"+uid));
+     const order=await get("orders","RZP-"+id);
+     if(current.customerId!==uid||current.testMode!==false||current.status!=="creating"||current.id!==id||current.receipt!==id||current.amountPaise!==s.amountPaise||current.currency!=="INR"||current.amountPaise<100||current.amountPaise>1000||current.gatewayOrderId||current.paymentId||current.capturedAt||current.refundState||order||lock.sessionId!==id||lock.customerId!==uid||lock.testMode!==false||!Number.isSafeInteger(current.updatedAt)||Date.now()-current.updatedAt<60*60*1000)throw new Error("Session not eligible for approved abandonment");
+     const changes={status:"abandoned",abandonReason:"approved_no_matching_gateway_order",abandonedAt:Date.now(),updatedAt:Date.now()};
+     return {writes:[{update:{name:db.name("paymentSessions",id),fields:fields(changes)},updateMask:{fieldPaths:Object.keys(changes)},currentDocument:{exists:true}}],result:{sessionId:id,status:"abandoned",testMode:false}};
+    });
+    console.info(JSON.stringify({event:"razorpay_creating_reconciliation",result:"approved_abandoned",testMode:false}));
+    return result;
+   }
+   return {sessionId:id,status:"creating",reason:"no_matching_gateway_order",testMode:isTestPayment(env)};
+  }
+  if(gatewayOrder.receipt!==s.receipt||gatewayOrder.amount!==s.amountPaise||gatewayOrder.currency!=="INR"||!/^order_[A-Za-z0-9]{1,80}$/.test(gatewayOrder.id||""))throw new Error("Gateway session mismatch");
+  s=await db.transaction(async get=>{
+   const current=unpack(await get("paymentSessions",id));
+   if(current.customerId!==uid||current.testMode!==isTestPayment(env)||current.receipt!==s.receipt||current.amountPaise!==s.amountPaise)throw new Error("Session changed");
+   if(current.status!=="creating"){
+    if(current.gatewayOrderId!==gatewayOrder.id)throw new Error("Gateway order conflict");
+    return {writes:[],result:current};
+   }
+   if(current.gatewayOrderId&&current.gatewayOrderId!==gatewayOrder.id)throw new Error("Gateway order conflict");
+   const changes={gatewayOrderId:gatewayOrder.id,status:"ready",updatedAt:Date.now()};
+   return {writes:[{update:{name:db.name("paymentSessions",id),fields:fields(changes)},updateMask:{fieldPaths:Object.keys(changes)},currentDocument:{exists:true}}],result:{...current,...changes}};
+  });
+  if(s.status==="fulfilled"||s.status==="captured_pending_fulfillment")return fulfillCapturedTestOrder(db,env,uid,{sessionId:id});
+ }
  if(s.status!=="ready")throw new Error("Payment session not ready");
  const list=deps.list||listCapturedTestPayments,verify=deps.verify||fetchCapturedTestPayment;
  const ids=await list(env,s.gatewayOrderId);
