@@ -32,6 +32,19 @@ export async function recoverTestPayment(db,env,uid,id,deps={}){
   const gatewayOrder=await (deps.find||findGatewayOrderByReceipt)(env,s);
   if(!gatewayOrder){
    console.info(JSON.stringify({event:"razorpay_creating_reconciliation",result:"no_matching_order",testMode:isTestPayment(env)}));
+   // One explicitly selected live pilot session only. No automatic unlock on a timeout.
+   if(!isTestPayment(env)&&env.ENABLE_RAZORPAY_LIVE_CHECKOUT==="false"&&env.RAZORPAY_RECONCILE_SESSION_ID===id){
+    const result=await db.transaction(async get=>{
+     const current=unpack(await get("paymentSessions",id));
+     const lock=unpack(await get("paymentCustomerLocks","live-"+uid));
+     const order=await get("orders","RZP-"+id);
+     if(current.customerId!==uid||current.testMode!==false||current.status!=="creating"||current.id!==id||current.receipt!==id||current.amountPaise!==s.amountPaise||current.currency!=="INR"||current.amountPaise<100||current.amountPaise>1000||current.gatewayOrderId||current.paymentId||current.capturedAt||current.refundState||order||lock.sessionId!==id||lock.customerId!==uid||lock.testMode!==false||!Number.isSafeInteger(current.updatedAt)||Date.now()-current.updatedAt<60*60*1000)throw new Error("Session not eligible for approved abandonment");
+     const changes={status:"abandoned",abandonReason:"approved_no_matching_gateway_order",abandonedAt:Date.now(),updatedAt:Date.now()};
+     return {writes:[{update:{name:db.name("paymentSessions",id),fields:fields(changes)},updateMask:{fieldPaths:Object.keys(changes)},currentDocument:{exists:true}}],result:{sessionId:id,status:"abandoned",testMode:false}};
+    });
+    console.info(JSON.stringify({event:"razorpay_creating_reconciliation",result:"approved_abandoned",testMode:false}));
+    return result;
+   }
    return {sessionId:id,status:"creating",reason:"no_matching_gateway_order",testMode:isTestPayment(env)};
   }
   if(gatewayOrder.receipt!==s.receipt||gatewayOrder.amount!==s.amountPaise||gatewayOrder.currency!=="INR"||!/^order_[A-Za-z0-9]{1,80}$/.test(gatewayOrder.id||""))throw new Error("Gateway session mismatch");
