@@ -25,10 +25,13 @@ async function api(env,path,body,transport=fetch) {
   let response;
   try { response=await transport("https://api.razorpay.com/v1/"+path,{
     method:body===undefined?"GET":"POST",
-    redirect:"error",
+    // Older Workers compatibility dates do not support redirect:"error".
+    // Manual mode plus explicit rejection prevents forwarding credentials.
+    redirect:"manual",
     headers:{Authorization:"Basic "+btoa(id+":"+secret),"Content-Type":"application/json"},
     ...(body===undefined?{}:{body:JSON.stringify(body)})
   }); } catch { throw new Error("Razorpay transport failed"); }
+  if(response.status>=300&&response.status<400)throw new Error("Razorpay redirect rejected");
   if(!response.ok){
     // Never log credentials, raw gateway errors, request bodies or customer details.
     let category="unclassified";
