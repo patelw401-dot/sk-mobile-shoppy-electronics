@@ -289,9 +289,13 @@ fun AdminOrdersScreen(
                         if (o.orderId.startsWith(prefix) && o.isCancelled && com.example.BuildConfig.ORDER_API.isNotBlank()) {
                             var refundBusy by remember(o.orderId) { mutableStateOf(false) }
                             var refundInfo by remember(o.orderId) { mutableStateOf("") }
+                            var refundAttempted by remember(o.orderId) { mutableStateOf(false) }
+                            val refundComplete = o.paymentStatus.equals("Refunded", ignoreCase = true)
+                            val canRequestRefund = o.paymentStatus.equals("Refund Required", ignoreCase = true) && !refundAttempted
                             val sessionId = o.orderId.removePrefix(prefix)
                             fun refundAction(action: String) {
-                                if (refundBusy) return
+                                if (refundBusy || (action == "refund" && !canRequestRefund)) return
+                                if (action == "refund") refundAttempted = true
                                 refundBusy = true
                                 scope.launch {
                                     try {
@@ -303,13 +307,14 @@ fun AdminOrdersScreen(
                                     finally { refundBusy = false }
                                 }
                             }
-                            OutlinedButton(enabled = !refundBusy, onClick = {
+                            OutlinedButton(enabled = !refundBusy && canRequestRefund, onClick = {
                                 android.app.AlertDialog.Builder(context).setTitle("Full refund")
                                     .setMessage("Return the verified payment to its original payment method? " + formatInr(o.totalAmount))
                                     .setNegativeButton("Cancel", null).setPositiveButton("Request refund") { _, _ -> refundAction("refund") }.show()
                             }) { Text("Request Full Refund") }
                             OutlinedButton(enabled = !refundBusy, onClick = { refundAction("refund-status") }) { Text("Check Refund Status") }
-                            if (refundInfo.isNotBlank()) Text(refundInfo, fontSize = 11.sp, color = LightTextPrimary)
+                            if (refundComplete) Text("Refund processed. Confirm credit to the original payment method.", fontSize = 11.sp, color = LightTextPrimary)
+                            else if (refundInfo.isNotBlank()) Text(refundInfo, fontSize = 11.sp, color = LightTextPrimary)
                         }
                     }
                     Text(text = "Current Status: ${o.status}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ShopPrimaryBlue)
