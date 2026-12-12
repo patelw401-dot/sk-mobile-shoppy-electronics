@@ -41,7 +41,7 @@ export async function pendingPaymentSession(db,env,uid){
   const lock=unpack(await get(lockCollection,lockId(uid,env)));
   if(!lock.sessionId)return {writes:[],result:{sessionId:"",status:"none",testMode:isTestPayment(env)}};
   const s=owned(await get(collection,sessionId(lock.sessionId)),uid,env);
-  const terminal=s.status==="fulfilled"||s.refundState==="processed";
+  const terminal=s.status==="fulfilled"||s.status==="abandoned"||s.refundState==="processed";
   return {writes:[],result:{sessionId:terminal?"":s.id,status:terminal?"none":s.status,testMode:isTestPayment(env)}};
  });
 }
@@ -52,7 +52,7 @@ export async function startPaymentSession(db,env,uid,input,gateway=createTestGat
   const existing=await get(collection,id);
   if(existing){const s=owned(existing,uid,env);return {writes:[],result:{fresh:false,s}}}
   const lock=unpack(await get(lockCollection,lockId(uid,env)));
-  if(lock.sessionId){const prior=owned(await get(collection,sessionId(lock.sessionId)),uid,env);if(prior.status!=="fulfilled"&&prior.refundState!=="processed")throw new Error("Existing payment requires reconciliation");}
+  if(lock.sessionId){const prior=owned(await get(collection,sessionId(lock.sessionId)),uid,env);if(prior.status!=="fulfilled"&&prior.status!=="abandoned"&&prior.refundState!=="processed")throw new Error("Existing payment requires reconciliation");}
   const now=Date.now(),order=await quote(get,input,now);
   if(input.expectedAmountPaise!==undefined&&(!Number.isSafeInteger(input.expectedAmountPaise)||input.expectedAmountPaise!==order.total*100))throw new Error("Checkout total changed");
   if(!isTestPayment(env) && (env.ENABLE_RAZORPAY_LIVE_CHECKOUT!=="true" || order.total>10))throw new Error("Live pilot checkout disabled or exceeds ₹10");

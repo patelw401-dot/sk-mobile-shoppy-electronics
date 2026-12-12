@@ -13,7 +13,7 @@ test("test order creation uses server amount and returns only public key",async(
  const order=await createTestGatewayOrder(env,500,"test_receipt",async(url,options)=>{
   assert.equal(url,"https://api.razorpay.com/v1/orders");
   assert.deepEqual(JSON.parse(options.body),{amount:500,currency:"INR",receipt:"test_receipt",partial_payment:false});
-  assert.equal(options.redirect,"error");
+  assert.equal(options.redirect,"manual");
   return new Response(JSON.stringify({id:"order_Test123",amount:500,currency:"INR",receipt:"test_receipt",status:"created"}));
  });
  assert.equal(order.clientKeyId,env.RAZORPAY_KEY_ID);
@@ -38,4 +38,23 @@ test("reject forged signature without API call",async()=>{
 test("reject uncaptured or mismatched payment",async()=>{
  for(const change of [{amount:1},{currency:"USD"},{order_id:"order_Other"},{status:"authorized"},{captured:false},{id:"pay_Other"}])
   await assert.rejects(verifyTestGatewayPayment(env,session,payment.id,sig,mock({...payment,...change})),/not confirmed captured/);
+});
+
+import {findGatewayOrderByReceipt} from "./razorpay.js";
+test("receipt reconciliation uses GET and validates matching order",async()=>{
+ const s={receipt:"test_receipt",amountPaise:500,currency:"INR"};
+ const match={id:"order_Test123",receipt:s.receipt,amount:500,currency:"INR",status:"created"};
+ assert.deepEqual(await findGatewayOrderByReceipt(env,s,async(url,options)=>{assert.equal(options.method,"GET");assert.equal(new URL(url).searchParams.get("receipt"),s.receipt);return new Response(JSON.stringify({items:[match]}))}),match);
+ assert.equal(await findGatewayOrderByReceipt(env,s,mock({items:[]})),null);
+ await assert.rejects(findGatewayOrderByReceipt(env,s,mock({items:[match,match]})),/Multiple/);
+ await assert.rejects(findGatewayOrderByReceipt(env,s,mock({items:[{...match,amount:1}]})),/mismatch/);
+});
+
+test("Workers-compatible redirect handling never follows redirect or retries order creation",async()=>{
+ let calls=0;
+ await assert.rejects(createTestGatewayOrder(env,500,"test_receipt",async(url,options)=>{
+  calls++;assert.equal(options.redirect,"manual");
+  return new Response(null,{status:302,headers:{Location:"https://example.invalid/"}});
+ }),/redirect rejected/);
+ assert.equal(calls,1);
 });

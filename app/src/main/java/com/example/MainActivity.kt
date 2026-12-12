@@ -236,7 +236,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                 check(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == owner)
                 showTestResult(id, result)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { testNotice("Verification pending", "Payment is not confirmed yet. Use Recover Test Payment; do not pay again.") }
+            catch (e: Exception) { testNotice("Verification pending", "Payment is not confirmed yet. Use Recover Payment; do not pay again.") }
             finally { testPaymentBusy = false }
         }
     }
@@ -245,7 +245,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         checkoutOwner = null
         checkoutSession = null
         testPaymentBusy = false
-        testNotice("Checkout closed or failed", "No order confirmed by the app. Recover Test Payment before resuming the same checkout.")
+        testNotice("Checkout closed or failed", "No order confirmed by the app. Recover Payment before resuming the same checkout.")
     }
 
     private val pushPermission = registerForActivityResult(

@@ -22,14 +22,31 @@ const validId=(v,prefix)=>typeof v==="string" && new RegExp("^"+prefix+"_[A-Za-z
 const validAmount=v=>Number.isSafeInteger(v) && v>=100 && v<=2147483647;
 async function api(env,path,body,transport=fetch) {
   const {id,secret}=assertRazorpayTestConfig(env);
-  const response=await transport("https://api.razorpay.com/v1/"+path,{
+  let response;
+  try { response=await transport("https://api.razorpay.com/v1/"+path,{
     method:body===undefined?"GET":"POST",
-    redirect:"error",
+    // Older Workers compatibility dates do not support redirect:"error".
+    // Manual mode plus explicit rejection prevents forwarding credentials.
+    redirect:"manual",
     headers:{Authorization:"Basic "+btoa(id+":"+secret),"Content-Type":"application/json"},
     ...(body===undefined?{}:{body:JSON.stringify(body)})
-  });
-  if(!response.ok)throw new Error("Razorpay request failed ("+response.status+")");
-  return response.json();
+  }); } catch { throw new Error("Razorpay transport failed"); }
+  if(response.status>=300&&response.status<400)throw new Error("Razorpay redirect rejected");
+  if(!response.ok){
+    // Never log credentials, raw gateway errors, request bodies or customer details.
+    let category="unclassified";
+    try {
+      const error=(await response.json())?.error;
+      const description=typeof error?.description==="string"?error.description.toLowerCase():"";
+      if(/authenticat|api key|key\/secret|invalid credentials/.test(description))category="authentication";
+      else if(/live mode|activat|not enabled|not allowed/.test(description))category="merchant_restriction";
+      else if(/duplicate|already been processed/.test(description))category="duplicate_receipt";
+      else if(/amount|currency|receipt/.test(description))category="validation";
+    }catch{}
+    console.warn(JSON.stringify({event:"razorpay_api_rejected",operation:path==="orders"?"create_order":path.startsWith("orders?")?"lookup_orders":"gateway_operation",httpStatus:response.status,category}));
+    throw new Error("Razorpay request failed ("+response.status+")");
+  }
+  try { return await response.json(); } catch { throw new Error("Razorpay response invalid"); }
 }
 export async function createTestGatewayOrder(env, trustedAmountPaise, receipt, transport=fetch) {
   const {id}=assertRazorpayTestConfig(env);
@@ -94,4 +111,17 @@ export async function findTestFullRefund(env,paymentId,amount,receipt,transport=
  const matches=result.items.filter(r=>r.receipt===receipt);
  if(matches.length>1)throw new Error("Multiple refunds require reconciliation");
  return matches.length?validateRefund(matches[0],paymentId,amount,receipt):null;
+}
+
+/** Read-only lookup; never recreate an order based on an ambiguous POST response. */
+export async function findGatewayOrderByReceipt(env,session,transport=fetch){
+  if(typeof session?.receipt!=="string"||! /^[A-Za-z0-9_-]{1,40}$/.test(session.receipt)||!validAmount(session.amountPaise)||session.currency!=="INR")throw new Error("Invalid stored receipt");
+  const result=await api(env,"orders?count=100&receipt="+encodeURIComponent(session.receipt),undefined,transport);
+  if(!Array.isArray(result.items)||result.items.length>=100)throw new Error("Receipt lookup incomplete");
+  const matches=result.items.filter(o=>o.receipt===session.receipt);
+  if(matches.length>1)throw new Error("Multiple gateway orders require reconciliation");
+  if(!matches.length)return null;
+  const order=matches[0];
+  if(!validId(order.id,"order")||order.amount!==session.amountPaise||order.currency!=="INR"||!["created","attempted","paid"].includes(order.status))throw new Error("Gateway receipt mismatch");
+  return order;
 }

@@ -13,6 +13,38 @@ async function readLimited(request){
  try{while(true){const {done,value}=await reader.read();if(done)break;length+=value.byteLength;if(length>65536){await reader.cancel();throw new Error("Body too large");}chunks.push(value);}}finally{reader.releaseLock();}
  const raw=new Uint8Array(length);let offset=0;for(const c of chunks){raw.set(c,offset);offset+=c.length;}return raw;
 }
+// Log only fixed codes; never emit raw exceptions, tokens, IDs or order data.
+export function paymentDiagnostic(error){
+ const message=typeof error?.message==="string"?error.message:"";
+ const gateway=/^Razorpay request failed \(([1-5][0-9]{2})\)$/.exec(message);
+ if(gateway)return {category:"gateway_http",upstreamStatus:Number(gateway[1])};
+ const firestore=/^Firestore request failed: ([1-5][0-9]{2})$/.exec(message);
+ if(firestore)return {category:"firestore_http",upstreamStatus:Number(firestore[1])};
+ const known={
+  "Invalid stored receipt":"invalid_stored_receipt",
+  "Receipt lookup incomplete":"receipt_lookup_incomplete",
+  "Multiple gateway orders require reconciliation":"multiple_gateway_orders",
+  "Gateway receipt mismatch":"gateway_receipt_mismatch",
+  "Gateway session mismatch":"gateway_session_mismatch",
+  "Gateway order conflict":"gateway_order_conflict",
+  "Session changed":"session_changed",
+  "Payment session unavailable":"session_unavailable",
+  "Payment session not ready":"session_not_ready",
+  "Invalid checkout ID":"invalid_checkout_id",
+  "Invalid gateway payments response":"gateway_payments_response",
+  "Invalid gateway order":"invalid_gateway_order",
+  "Unexpected gateway order":"unexpected_gateway_order",
+  "Payment session requires reconciliation; do not retry gateway creation":"creating_lock",
+  "Existing payment requires reconciliation":"customer_lock",
+  "Checkout total changed":"checkout_total_changed",
+  "Invalid checkout":"invalid_checkout",
+  "Product unavailable":"product_unavailable",
+  "Unsupported field":"firestore_encoding",
+  "Razorpay transport failed":"gateway_transport",
+  "Razorpay response invalid":"gateway_response_invalid"
+ };
+ return {category:Object.hasOwn(known,message)?known[message]:"unclassified"};
+}
 export async function paymentRoute(request,env,reply,deps={}){
  const path=new URL(request.url).pathname;
  try{assertRazorpayTestConfig(env);if(isTestPayment(env)?(!path.startsWith("/payments/test/")||env.ENABLE_STAGING_ORDERS!=="true"||env.ENABLE_RAZORPAY_TEST_API!=="true"):(!path.startsWith("/payments/live/")||env.ENABLE_PRODUCTION_ORDERS!=="true"))throw new Error("Disabled");}catch{return reply({error:"Test payment API disabled"},503);}
@@ -31,8 +63,10 @@ export async function paymentRoute(request,env,reply,deps={}){
  if(!path.includes("/refund")&&!(path.endsWith("/cancel")&&isStoreOwner(claims))&&!String((isTestPayment(env)?env.RAZORPAY_TEST_UIDS:env.RAZORPAY_LIVE_UIDS)||"").split(",").map(x=>x.trim()).filter(Boolean).includes(claims.sub))return reply({error:"Test customer not approved"},403);
  if(path.endsWith("/availability"))return reply({data:{testMode:isTestPayment(env),checkoutEnabled:isTestPayment(env)||env.ENABLE_RAZORPAY_LIVE_CHECKOUT==="true"}});
  let input;try{input=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await readLimited(request)));if(!input||typeof input!=="object"||Array.isArray(input))throw new Error("Invalid input");}catch{return reply({error:"Invalid request body"},400);}
+ let stage="open_db";
  try{
   const db=await openDb(env);let data;
+  stage="operation";
   if(path.endsWith("/cancel")){
    const prefix=isTestPayment(env)?"TEST-RZP-":"RZP-";
    if(typeof input.orderId!=="string"||!input.orderId.startsWith(prefix)||! /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(input.orderId.slice(prefix.length)))throw new Error("Invalid online order");
@@ -46,5 +80,9 @@ export async function paymentRoute(request,env,reply,deps={}){
   else if(path.endsWith("/refund-status"))data=await recoverTestRefund(db,env,claims,input.sessionId);
   else return reply({error:"Not found"},404);
   return reply({data});
- }catch{return reply({error:"Payment operation incomplete; recover existing session before retrying"},409);}
+ }catch(error){
+  const diagnostic=paymentDiagnostic(error);
+  console.warn(JSON.stringify({event:"payment_operation_failed",operation:path.split("/").pop(),stage,...diagnostic,testMode:isTestPayment(env)}));
+  return reply({error:"Payment operation incomplete; recover existing session before retrying"},409);
+ }
 }

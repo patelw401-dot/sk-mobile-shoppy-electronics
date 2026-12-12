@@ -18,7 +18,12 @@ import java.util.UUID
 class RazorpayTestClient(context: Context) {
     val testMode = BuildConfig.STAGING_ORDER_API.isNotBlank()
     private val prefs = context.applicationContext.getSharedPreferences(if (testMode) "razorpay_test_pending" else "razorpay_live_pending", Context.MODE_PRIVATE)
-    private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .callTimeout(75, java.util.concurrent.TimeUnit.SECONDS)
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
     private fun uid(): String {
         if (testMode) {
             check(BuildConfig.ORDER_API == "https://sk-mobile-shoppy-electronics.patelw401.workers.dev")
