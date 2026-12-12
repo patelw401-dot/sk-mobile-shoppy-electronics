@@ -236,3 +236,21 @@ test("missing checkout recovery closes ID without allowing delayed creation",asy
  assert.equal((await pendingPaymentSession(db,env,"u")).status,"none");
  assert.equal(db.data.get("products/p").stock,5);
 });
+
+test("creating recovery uses receipt lookup only, preserves lock if no matching order",async()=>{
+ const db=fakeDb();
+ await assert.rejects(startPaymentSession(db,env,"u",input,async()=>{throw new Error("network")}));
+ const result=await recoverTestPayment(db,env,"u",input.sessionId,{find:async(e,s)=>{assert.equal(s.receipt,input.sessionId);return null},list:never});
+ assert.equal(result.status,"creating");
+ assert.equal(result.reason,"no_matching_gateway_order");
+ await assert.rejects(startPaymentSession(db,env,"u",{...input,sessionId:"22345678-1234-4234-8234-123456789abc"},never),/reconciliation/);
+});
+test("creating recovery binds only exact matching order then checks capture",async()=>{
+ const db=fakeDb();
+ await assert.rejects(startPaymentSession(db,env,"u",input,async()=>{throw new Error("network")}));
+ const matched={id:"order_Test123",receipt:input.sessionId,amount:20000,currency:"INR",status:"created"};
+ await assert.rejects(recoverTestPayment(db,env,"u",input.sessionId,{find:async()=>({...matched,amount:1}),list:never}),/mismatch/);
+ const result=await recoverTestPayment(db,env,"u",input.sessionId,{find:async()=>matched,list:async(e,id)=>{assert.equal(id,matched.id);return []}});
+ assert.equal(result.status,"ready");assert.equal(result.gatewayOrderId,matched.id);
+ assert.equal(db.data.get("products/p").stock,5);
+});
