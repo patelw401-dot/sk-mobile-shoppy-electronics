@@ -254,3 +254,29 @@ test("creating recovery binds only exact matching order then checks capture",asy
  assert.equal(result.status,"ready");assert.equal(result.gatewayOrderId,matched.id);
  assert.equal(db.data.get("products/p").stock,5);
 });
+
+test("old live creating session closes only with exact approval and no gateway order",async()=>{
+ const db=fakeDb();
+ const live={...env,BACKEND_ENV:"production",FIREBASE_PROJECT_ID:"gen-lang-client-0232823199",FIRESTORE_DATABASE:"ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87",ENABLE_RAZORPAY_LIVE_API:"true",ENABLE_RAZORPAY_LIVE_CHECKOUT:"false",RAZORPAY_KEY_ID:"rzp_live_Mock123",RAZORPAY_RECONCILE_SESSION_ID:input.sessionId};
+ db.data.get("products/p").price=5;
+ const quote={...input,items:[{id:"p",quantity:1}]};
+ await assert.rejects(startPaymentSession(db,{...live,ENABLE_RAZORPAY_LIVE_CHECKOUT:"true"},"u",quote,async()=>{throw new Error("network")}));
+ const key="paymentSessions/"+input.sessionId;
+ const deps={find:async()=>null,list:never};
+ await assert.rejects(recoverTestPayment(db,live,"u",input.sessionId,deps),/not eligible/);
+ db.data.get(key).updatedAt=Date.now()-2*60*60*1000;
+ assert.equal((await recoverTestPayment(db,{...live,RAZORPAY_RECONCILE_SESSION_ID:""},"u",input.sessionId,deps)).status,"creating");
+ assert.equal((await recoverTestPayment(db,{...live,ENABLE_RAZORPAY_LIVE_CHECKOUT:"true"},"u",input.sessionId,deps)).status,"creating");
+ db.data.get(key).paymentId="pay_SafetyCheck";
+ await assert.rejects(recoverTestPayment(db,live,"u",input.sessionId,deps),/not eligible/);
+ delete db.data.get(key).paymentId;
+ const result=await recoverTestPayment(db,live,"u",input.sessionId,deps);
+ assert.equal(result.status,"abandoned");
+ assert.equal(db.data.get(key).abandonReason,"approved_no_matching_gateway_order");
+ assert.equal((await pendingPaymentSession(db,live,"u")).status,"none");
+ assert.equal(db.data.get("products/p").stock,5);
+ assert.equal(db.data.get("paymentCustomerLocks/live-u").sessionId,input.sessionId);
+ assert.deepEqual(await recoverTestPayment(db,live,"u",input.sessionId,{find:never}),result);
+ const next=await startPaymentSession(db,{...live,ENABLE_RAZORPAY_LIVE_CHECKOUT:"true"},"u",{...quote,sessionId:"22345678-1234-4234-8234-123456789abc"},gateway);
+ assert.equal(next.status,"ready");
+});
