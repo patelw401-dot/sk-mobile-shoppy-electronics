@@ -3,7 +3,7 @@ import { canOpenAdmin, STORE_OWNER_EMAIL } from './adminAccess.js';
 import { stagingConfig, sendStagingOrder } from './stagingOrders';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getFirestore, collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, query, orderBy, where, serverTimestamp, onSnapshot, runTransaction, deleteField } from 'firebase/firestore';
+import { getFirestore, collection, getDocs, getDoc, getDocFromServer, doc, setDoc, updateDoc, deleteDoc, query, orderBy, where, serverTimestamp, onSnapshot, runTransaction, deleteField } from 'firebase/firestore';
 import { 
   getAuth, 
   onIdTokenChanged,
@@ -839,7 +839,11 @@ export async function cancelCustomerOrder(orderId, currentUser, reason = 'Cancel
   if (!currentUser || !currentUser.uid) {
     throw new Error('Authentication required.');
   }
-  await callCustomerOrder('cancelStoreOrder', { orderId, reason });
+  if (auth.currentUser?.uid !== currentUser.uid) throw new Error('Account changed. Sign in again.');
+  const result = await callCustomerOrder('cancelStoreOrder', { orderId, reason });
+  if (result?.data?.cancelled !== true) throw new Error('Cancellation not confirmed. Refresh orders.');
+  const saved = (await getDocFromServer(doc(db, 'orders', orderId))).data();
+  if (auth.currentUser?.uid !== currentUser.uid || !saved || saved.customerId !== currentUser.uid || (saved.orderStatus || saved.status) !== 'Cancelled' || saved.stockDeducted === true) throw new Error('Cancellation confirmation unavailable. Refresh orders.');
   return true;
 }
 
@@ -860,7 +864,11 @@ export function subscribeAdminOrders(onOrders, onError) {
  */
 export async function updateAdminOrderStatus(orderId, newStatus, adminEmail, adminNote = '') {
   if (newStatus === 'Cancelled') {
-    await callCustomerOrder('cancelStoreOrder', { orderId, reason: adminNote });
+    const uid = auth.currentUser?.uid;
+    const result = await callCustomerOrder('cancelStoreOrder', { orderId, reason: adminNote });
+    if (!uid || result?.data?.cancelled !== true) throw new Error('Cancellation not confirmed.');
+    const saved = (await getDocFromServer(doc(db, 'orders', orderId))).data();
+    if (auth.currentUser?.uid !== uid || !saved || (saved.orderStatus || saved.status) !== 'Cancelled' || saved.stockDeducted === true) throw new Error('Cancellation confirmation unavailable. Refresh orders.');
     return true;
   }
   if (staging) {
