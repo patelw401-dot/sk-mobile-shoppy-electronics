@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { MAX_PRODUCT_PHOTOS, normalizeProductPhotos, productPhotosValid, appendProductPhotos, prepareProductPhoto } from '../productPhotoPolicy';
 import { 
   fetchAdminProducts, 
   saveAdminProductToFirestore, 
@@ -128,6 +129,10 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
   const [products, setProducts] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [photoLink, setPhotoLink] = useState('');
+  const photoGeneration = useRef(0);
+  const photoBusy = useRef(false);
   const [isSeeding, setIsSeeding] = useState(false);
   const [categoriesList, setCategoriesList] = useState(DEFAULT_CATEGORIES);
 
@@ -167,6 +172,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
     stock: 0,
     description: '',
     imageUrl: '',
+      images: [],
     badge: '',
       showOriginalBadge: false,
     isFeatured: false,
@@ -300,7 +306,9 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
     return [];
   };
 
+  const resetPhotoUpload = () => { photoGeneration.current++; photoBusy.current = false; setUploadingPhotos(false); setPhotoLink(''); };
   const handleOpenAdd = () => {
+    resetPhotoUpload();
     setEditingProduct(null);
     setFormData({
       name: '',
@@ -311,6 +319,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
       stock: 0,
       description: '',
       imageUrl: '',
+      images: [],
       badge: '',
       showOriginalBadge: false,
       isFeatured: false,
@@ -331,6 +340,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
   };
 
   const handleOpenEdit = (prod) => {
+    resetPhotoUpload();
     setEditingProduct(prod);
     let list = [];
     if (prod.specs && typeof prod.specs === 'object') {
@@ -362,6 +372,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
       stock: prod.stock !== undefined ? prod.stock : (prod.inStock ? 5 : 0),
       description: prod.description || '',
       imageUrl: prod.imageUrl || prod.image || '',
+      images: normalizeProductPhotos([prod.imageUrl || prod.image || '', ...(Array.isArray(prod.images) ? prod.images : [])]),
       badge: prod.badge || '',
       showOriginalBadge: prod.showOriginalBadge === true,
       isFeatured: Boolean(prod.isFeatured),
@@ -397,50 +408,44 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
     return specs;
   };
 
-  // Handle local image file upload & convert to compact data URL
-  const handleFileUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const selectedPhotos = normalizeProductPhotos([formData.imageUrl, ...(formData.images || [])]);
+  const previousPhotos = editingProduct ? normalizeProductPhotos([editingProduct.imageUrl || editingProduct.image || '', ...(Array.isArray(editingProduct.images) ? editingProduct.images : [])]) : [];
+  const unchangedLegacy = !!editingProduct && JSON.stringify(selectedPhotos) === JSON.stringify(previousPhotos);
+  const photosValid = productPhotosValid(selectedPhotos, Array.isArray(editingProduct?.spinImages) ? editingProduct.spinImages : []) || unchangedLegacy;
+  const updatePhotos = (photos) => setFormData(prev => ({ ...prev, imageUrl: photos[0] || '', images: photos }));
+  const addPhotoLink = (value) => {
+    if (photoBusy.current || isSubmitting) return;
+    if (!/^https:\/\//i.test(value.trim())) { onShowToast?.('Enter an HTTPS image URL.', 'error'); return; }
+    try { updatePhotos(appendProductPhotos(selectedPhotos, [value])); setPhotoLink(''); }
+    catch (err) { onShowToast?.(err.message, 'error'); }
+  };
 
-    if (file.size > 2 * 1024 * 1024) {
-      onShowToast?.('Please choose an image under 2MB for fast loading.', 'error');
-      return;
+  const handleFileUpload = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length || photoBusy.current || isSubmitting) return;
+    if (files.length > MAX_PRODUCT_PHOTOS - selectedPhotos.length) {
+      onShowToast?.('Maximum 4 product photos. Select fewer images.', 'error'); return;
     }
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        // Resize canvas to max 400x400 for compact Firestore storage
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-        const maxDim = 400;
-
-        if (width > height && width > maxDim) {
-          height = Math.round((height * maxDim) / width);
-          width = maxDim;
-        } else if (height > maxDim) {
-          width = Math.round((width * maxDim) / height);
-          height = maxDim;
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-        const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
-
-        setFormData(prev => ({ ...prev, imageUrl: compressedDataUrl }));
-        onShowToast?.('Product image loaded and optimized!', 'success');
-      };
-      img.src = event.target.result;
-    };
-    reader.readAsDataURL(file);
+    const generation = photoGeneration.current;
+    photoBusy.current = true;
+    setUploadingPhotos(true);
+    try {
+      const prepared = [];
+      for (const file of files) prepared.push(await prepareProductPhoto(file));
+      if (generation !== photoGeneration.current) return;
+      updatePhotos(appendProductPhotos(selectedPhotos, prepared));
+    } catch (err) {
+      if (generation === photoGeneration.current) onShowToast?.(err.message || 'Image upload failed.', 'error');
+    } finally {
+      if (generation === photoGeneration.current) { photoBusy.current = false; setUploadingPhotos(false); }
+    }
   };
 
   const handleSaveProduct = async (e) => {
     e.preventDefault();
+    if (photoBusy.current || isSubmitting) return;
+    if (!photosValid) { onShowToast?.('Add 1–4 product photos within the safe image size.', 'error'); return; }
     if (!formData.name.trim()) {
       onShowToast?.('Please enter a product name.', 'error');
       return;
@@ -486,7 +491,8 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
         stock: parseInt(formData.stock, 10) >= 0 ? parseInt(formData.stock, 10) : 0,
         inStock: parseInt(formData.stock, 10) > 0,
         description: formData.description.trim(),
-        imageUrl: formData.imageUrl.trim(),
+        imageUrl: selectedPhotos[0] || '',
+        images: selectedPhotos,
         badge: formData.badge.trim(),
         showOriginalBadge: formData.showOriginalBadge === true,
         isFeatured: formData.isFeatured,
@@ -503,7 +509,6 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
       if (editingProduct && editingProduct.id) {
         payload.id = editingProduct.id;
         payload.createdAt = editingProduct.createdAt || null;
-        payload.images = Array.isArray(editingProduct.images) ? editingProduct.images : [];
         payload.rating = editingProduct.rating ?? 0;
         payload.reviewCount = editingProduct.reviewCount ?? 0;
         payload.expectedStock = editingProduct.stock;
@@ -1395,66 +1400,41 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
                 )}
               </div>
 
-              {/* Image Input Options */}
+              {/* Product photos */}
               <div className="space-y-2">
                 <label className="block text-xs font-semibold text-gray-300">
-                  Product Image (URL, Local Upload, or Preset)
+                  Product Photos ({selectedPhotos.length}/4) — first photo is the cover
                 </label>
-                <div className="flex gap-2">
-                  <input
-                    type="url"
-                    placeholder="https://example.com/image.jpg"
-                    value={formData.imageUrl}
-                    onChange={(e) => setFormData({ ...formData, imageUrl: e.target.value })}
-                    className="flex-1 bg-[#0E0E0E] border border-[#2E2E2E] rounded-lg px-3.5 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
-                  />
-                  <label className="py-2 px-3 rounded-lg bg-[#222222] hover:bg-[#2C2C2C] text-xs font-semibold text-gray-300 hover:text-white cursor-pointer flex items-center gap-1.5 border border-[#333333]">
-                    <Upload size={14} />
-                    <span>Upload</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleFileUpload}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-
-                {/* Preset suggestions */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <span className="text-[10px] text-gray-500">Quick Presets:</span>
-                  {PRESET_IMAGES.slice(0, 5).map((p, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setFormData(prev => ({ ...prev, imageUrl: p.url, brand: prev.brand || p.brand }))}
-                      className="text-[10px] px-2 py-0.5 rounded bg-[#181818] border border-[#2E2E2E] text-gray-400 hover:text-[#D4AF37] hover:border-[#D4AF37]/40 transition"
-                    >
-                      {p.name}
-                    </button>
+                <div className="grid grid-cols-2 gap-2">
+                  {selectedPhotos.map((photo, index) => (
+                    <div key={photo} className="p-2 bg-[#141414] border border-[#333333] rounded-lg">
+                      <img src={photo} alt={'Product photo ' + (index + 1)} className="w-full h-24 object-contain rounded" />
+                      <div className="flex justify-between items-center text-xs mt-1">
+                        <span>{index === 0 ? 'Cover' : 'Photo ' + (index + 1)}</span>
+                        <button type="button" disabled={uploadingPhotos || isSubmitting} className="text-red-400" onClick={() => updatePhotos(selectedPhotos.filter((_, i) => i !== index))}>Remove</button>
+                      </div>
+                    </div>
                   ))}
                 </div>
-
-                {/* Image Preview */}
-                {formData.imageUrl && (
-                  <div className="mt-2 p-2 rounded-lg bg-[#0E0E0E] border border-[#262626] flex items-center gap-3">
-                    <img 
-                      src={formData.imageUrl} 
-                      alt="Preview" 
-                      className="w-12 h-12 object-contain rounded bg-[#141414] border border-[#222222]" 
-                    />
-                    <div className="overflow-hidden flex-1 text-[11px] text-gray-400 truncate">
-                      Image attached: <span className="text-gray-300">{formData.imageUrl.slice(0, 45)}...</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setFormData({ ...formData, imageUrl: '' })}
-                      className="text-gray-500 hover:text-red-400 text-xs px-2"
-                    >
-                      Clear
-                    </button>
-                  </div>
-                )}
+                <label className="block text-xs text-gray-300">
+                  {uploadingPhotos ? 'Preparing photos…' : 'Upload 1–4 photos from device'}
+                  <input type="file" multiple accept="image/*" onChange={handleFileUpload}
+                    disabled={uploadingPhotos || isSubmitting || selectedPhotos.length >= MAX_PRODUCT_PHOTOS}
+                    className="block mt-2 w-full text-xs" />
+                </label>
+                <div className="flex gap-2">
+                  <input type="text" placeholder="Optional HTTPS image link" value={photoLink}
+                    disabled={uploadingPhotos || isSubmitting || selectedPhotos.length >= MAX_PRODUCT_PHOTOS}
+                    onChange={e => setPhotoLink(e.target.value)}
+                    className="flex-1 min-w-0 bg-[#0E0E0E] border border-[#333333] rounded-lg p-2 text-xs text-white" />
+                  <button type="button" disabled={uploadingPhotos || isSubmitting || selectedPhotos.length >= MAX_PRODUCT_PHOTOS || !photoLink.trim()}
+                    onClick={() => addPhotoLink(photoLink)} className="text-xs border border-[#333333] rounded-lg p-2 disabled:opacity-50">Add link</button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {PRESET_IMAGES.slice(0, 5).map(p => <button key={p.url} type="button" disabled={uploadingPhotos || isSubmitting || selectedPhotos.length >= MAX_PRODUCT_PHOTOS}
+                    onClick={() => addPhotoLink(p.url)} className="text-[10px] border border-[#333333] rounded px-2 py-1 disabled:opacity-50">{p.name}</button>)}
+                </div>
+                {!photosValid && <p className="text-xs text-amber-400">Add at least one photo, maximum four. Keep images within the safe document size.</p>}
               </div>
 
               {/* Description */}
@@ -1665,7 +1645,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
 
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || uploadingPhotos || !photosValid}
                   className="py-2.5 px-6 rounded-xl bg-[#D4AF37] hover:bg-[#C29F2F] text-black font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-[#D4AF37]/20 transition disabled:opacity-50"
                 >
                   {isSubmitting ? (
