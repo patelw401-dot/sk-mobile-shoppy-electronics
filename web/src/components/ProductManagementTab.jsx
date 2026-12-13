@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   fetchAdminProducts, 
   saveAdminProductToFirestore, 
@@ -209,14 +209,25 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
     }
   };
 
+  // The listener publishes only server-confirmed snapshots. Avoid fetching
+  // every product again after a successful write when it is already active.
+  const catalogueListenerReady = useRef(false);
+  const refreshAfterProductWrite = async () => {
+    if (!catalogueListenerReady.current) await loadProducts();
+  };
+
   useEffect(() => {
     loadProducts();
     const unsubscribe = subscribeToFirestoreProducts((res) => {
-      if (res && res.success && Array.isArray(res.data)) {
+      if (res && res.success && res.isLive && Array.isArray(res.data)) {
+        catalogueListenerReady.current = true;
         setProducts(res.data);
       }
+    }, () => {
+      catalogueListenerReady.current = false;
     });
     return () => {
+      catalogueListenerReady.current = false;
       if (unsubscribe) unsubscribe();
     };
   }, []);
@@ -506,7 +517,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
         'success'
       );
       setShowModal(false);
-      await loadProducts();
+      await refreshAfterProductWrite();
     } catch (err) {
       console.error('Failed to save product:', err);
       onShowToast?.(err.message || 'Error saving product to Firestore.', 'error');
@@ -557,7 +568,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
       );
       onShowToast?.(`Warranty (${finalDuration}) saved for "${quickWarrantyProduct.name}"!`, 'success');
       setQuickWarrantyProduct(null);
-      await loadProducts();
+      await refreshAfterProductWrite();
     } catch (err) {
       console.error('Quick warranty save error:', err);
       onShowToast?.(err.message || 'Failed to update warranty in Firestore.', 'error');
@@ -579,7 +590,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
       );
       onShowToast?.(`Warranty removed from "${warrantyRemoveProduct.name}".`, 'info');
       setWarrantyRemoveProduct(null);
-      await loadProducts();
+      await refreshAfterProductWrite();
     } catch (err) {
       console.error('Remove warranty error:', err);
       onShowToast?.(err.message || 'Failed to remove warranty in Firestore.', 'error');
@@ -595,7 +606,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
       await deleteAdminProductFromFirestore(deleteConfirmProduct.id, currentUser);
       onShowToast?.(`Deleted "${deleteConfirmProduct.name}" from store catalogue.`, 'info');
       setDeleteConfirmProduct(null);
-      await loadProducts();
+      await refreshAfterProductWrite();
     } catch (err) {
       console.error('Failed to delete product:', err);
       onShowToast?.(err.message || 'Error deleting product from Firestore.', 'error');
