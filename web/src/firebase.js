@@ -1,3 +1,4 @@
+import { createSuccessfulReadCache } from './successfulReadCache.js';
 import { canOpenAdmin, STORE_OWNER_EMAIL } from './adminAccess.js';
 import { stagingConfig, sendStagingOrder } from './stagingOrders';
 import { getFunctions, httpsCallable } from 'firebase/functions';
@@ -908,7 +909,13 @@ export async function recordOrderPayment(orderId, user) {
  * Fetch categories from Firestore 'categories' collection.
  * Public read access allowed by security rules.
  */
-export async function fetchCategoriesFromFirestore() {
+const publicCategoriesCache = createSuccessfulReadCache({ ttlMs: 120_000 });
+
+export function fetchCategoriesFromFirestore({ allowCached = false } = {}) {
+  return allowCached ? publicCategoriesCache.read(readCategoriesFromFirestore) : readCategoriesFromFirestore();
+}
+
+async function readCategoriesFromFirestore() {
   try {
     const colRef = collection(db, 'categories');
     const snap = await getDocs(colRef);
@@ -973,6 +980,7 @@ export async function saveAdminCategoryToFirestore(categoryData, currentUser) {
 
   await setDoc(docRef, payload, { merge: true });
 
+  publicCategoriesCache.invalidate();
   return { success: true, id: docId, category: payload };
 }
 
@@ -990,6 +998,7 @@ export async function toggleAdminCategoryActive(categoryId, currentActive, curre
     lastUpdatedBy: currentUser.email || 'Store Admin',
     updatedAt: serverTimestamp()
   });
+  publicCategoriesCache.invalidate();
   return { success: true, categoryId, isActive: newActive };
 }
 
@@ -1036,6 +1045,7 @@ export async function deleteAdminCategoryFromFirestore(categoryId, categorySlug,
   const docRef = doc(db, 'categories', categoryId);
   await deleteDoc(docRef);
 
+  publicCategoriesCache.invalidate();
   return { success: true, deletedId: categoryId, reassignedTo: reassignToSlug };
 }
 
@@ -1055,6 +1065,7 @@ export async function seedDefaultCategoriesToFirestore(currentUser, defaultCateg
       updatedAt: serverTimestamp(),
       createdBy: currentUser.email || 'Store Admin'
     }, { merge: true });
+    publicCategoriesCache.invalidate();
     count++;
   }
   return { success: true, count };
