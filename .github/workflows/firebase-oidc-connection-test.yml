@@ -1,0 +1,38 @@
+name: Firebase OIDC Connection Test
+
+on:
+  push:
+    branches: ['feature/cloudflare-backend']
+    paths: ['.github/workflows/firebase-oidc-connection-test.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/feature/cloudflare-backend'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Authenticate without a private key
+        id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: sk-mobile-staging
+          workload_identity_provider: projects/624079731549/locations/global/workloadIdentityPools/sk-mobile-github/providers/github-actions
+          service_account: sk-mobile-automation@sk-mobile-staging.iam.gserviceaccount.com
+          token_format: access_token
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Verify Firebase project metadata only
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error \
+            --header "Authorization: Bearer ${GOOGLE_ACCESS_TOKEN}" \
+            "https://firebase.googleapis.com/v1beta1/projects/sk-mobile-staging" \
+            | jq -e '.projectId == "sk-mobile-staging"' >/dev/null
+          echo "PASS: Firebase staging project metadata access verified."
