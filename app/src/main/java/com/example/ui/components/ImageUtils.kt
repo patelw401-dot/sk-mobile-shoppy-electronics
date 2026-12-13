@@ -44,7 +44,8 @@ suspend fun compressUriToDataUri(
     context: Context,
     uri: Uri,
     maxDimension: Int = 512,
-    jpegQuality: Int = 80
+    jpegQuality: Int = 80,
+    strictByteLimit: Int? = null
 ): String? = withContext(Dispatchers.IO) {
     try {
         val resolver = context.contentResolver
@@ -63,7 +64,7 @@ suspend fun compressUriToDataUri(
         }
 
         var inSampleSize = 1
-        while ((rawWidth / inSampleSize) >= maxDimension * 2 && (rawHeight / inSampleSize) >= maxDimension * 2) {
+        while (if (strictByteLimit != null) max(rawWidth, rawHeight) / inSampleSize >= maxDimension * 2 else (rawWidth / inSampleSize) >= maxDimension * 2 && (rawHeight / inSampleSize) >= maxDimension * 2) {
             inSampleSize *= 2
         }
 
@@ -86,6 +87,25 @@ suspend fun compressUriToDataUri(
             }
         } else {
             decodedBitmap
+        }
+
+        if (strictByteLimit != null) {
+            var bitmap = finalBitmap
+            try {
+                while (true) {
+                    for (quality in jpegQuality downTo 70 step 5) {
+                        val out = ByteArrayOutputStream()
+                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)) return@withContext null
+                        val bytes = out.toByteArray()
+                        if (bytes.size <= strictByteLimit) return@withContext "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    }
+                    if (max(bitmap.width, bitmap.height) <= 480) return@withContext null
+                    val smaller = Bitmap.createScaledBitmap(bitmap, max(1, (bitmap.width * 0.85f).roundToInt()), max(1, (bitmap.height * 0.85f).roundToInt()), true)
+                    if (smaller === bitmap) return@withContext null
+                    bitmap.recycle()
+                    bitmap = smaller
+                }
+            } finally { bitmap.recycle() }
         }
 
         val outputStream = ByteArrayOutputStream()
