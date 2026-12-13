@@ -36,6 +36,9 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.example.data.storage.CheckoutDetails
+import com.example.data.storage.SavedCheckoutDetails
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,7 +85,8 @@ fun CheckoutScreen(
     modifier: Modifier = Modifier,
     onPlaceOfferOrder: ((String, String, String, String, String, String, String, String, String, Int) -> Unit)? = null,
     onTestPayment: ((org.json.JSONObject, Long) -> Unit)? = null,
-    onRecoverTestPayment: (() -> Unit)? = null
+    onRecoverTestPayment: (() -> Unit)? = null,
+    customerUid: String? = null
 ) {
     val onlinePaymentLabel = if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Razorpay Online (TEST)" else "Razorpay Online"
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -98,12 +102,34 @@ fun CheckoutScreen(
     val matchedOffer = offers.singleOrNull { it.isVisible(offerNow) && it.couponPercent > 0 && it.couponCode.equals(coupon.trim(), true) }
     val couponDiscount = matchedOffer?.let { offer -> (cartItems.filter { it.product.id in offer.productIds }.sumOf { it.product.price.toLong() * it.quantity } * offer.couponPercent / 100).coerceIn(0L, total.toLong()).toInt() } ?: 0
     val payable = total + deliveryFee - couponDiscount
-    var name by remember { mutableStateOf(defaultName) }
-    var phone by remember { mutableStateOf(defaultPhone) }
-    var address by remember { mutableStateOf(defaultAddress) }
-    var city by remember { mutableStateOf("Udgir") }
-    var state by remember { mutableStateOf("Maharashtra") }
-    var pinCode by remember { mutableStateOf(shopInfo.pincode.ifBlank { "413517" }) }
+    val savedStore = remember(context) { SavedCheckoutDetails(context.applicationContext) }
+    val owner = customerUid.takeIf { isCustomerAuthenticated }
+    var saved by remember(owner) { mutableStateOf(savedStore.load(owner)) }
+    var editingDetails by remember(owner) { mutableStateOf(saved == null) }
+    var name by remember(owner) { mutableStateOf(saved?.name ?: defaultName) }
+    var phone by remember(owner) { mutableStateOf(saved?.phone ?: defaultPhone) }
+    var address by remember(owner) { mutableStateOf(saved?.address ?: defaultAddress.takeUnless { it == "Near Nagar Parishad Office, Station Road" }.orEmpty()) }
+    var city by remember(owner) { mutableStateOf(saved?.city ?: "Udgir") }
+    var state by remember(owner) { mutableStateOf(saved?.state ?: "Maharashtra") }
+    var pinCode by remember(owner) { mutableStateOf(saved?.pinCode ?: shopInfo.pincode.ifBlank { "413517" }) }
+    var detailsError by remember(owner) { mutableStateOf<String?>(null) }
+
+    fun details() = CheckoutDetails(name, phone, address, city, state, pinCode).normalized()
+    fun saveDetails(): Boolean {
+        val d = details()
+        if (!d.isValid()) {
+            detailsError = "Enter name, 10-digit mobile number, complete address, city, state and 6-digit PIN."
+            return false
+        }
+        if (owner != null && !savedStore.save(owner, d)) {
+            detailsError = "Could not save address on this device. Please retry."
+            return false
+        }
+        saved = d
+        editingDetails = false
+        detailsError = null
+        return true
+    }
 
     var selectedDeliveryOption by remember { mutableStateOf("Standard Free Delivery in Udgir") }
     var selectedPaymentMethod by remember { mutableStateOf("Cash on Delivery") }
@@ -153,6 +179,41 @@ fun CheckoutScreen(
                 .fillMaxWidth(),
             contentPadding = PaddingValues(16.dp)
         ) {
+            val savedDetails = saved
+            if (!editingDetails && savedDetails != null) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().testTag("checkout_saved_details"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = BlackSurface),
+                        border = BorderStroke(1.dp, BlackBorder)
+                    ) {
+                        Column(Modifier.padding(16.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Saved Delivery Address", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = TextMain)
+                                TextButton(onClick = { editingDetails = true }, enabled = !isSubmitting) { Text("Edit") }
+                            }
+                            Text(savedDetails.name, fontWeight = FontWeight.SemiBold, color = TextMain)
+                            Text(savedDetails.phone, color = TextSecondary)
+                            Text(savedDetails.address, color = TextMain)
+                            Text(listOf(savedDetails.city, savedDetails.state, savedDetails.pinCode).joinToString(", "), color = TextSecondary)
+                            TextButton(onClick = {
+                                if (owner == null || savedStore.remove(owner)) {
+                                    saved = null
+                                    name = defaultName
+                                    phone = ""
+                                    address = ""
+                                    city = "Udgir"
+                                    state = "Maharashtra"
+                                    pinCode = shopInfo.pincode.ifBlank { "413517" }
+                                    editingDetails = true
+                                } else detailsError = "Could not remove saved details. Please retry."
+                            }, enabled = !isSubmitting) { Text("Remove saved address") }
+                            detailsError?.let { Text(it, color = Color.Red, fontSize = 12.sp) }
+                        }
+                    }
+                }
+            } else {
             // Step 1: Customer Contact Info
             item {
                 Card(
@@ -282,6 +343,13 @@ fun CheckoutScreen(
                 }
             }
 
+            item {
+                detailsError?.let { Text(it, color = Color.Red, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)) }
+                if (owner != null) {
+                    Button(onClick = { saveDetails() }, enabled = !isSubmitting, modifier = Modifier.fillMaxWidth()) { Text("Save delivery details") }
+                }
+            }
+            }
             // Step 3: Delivery Option
             item {
                 Spacer(modifier = Modifier.height(14.dp))
@@ -543,7 +611,7 @@ fun CheckoutScreen(
                         phoneError = !isPhoneValid
                         addressError = !isAddressValid
 
-                        if (isNameValid && isPhoneValid && isAddressValid) {
+                        if (isNameValid && isPhoneValid && isAddressValid && saveDetails()) {
                             if (selectedPaymentMethod == onlinePaymentLabel) {
                                 val items = org.json.JSONArray()
                                 cartItems.forEach { item -> items.put(org.json.JSONObject().put("id", item.product.id).put("quantity", item.quantity).put("color", item.selectedColor)) }
