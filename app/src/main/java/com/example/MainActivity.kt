@@ -97,6 +97,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
     var testPaymentBusy by mutableStateOf(false)
         private set
+    private val paymentShopViewModel by lazy { androidx.lifecycle.ViewModelProvider(this)[ShopViewModel::class.java] }
     private val testClient by lazy { RazorpayTestClient(applicationContext) }
     private var checkoutOwner: String? = null
     private var checkoutSession: String? = null
@@ -110,8 +111,16 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         check(result.has("testMode") && result.optBoolean("testMode") == testClient.testMode && result.optString("sessionId") == id)
         when (result.optString("status")) {
             "fulfilled" -> {
+                val orderId = result.getString("orderId")
+                check(orderId == (if (testClient.testMode) "TEST-RZP-" else "RZP-") + id)
+                val owner = checkNotNull(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser).uid
+                val state = paymentShopViewModel.uiState.value
+                check(state.customerUid == owner)
+                val matches = testClient.matchesPaidCart(id, state.cartItems)
                 testClient.clearFulfilled(id, result)
-                testNotice("Payment verified", "Order " + result.getString("orderId") + " created. View My Orders. Cart remains unchanged; do not submit it again unless intended.")
+                paymentShopViewModel.completeVerifiedOnlineOrder(owner, matches)
+                testNotice("Payment verified", "Order " + orderId + " created. " +
+                    if (matches || state.cartItems.isEmpty()) "View My Orders." else "View My Orders. Your changed or unrecognized cart was retained; review it before ordering again.")
             }
             "abandoned" -> {
                 testClient.clearFulfilled(id, result)
@@ -289,7 +298,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
-                SKMobileApp()
+                SKMobileApp(shopViewModel = paymentShopViewModel)
             }
         }
     }
