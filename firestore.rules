@@ -225,13 +225,7 @@ service cloud.firestore {
       allow create: if isAdmin() &&
         request.resource.data.keys().hasOnly(['kind','reference','description','amountPaise','costPaise','recordedAt','recordedBy']) &&
         request.resource.data.keys().hasAll(['kind','reference','description','amountPaise','costPaise','recordedAt','recordedBy']) &&
-        request.resource.data.reference is string && request.resource.data.reference.matches('^[A-Za-z0-9_-]{1,100}
-    match /{document=**} {
-      allow read, write: if false;
-    }
-  }
-}
-) &&
+        request.resource.data.reference is string && request.resource.data.reference.matches('^[A-Za-z0-9_-]{1,100}$') &&
         request.resource.data.description is string && request.resource.data.description.size() > 0 && request.resource.data.description.size() <= 200 &&
         request.resource.data.amountPaise is int && request.resource.data.amountPaise >= 0 && request.resource.data.amountPaise <= 214748364700 &&
         request.resource.data.costPaise is int && request.resource.data.costPaise >= 0 && request.resource.data.costPaise <= 214748364700 &&
