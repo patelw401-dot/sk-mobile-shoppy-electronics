@@ -158,7 +158,7 @@ fun AdminBackupCard() {
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Database Backup", color = TextMain)
-            Text("Manual encrypted export of selected Firestore records. Uses server reads. Not a complete database snapshot.", color = TextSecondary)
+            Text("Manual encrypted export of selected Firestore records, including the private financial journal. Uses server reads. Not a complete database snapshot. Payment sessions, receipts, Auth and Storage require separate managed backups.", color = TextSecondary)
             Button(enabled = !busy && !pending, onClick = {
                 password = ""
                 confirmation = ""
@@ -181,7 +181,7 @@ fun AdminBackupCard() {
             title = { Text("Protect your backup") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Use a unique password of at least 12 characters. Keep it separately; it cannot be recovered. Excludes Auth accounts, Storage files and subcollections. Maximum export size: 16 MB.")
+                    Text("Use a unique password of at least 12 characters. Keep it separately; it cannot be recovered. Excludes Auth accounts, Storage files, private gateway state and subcollections. Maximum export size: 16 MB.")
                     OutlinedTextField(password, { password = it }, label = { Text("Backup password") },
                         singleLine = true, visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
