@@ -138,19 +138,12 @@ object AppUpdateChecker {
     suspend fun downloadVerifiedUpdate(
         context: Context,
         info: AppUpdateInfo,
-        onProgress: (UpdateDownloadProgress) -> Unit = {}
+        onProgress: (UpdateDownloadProgress) -> Unit = {},
+        onVerified: (Intent) -> Unit
     ): String {
         val staging = BuildConfig.STAGING_ORDER_API.isNotBlank()
         if (!trustedApkUrl(staging, info.versionCode, info.apkUrl) ||
             info.versionCode <= BuildConfig.VERSION_CODE || !validChecksum(info.sha256)) return "Invalid update"
-        if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
-            return try {
-                context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                "Allow installation for this app, then tap Update Now again."
-            } catch (_: Exception) {
-                "Installation permission is unavailable. Check Android settings and retry."
-            }
-        }
         val dir = File(context.cacheDir, "verified-updates")
         var file: File? = null
         try {
@@ -205,7 +198,7 @@ object AppUpdateChecker {
                 apk
             }
             val uri = FileProvider.getUriForFile(context, context.packageName + ".updates", verified)
-            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            onVerified(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
             return "Verified update ready to install"
         } catch (e: CancellationException) {
