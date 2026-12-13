@@ -59,9 +59,9 @@ export async function paymentRoute(request,env,reply,deps={}){
  let claims;try{claims=await (deps.auth||verifyFirebaseToken)(request,env);if(!claims?.sub)throw new Error("Missing subject");}catch{return reply({error:"Authentication failed"},401);}
  if(!isTestPayment(env)&&path.endsWith("/start")&&env.ENABLE_RAZORPAY_LIVE_CHECKOUT!=="true")return reply({error:"Live checkout disabled"},503);
  if(path.includes("/refund")&&!isStoreOwner(claims))return reply({error:"Verified store owner required"},403);
- // Restrict staging checkout to explicitly approved test UIDs, not arbitrary public users.
- if(!path.includes("/refund")&&!(path.endsWith("/cancel")&&isStoreOwner(claims))&&!String((isTestPayment(env)?env.RAZORPAY_TEST_UIDS:env.RAZORPAY_LIVE_UIDS)||"").split(",").map(x=>x.trim()).filter(Boolean).includes(claims.sub))return reply({error:"Test customer not approved"},403);
- if(path.endsWith("/availability"))return reply({data:{testMode:isTestPayment(env),checkoutEnabled:isTestPayment(env)||env.ENABLE_RAZORPAY_LIVE_CHECKOUT==="true"}});
+ // Staging and the live pilot remain allowlisted; public live checkout still requires Firebase authentication.
+ if((isTestPayment(env)||env.ENABLE_RAZORPAY_PUBLIC_CHECKOUT!=="true")&&!path.includes("/refund")&&!(path.endsWith("/cancel")&&isStoreOwner(claims))&&!String((isTestPayment(env)?env.RAZORPAY_TEST_UIDS:env.RAZORPAY_LIVE_UIDS)||"").split(",").map(x=>x.trim()).filter(Boolean).includes(claims.sub))return reply({error:"Test customer not approved"},403);
+ if(path.endsWith("/availability"))return reply({data:{testMode:isTestPayment(env),checkoutEnabled:isTestPayment(env)||env.ENABLE_RAZORPAY_LIVE_CHECKOUT==="true",publicCheckout:!isTestPayment(env)&&env.ENABLE_RAZORPAY_PUBLIC_CHECKOUT==="true"}});
  let input;try{input=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await readLimited(request)));if(!input||typeof input!=="object"||Array.isArray(input))throw new Error("Invalid input");}catch{return reply({error:"Invalid request body"},400);}
  let stage="open_db";
  try{

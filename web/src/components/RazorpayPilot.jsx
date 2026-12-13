@@ -27,8 +27,9 @@ function loadGateway(){
 }
 export default function RazorpayPilot({uid,prepare,onPending,onComplete}){
  const [available,setAvailable]=useState(false),[pending,setPending]=useState(()=>pendingPayment(uid)),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const [publicCheckout,setPublicCheckout]=useState(false);
  const lock=useRef(false);
- useEffect(()=>{let alive=true;setAvailable(false);setPending(pendingPayment(uid));if(uid&&enabled)callPayment(uid,'availability',{}).then(async d=>{const remote=await callPayment(uid,'pending',{});if(alive){if(validId(remote.sessionId)){localStorage.setItem(key(uid),remote.sessionId);setPending(remote.sessionId);}setAvailable(d.checkoutEnabled===true);}}).catch(()=>{});return()=>{alive=false;};},[uid]);
+ useEffect(()=>{let alive=true;setAvailable(false);setPublicCheckout(false);setPending(pendingPayment(uid));if(uid&&enabled)callPayment(uid,'availability',{}).then(async d=>{const remote=await callPayment(uid,'pending',{});if(alive){if(validId(remote.sessionId)){localStorage.setItem(key(uid),remote.sessionId);setPending(remote.sessionId);}setAvailable(d.checkoutEnabled===true);setPublicCheckout(d.publicCheckout===true);}}).catch(()=>{});return()=>{alive=false;};},[uid]);
  useEffect(()=>{onPending?.(!!pending||busy);},[pending,busy,onPending]);
  function save(id){localStorage.setItem(key(uid),id);if(localStorage.getItem(key(uid))!==id)throw Error('Cannot securely retain payment session.');setPending(id);onPending?.(true);}
  async function finish(result,id,fresh=false){
@@ -39,7 +40,7 @@ export default function RazorpayPilot({uid,prepare,onPending,onComplete}){
   else setMessage('Payment session '+id+' · '+String(result.status||'unresolved')+'. Do not pay again. Contact the shop if recovery cannot resolve it.');
  }
  async function openExisting(s,id,fresh=false){
-  if(s.sessionId!==id||s.status!=='ready'||!Number.isSafeInteger(s.amountPaise)||s.amountPaise<100||production&&s.amountPaise>1000||s.currency!=='INR'||!/^order_[A-Za-z0-9]+$/.test(s.gatewayOrderId||'')||!(production?/^rzp_live_[A-Za-z0-9]+$/:/^rzp_test_[A-Za-z0-9]+$/).test(s.clientKeyId||''))throw Error('Checkout session unavailable.');
+  if(s.sessionId!==id||s.status!=='ready'||!Number.isSafeInteger(s.amountPaise)||s.amountPaise<100||s.amountPaise>2147483647||s.currency!=='INR'||!/^order_[A-Za-z0-9]+$/.test(s.gatewayOrderId||'')||!(production?/^rzp_live_[A-Za-z0-9]+$/:/^rzp_test_[A-Za-z0-9]+$/).test(s.clientKeyId||''))throw Error('Checkout session unavailable.');
     await new Promise(resolve=>{
       let handling=false,done=false;
       const end=()=>{if(!done){done=true;resolve();}};
@@ -57,19 +58,20 @@ export default function RazorpayPilot({uid,prepare,onPending,onComplete}){
   try{
    if(pendingPayment(uid))throw Error('Recover the existing payment first.');
    const payload=prepare?.();if(!payload)return;
-   if(!Number.isSafeInteger(payload.total)||payload.total<1||production&&payload.total>10)throw Error('Live pilot is limited to ₹1–₹10.');
+   if(!Number.isSafeInteger(payload.total)||payload.total<1||payload.total>21474836)throw Error('Invalid payment amount.');
+    if(production&&!publicCheckout&&payload.total>10)throw Error('Live pilot is limited to ₹1–₹10.');
    if(!navigator.locks?.request)throw Error('Use a browser supporting secure checkout locking.');
    await loadGateway();
    await navigator.locks.request(key(uid),{ifAvailable:true},async l=>{
     if(!l||pendingPayment(uid))throw Error('An existing checkout must be recovered first.');
     const remote=await callPayment(uid,'pending',{});if(validId(remote.sessionId)){save(remote.sessionId);throw Error('Recover the existing payment from your other device first.');}
     const id=crypto.randomUUID();save(id);
-    const s=await callPayment(uid,'start',{...payload,expectedAmountPaise:payload.total*100,deliveryMethod:payload.deliveryType,pinCode:payload.pincode,items:payload.items.map(({id,quantity,selectedColor})=>({id,quantity,color:selectedColor||''})),sessionId:id});
+    const s=await callPayment(uid,'start',{...payload,publicCheckoutVersion:1,expectedAmountPaise:payload.total*100,deliveryMethod:payload.deliveryType,pinCode:payload.pincode,items:payload.items.map(({id,quantity,selectedColor})=>({id,quantity,color:selectedColor||''})),sessionId:id});
     if(s.sessionId!==id||s.status!=='ready'||s.amountPaise!==payload.total*100||s.currency!=='INR'||!/^order_[A-Za-z0-9]+$/.test(s.gatewayOrderId||'')||!(production?/^rzp_live_[A-Za-z0-9]+$/:/^rzp_test_[A-Za-z0-9]+$/).test(s.clientKeyId||''))throw Error('Server quote changed or checkout not ready. Recover this session.');
     await openExisting(s,id,true);
    });
   }catch(e){setMessage(e.message||'Payment incomplete. Recover before trying again.');}finally{setBusy(false);lock.current=false;}
  }
  if(!uid||(!prepare&&!pending&&!available&&!message))return null;
- return <section className="border border-[#333] rounded-xl p-4 space-y-2"><h3 className="font-bold">Razorpay Online Payment</h3>{pending?<><p className="text-xs text-amber-300">An existing payment needs reconciliation. Do not place another order for these items.</p><button type="button" className="outline-gold-btn" disabled={busy} onClick={recover}>Recover payment</button></>:available&&prepare?<button type="button" className="gold-btn" disabled={busy} onClick={start}>{busy?'Processing…':production?'Pay online — approved pilot only':'Test online payment'}</button>:<p className="text-xs text-gray-400">Online payment currently unavailable. Use an available offline payment option.</p>}{message&&<p role="status" className="text-xs">{message}</p>}</section>;
+ return <section className="border border-[#333] rounded-xl p-4 space-y-2"><h3 className="font-bold">Razorpay Online Payment</h3>{pending?<><p className="text-xs text-amber-300">An existing payment needs reconciliation. Do not place another order for these items.</p><button type="button" className="outline-gold-btn" disabled={busy} onClick={recover}>Recover payment</button></>:available&&prepare?<button type="button" className="gold-btn" disabled={busy} onClick={start}>{busy?'Processing…':production?(publicCheckout?'Pay online':'Pay online — approved pilot only'):'Test online payment'}</button>:<p className="text-xs text-gray-400">Online payment currently unavailable. Use an available offline payment option.</p>}{message&&<p role="status" className="text-xs">{message}</p>}</section>;
 }

@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         val gatewayId = result.getString("gatewayOrderId")
         val amount = result.getLong("amountPaise")
         check(key.matches(Regex(if (testClient.testMode) "rzp_test_[A-Za-z0-9]+" else "rzp_live_[A-Za-z0-9]+")) && gatewayId.matches(Regex("order_[A-Za-z0-9]+")))
-        check(result.getString("currency") == "INR" && amount == expectedPaise && amount >= 100L && (testClient.testMode || amount <= 1000L)) { "Server total differs. Do not pay; contact owner to reconcile this session." }
+        check(result.getString("currency") == "INR" && amount == expectedPaise && amount >= 100L && amount <= Int.MAX_VALUE.toLong()) { "Server total differs. Do not pay; contact owner to reconcile this session." }
         checkoutOwner = user
         checkoutSession = id
         val checkout = Checkout()
@@ -152,6 +152,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
             try {
                 val available = testClient.call("availability", JSONObject())
                 check(available.has("testMode") && available.optBoolean("testMode") == testClient.testMode && available.optBoolean("checkoutEnabled")) { "Online checkout is not enabled." }
+                check(testClient.testMode || available.optBoolean("publicCheckout") || expectedPaise <= 1000L) { "Live pilot limit ₹10." }
                 val existing = testClient.discoverPending()
                 if (existing != null && testClient.pendingId() == existing) {
                     val recovered = testClient.call("recover", JSONObject().put("sessionId", existing))
@@ -159,7 +160,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                 }
                 val id = testClient.sessionFor(payload)
                 val user = checkNotNull(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser).uid
-                val result = testClient.call("start", JSONObject(payload.toString()).put("sessionId", id))
+                val result = testClient.call("start", JSONObject(payload.toString()).put("sessionId", id).put("publicCheckoutVersion", 1))
                 check(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == user)
                 check(result.has("testMode") && result.optBoolean("testMode") == testClient.testMode && result.optString("sessionId") == id)
                 if (result.optString("status") != "ready") {

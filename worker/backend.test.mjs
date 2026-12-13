@@ -273,3 +273,16 @@ test("payment diagnostics classify errors without leaking arbitrary messages",()
  assert.deepEqual(paymentDiagnostic(new Error("Razorpay transport failed")),{category:"gateway_transport"});
  assert.deepEqual(paymentDiagnostic(new Error("secret private details")),{category:"unclassified"});
 });
+
+test('public live checkout allows any authenticated customer, keeps auth and owner-only refunds',async()=>{
+ const live={...paymentEnv,BACKEND_ENV:'production',FIREBASE_PROJECT_ID:'gen-lang-client-0232823199',FIRESTORE_DATABASE:'ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87',ENABLE_PRODUCTION_ORDERS:'true',ENABLE_RAZORPAY_LIVE_API:'true',ENABLE_RAZORPAY_LIVE_CHECKOUT:'true',ENABLE_RAZORPAY_PUBLIC_CHECKOUT:'true',RAZORPAY_KEY_ID:'rzp_live_Mock123',RAZORPAY_LIVE_UIDS:'approved'};
+ const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
+ const noDb=async()=>assert.fail('DB must not be opened');
+ const auth=async()=>({sub:'ordinary-customer'});
+ const r=await paymentRoute(paymentReq('/payments/live/availability'),live,reply,{auth,firestore:noDb});
+ assert.equal(r.status,200);assert.deepEqual((await r.json()).data,{testMode:false,checkoutEnabled:true,publicCheckout:true});
+ assert.equal((await paymentRoute(paymentReq('/payments/live/availability'),live,reply,{auth:async()=>{throw Error('unauthenticated')},firestore:noDb})).status,401);
+ assert.equal((await paymentRoute(paymentReq('/payments/live/refund'),live,reply,{auth,firestore:noDb})).status,403);
+ assert.equal((await paymentRoute(paymentReq('/payments/live/start'),{...live,ENABLE_RAZORPAY_LIVE_CHECKOUT:'false'},reply,{auth,firestore:noDb})).status,503);
+ assert.equal((await paymentRoute(paymentReq('/payments/test/availability'),{...paymentEnv,ENABLE_RAZORPAY_PUBLIC_CHECKOUT:'true'},reply,{auth,firestore:noDb})).status,403);
+});
