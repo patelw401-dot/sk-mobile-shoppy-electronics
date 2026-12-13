@@ -227,9 +227,15 @@ class ShopViewModel(
     private val notifiedTransitions = mutableSetOf<String>()
 
     private var notificationSession = 0L
+    private var notificationsUid: String? = null
+    private var ordersUid: String? = null
+    private var customerAuthRegistration: Pair<FirebaseAuth, FirebaseAuth.AuthStateListener>? = null
 
-    fun observeCustomerNotifications(uid: String?) {
+    fun observeCustomerNotifications(uid: String?, force: Boolean = false) {
+        if (!force && !uid.isNullOrBlank() && notificationsUid == uid && notifsJob?.isActive == true) return
         notifsJob?.cancel()
+        notifsJob = null
+        notificationsUid = uid
         val session = ++notificationSession
         _uiState.update { it.copy(notifications = emptyList(), notificationsLoading = !uid.isNullOrBlank(),
             notificationsError = null, notificationsBusy = false) }
@@ -252,10 +258,13 @@ class ShopViewModel(
         }
     }
 
-    fun retryNotifications() = observeCustomerNotifications(_uiState.value.customerUid)
+    fun retryNotifications() = observeCustomerNotifications(_uiState.value.customerUid, force = true)
 
     fun observeCustomerOrders(uid: String?) {
+        if (!uid.isNullOrBlank() && ordersUid == uid && customerOrdersJob?.isActive == true) return
         customerOrdersJob?.cancel()
+        customerOrdersJob = null
+        ordersUid = uid
         if (uid.isNullOrBlank()) {
             _uiState.update { it.copy(customerOrders = emptyList()) }
             return
@@ -286,9 +295,13 @@ class ShopViewModel(
                         )
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w("ShopViewModel", "Error observing customer orders: ${e.message}", e)
-                _uiState.update { it.copy(isOrdersLoading = false, ordersErrorMessage = e.message) }
+                if (_uiState.value.customerUid == uid && ordersUid == uid) {
+                    _uiState.update { it.copy(isOrdersLoading = false, ordersErrorMessage = e.message) }
+                }
             }
         }
     }
@@ -421,7 +434,8 @@ class ShopViewModel(
 
         // Observe Customer Firebase Authentication state & persist session
         try {
-            CustomerAuthService.getFirebaseAuth()?.addAuthStateListener { fbAuth ->
+            val customerAuth = CustomerAuthService.getFirebaseAuth()
+            val listener = FirebaseAuth.AuthStateListener { fbAuth ->
                 val user = fbAuth.currentUser
                 if (user != null && (user.isEmailVerified || user.providerData.none { it.providerId == EmailAuthProvider.PROVIDER_ID } || user.providerData.any { it.providerId == PhoneAuthProvider.PROVIDER_ID })) {
                     val isGoogle = user.providerData.any { it.providerId == GoogleAuthProvider.PROVIDER_ID }
@@ -467,6 +481,10 @@ class ShopViewModel(
                     observeCustomerNotifications(null)
                     observeCustomerOrders(null)
                 }
+            }
+            if (customerAuth != null) {
+                customerAuthRegistration = customerAuth to listener
+                customerAuth.addAuthStateListener(listener)
             }
         } catch (e: Exception) {
             Log.w("ShopViewModel", "Auth listener setup skipped or error: ${e.message}")
@@ -1558,5 +1576,12 @@ class ShopViewModel(
                 }
             )
         }
+    }
+    override fun onCleared() {
+        customerAuthRegistration?.let { (auth, listener) -> auth.removeAuthStateListener(listener) }
+        customerAuthRegistration = null
+        notifsJob?.cancel()
+        customerOrdersJob?.cancel()
+        super.onCleared()
     }
 }

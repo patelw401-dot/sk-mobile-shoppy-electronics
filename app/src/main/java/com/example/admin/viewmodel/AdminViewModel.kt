@@ -104,6 +104,7 @@ class AdminViewModel(
         }
     }
 
+    private var adminAuthRegistration: Pair<com.google.firebase.auth.FirebaseAuth, com.google.firebase.auth.FirebaseAuth.AuthStateListener>? = null
     private val _uiState = MutableStateFlow(AdminUiState())
     val uiState: StateFlow<AdminUiState> = _uiState.asStateFlow()
 
@@ -227,7 +228,8 @@ class AdminViewModel(
 
         // Observe Firebase Auth state and verify administrator authorization
         try {
-            auth?.addAuthStateListener { fbAuth ->
+            val adminAuth = auth
+            val listener = com.google.firebase.auth.FirebaseAuth.AuthStateListener { fbAuth ->
                 val user = fbAuth.currentUser
                 if (user != null) {
                     viewModelScope.launch {
@@ -258,6 +260,10 @@ class AdminViewModel(
                         )
                     }
                 }
+            }
+            if (adminAuth != null) {
+                adminAuthRegistration = adminAuth to listener
+                adminAuth.addAuthStateListener(listener)
             }
         } catch (e: Exception) {
             // Safe fallback
@@ -748,6 +754,12 @@ class AdminViewModel(
 
     fun dismissToast() {
         _uiState.update { it.copy(toastMessage = null) }
+    }
+
+    override fun onCleared() {
+        adminAuthRegistration?.let { (auth, listener) -> auth.removeAuthStateListener(listener) }
+        adminAuthRegistration = null
+        super.onCleared()
     }
 }
 
