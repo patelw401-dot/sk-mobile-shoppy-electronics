@@ -158,28 +158,25 @@ exports.cancelStoreOrder = onCall(async request => {
     const snapshot = await transaction.get(ref);
     if (!snapshot.exists) throw new HttpsError('not-found', 'Order unavailable.');
     const order = snapshot.data();
-    let isAdmin = token.admin === true;
-    if (!isAdmin && order.customerId !== uid) {
-      const admin = await transaction.get(db.collection('admins').doc(uid));
-      const allowed = ['skmobileshoppyandelectronics@gmail.com', 'patelw401@gmail.com',
-        'admin@skmobile.com', 'admin.skmobile@gmail.com'];
-      isAdmin = activeAdminRecord(admin) || (token.email_verified === true && allowed.includes(token.email));
-      if (!isAdmin && token.email_verified === true && token.email) {
-        isAdmin = activeAdminRecord(await transaction.get(db.collection('admins').doc(token.email)));
-      }
-    }
+    const isAdmin = token.email_verified === true && token.email === 'skmobileshoppyandelectronics@gmail.com';
     if (order.customerId !== uid && !isAdmin) throw new HttpsError('permission-denied', 'Order unavailable.');
     const status = order.orderStatus || order.status;
     if (status === 'Cancelled') return { cancelled: true };
     if (status === 'Delivered') throw new HttpsError('failed-precondition', 'Delivered orders cannot be cancelled.');
+    if (order.paymentGatewayRef || order.paymentSessionId || /^(?:TEST-)?RZP-/.test(ref.id)) throw new HttpsError('failed-precondition', 'Use the payment cancellation service for online orders.');
     if (order.stockDeducted === true) {
       const quantities = new Map();
-      for (const item of order.items) quantities.set(item.id, (quantities.get(item.id) || 0) + item.quantity);
+      if (!Array.isArray(order.items) || !order.items.length) throw new HttpsError('failed-precondition', 'Stored order items missing.');
+      for (const item of order.items) {
+        const key = documentId(item.id);
+        if (!Number.isSafeInteger(item.quantity) || item.quantity < 1) throw new HttpsError('failed-precondition', 'Invalid stored quantity.');
+        quantities.set(key, (quantities.get(key) || 0) + item.quantity);
+      }
       const products = await transaction.getAll(...Array.from(quantities.keys(), id => db.collection('products').doc(id)));
       for (const product of products) {
-        if (product.exists) {
-          transaction.update(product.ref, { stock: FieldValue.increment(quantities.get(product.id)), inStock: true });
-        }
+        const stock = product.data()?.stock, restored = stock + quantities.get(product.id);
+        if (!product.exists || !Number.isSafeInteger(stock) || stock < 0 || !Number.isSafeInteger(restored)) throw new HttpsError('failed-precondition', 'Inventory reconciliation required before cancellation.');
+        transaction.update(product.ref, { stock: restored, inStock: true });
       }
     }
     const now = Date.now();
