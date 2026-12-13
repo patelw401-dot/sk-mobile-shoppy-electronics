@@ -48,7 +48,7 @@ export default function ProductsPage({
   const dataSource = catalogueError ? 'sample-error' : products.length ? 'live' : 'sample-empty';
   useEffect(() => {
     let active = true;
-    fetchCategoriesFromFirestore().then(result => {
+    fetchCategoriesFromFirestore({ allowCached: true }).then(result => {
       if (active && result.success && result.data.length > 0) setCategories(result.data.filter(c => c.isActive));
     }).catch(() => {});
     return () => { active = false; };
