@@ -692,6 +692,7 @@ private fun SKMobileMainContent(
                             defaultName = shopUiState.userName,
                             defaultPhone = shopUiState.userPhone,
                             defaultAddress = shopUiState.userAddress,
+                            customerUid = shopUiState.customerUid,
                             shopInfo = shopUiState.shopInfo,
                             isCustomerAuthenticated = shopUiState.isCustomerAuthenticated,
                             onSignInRequired = { shopViewModel.setLoginSheetVisible(true) },
