@@ -162,7 +162,7 @@ fun AdminDashboardHome(
                 MetricItem("Active Products", "${uiState.products.size}", Icons.Default.Inventory2, GoldPrimary, BlackSurfaceSecondary, AdminTab.PRODUCTS),
                 MetricItem("Product Categories", "${uiState.categories.size}", Icons.Default.Category, GoldPrimary, BlackSurfaceSecondary, AdminTab.CATEGORIES),
                 MetricItem("Registered Customers", "${uiState.totalCustomersCount}", Icons.Default.People, GoldHighlight, BlackSurfaceSecondary, AdminTab.CUSTOMERS),
-                MetricItem("Payments Received", if (uiState.ordersSyncError != null) "Unavailable" else SalesAccounting.money(uiState.totalSalesAmount), Icons.Default.AttachMoney, GoldPrimary, BlackSurfaceSecondary, AdminTab.REPORTS),
+                MetricItem("Verified Paid Deliveries", if (uiState.ordersSyncError != null) "Unavailable" else SalesAccounting.money(uiState.totalSalesAmount), Icons.Default.AttachMoney, GoldPrimary, BlackSurfaceSecondary, AdminTab.REPORTS),
                 MetricItem("Delivered Payment Due", if (uiState.ordersSyncError != null) "Unavailable" else SalesAccounting.money(uiState.deliveredOutstanding), Icons.Default.TrendingUp, ColorSuccess, BlackSurfaceSecondary, AdminTab.REPORTS)
             )
 
