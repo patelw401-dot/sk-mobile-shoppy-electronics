@@ -80,7 +80,7 @@ export default function HomePage({setActivePage,setSelectedProduct,onSelectProdu
       if(!s.metadata.fromCache&&!s.metadata.hasPendingWrites)setBanners(Array.isArray(s.data()?.banners)?s.data().banners:[]);
     },()=>{});
     let mounted=true;
-    fetchCategoriesFromFirestore().then(r=>{if(mounted&&r.success)setCategories((r.data||[]).filter(c=>c.isActive));}).catch(()=>{});
+    fetchCategoriesFromFirestore({ allowCached: true }).then(r=>{if(mounted&&r.success)setCategories((r.data||[]).filter(c=>c.isActive));}).catch(()=>{});
     const timer=setInterval(()=>setNow(Date.now()),15000);
     return ()=>{mounted=false;off1();off2();clearInterval(timer);};
   },[]);
