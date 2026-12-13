@@ -36,3 +36,16 @@ jobs:
             "https://firebase.googleapis.com/v1beta1/projects/sk-mobile-staging" \
             | jq -e '.projectId == "sk-mobile-staging"' >/dev/null
           echo "PASS: Firebase staging project metadata access verified."
+      - name: Verify rules permissions without changing rules
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          required='["firebaserules.rulesets.create","firebaserules.rulesets.test","firebaserules.releases.create","firebaserules.releases.update"]'
+          response="$(curl --fail --silent --show-error --request POST \
+            --header "Authorization: Bearer ${GOOGLE_ACCESS_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data "$(jq -cn --argjson p "$required" '{permissions:$p}')" \
+            "https://cloudresourcemanager.googleapis.com/v1/projects/sk-mobile-staging:testIamPermissions")"
+          jq -e --argjson required "$required" '($required - (.permissions // [])) | length == 0' <<< "$response" >/dev/null
+          echo "PASS: Firebase Rules create, test, and release permissions verified; no rules changed."
