@@ -72,7 +72,8 @@ import com.example.ui.components.ProfileSheet
 import com.example.ui.components.UpdateAvailableDialog
 import com.example.update.AppUpdateChecker
 import com.example.update.AppUpdateInfo
-import com.example.update.UpdateDownloadProgress
+import com.example.update.UpdateDownloadService
+import com.example.update.showUpdatePrompt
 import com.example.ui.screens.CartScreen
 import com.example.ui.screens.CheckoutScreen
 import com.example.ui.screens.ContactScreen
@@ -409,8 +410,8 @@ private fun SKMobileMainContent(
     var updateDismissed by rememberSaveable { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
-    var downloadingUpdate by remember { mutableStateOf(false) }
-    var downloadProgress by remember { mutableStateOf<UpdateDownloadProgress?>(null) }
+    val updateTransfer by UpdateDownloadService.state.collectAsState()
+    val downloadingUpdate = updateTransfer.running
     var updateMessage by remember { mutableStateOf<String?>(null) }
 
     suspend fun checkUpdate(manual: Boolean) {
@@ -425,6 +426,7 @@ private fun SKMobileMainContent(
             }
             if (manual) {
                 if (latest != null) {
+                    UpdateDownloadService.allowManualRetry()
                     updateDismissed = false
                 } else {
                     shopViewModel.showToast("No verified new update found. Check your connection and try again later.")
@@ -490,6 +492,8 @@ private fun SKMobileMainContent(
                 onCheckUpdate = {
                     if (!downloadingUpdate) {
                         if (availableUpdate != null) {
+                            UpdateDownloadService.allowManualRetry()
+                            updateMessage = null
                             updateDismissed = false
                             shopViewModel.navigateTo(AppScreen.HOME)
                         } else {
@@ -939,32 +943,33 @@ private fun SKMobileMainContent(
     }
 
     val pendingUpdate = availableUpdate
-    if (pendingUpdate != null && !updateDismissed && currentScreen == AppScreen.HOME && !shopUiState.isLoginSheetVisible && drawerState.isClosed) {
+    if (pendingUpdate != null && showUpdatePrompt(pendingUpdate.versionCode, updateDismissed, updateTransfer) && currentScreen == AppScreen.HOME && !shopUiState.isLoginSheetVisible && drawerState.isClosed) {
         UpdateAvailableDialog(
             updateInfo = pendingUpdate,
-            downloading = downloadingUpdate,
-            progress = downloadProgress,
             message = updateMessage,
             onUpdateNow = {
                 if (!downloadingUpdate) {
-                    downloadingUpdate = true
-                    downloadProgress = null
                     updateMessage = null
-                    coroutineScope.launch {
-                        try {
-                            val result = AppUpdateChecker.downloadVerifiedUpdate(context, pendingUpdate) { progress ->
-                                downloadProgress = progress
-                            }
-                            if (result == "Verified update ready to install") {
-                                updateDismissed = true
-                                shopViewModel.showToast(result)
-                            } else {
-                                updateMessage = result
-                            }
-                        } finally {
-                            downloadingUpdate = false
-                            downloadProgress = null
+                    if (!UpdateDownloadService.notificationsAvailable(context)) {
+                        updateMessage = "Enable app notifications to see download progress, then tap Update Now."
+                        runCatching {
+                            val settings = if (android.os.Build.VERSION.SDK_INT >= 26)
+                                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            else android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:" + context.packageName))
+                            context.startActivity(settings)
                         }
+                    } else if (android.os.Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+                        updateMessage = "Allow installation for this app, then tap Update Now again."
+                        runCatching {
+                            context.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                android.net.Uri.parse("package:" + context.packageName)))
+                        }
+                    } else if (UpdateDownloadService.begin(context, pendingUpdate)) {
+                        updateDismissed = true
+                    } else {
+                        updateMessage = "Could not start update. Please retry."
                     }
                 }
             },
