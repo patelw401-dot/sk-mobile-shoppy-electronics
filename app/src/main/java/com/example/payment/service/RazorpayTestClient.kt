@@ -12,6 +12,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
 import org.json.JSONObject
+import org.json.JSONArray
+import com.example.model.CartItem
 import java.util.UUID
 
 /** Mode-isolated checkout transport. No merchant secrets or client-side paid status. */
@@ -43,7 +45,7 @@ class RazorpayTestClient(context: Context) {
             return existing
         }
         val id = UUID.randomUUID().toString()
-        check(prefs.edit().putString(user, id).putString(user + "_quote", fingerprint).commit())
+        check(prefs.edit().putString(user, id).putString(user + "_quote", fingerprint).putString(user + "_items", payload.getJSONArray("items").toString()).commit())
         return id
     }
     suspend fun call(path: String, payload: JSONObject): JSONObject {
@@ -68,10 +70,23 @@ class RazorpayTestClient(context: Context) {
         val remote = result.optString("sessionId").takeIf { it.isNotBlank() }
         if (remote != null) {
             check(UUID.fromString(remote).toString() == remote)
-            if (prefs.getString(user, null) != remote) check(prefs.edit().putString(user, remote).remove(user + "_quote").commit())
+            if (prefs.getString(user, null) != remote) check(prefs.edit().putString(user, remote).remove(user + "_quote").remove(user + "_items").commit())
         }
         return remote ?: pendingId()
     }
+    // Only clear the exact local cart used to create this verified payment.
+    // Recovered sessions from another device have no local item snapshot.
+    fun matchesPaidCart(id: String, items: List<CartItem>): Boolean {
+        val user = uid()
+        if (prefs.getString(user, null) != id || items.isEmpty()) return false
+        val saved = prefs.getString(user + "_items", null) ?: return false
+        val current = JSONArray()
+        items.forEach { item ->
+            current.put(JSONObject().put("id", item.product.id).put("quantity", item.quantity).put("color", item.selectedColor))
+        }
+        return saved == current.toString()
+    }
+
     fun clearFulfilled(id: String, result: JSONObject) {
         check(result.has("testMode") && result.optBoolean("testMode") == testMode && result.optString("sessionId") == id && result.optString("status") in listOf("fulfilled", "refund_processed", "abandoned"))
         val user = uid()

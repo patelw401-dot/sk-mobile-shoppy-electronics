@@ -703,6 +703,22 @@ class ShopViewModel(
         _uiState.update { it.copy(cartItems = emptyList()) }
     }
 
+    fun completeVerifiedOnlineOrder(owner: String, clearMatchingCart: Boolean) {
+        check(_uiState.value.customerUid == owner)
+        if (clearMatchingCart) clearCart()
+        _uiState.update { state ->
+            val stack = state.screenStack.filterNot { it == AppScreen.CHECKOUT || it == AppScreen.MY_ORDERS }
+                .ifEmpty { listOf(AppScreen.HOME) }
+            state.copy(
+                currentScreen = AppScreen.MY_ORDERS,
+                screenStack = stack + AppScreen.MY_ORDERS,
+                isMobileMenuOpen = false,
+                toastMessage = "Online payment verified"
+            )
+        }
+        refreshCustomerOrders()
+    }
+
     fun buyNow(product: Product) {
         if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon"); return }
         addToCart(product, 1)
