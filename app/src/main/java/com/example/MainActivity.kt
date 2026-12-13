@@ -692,7 +692,7 @@ private fun SKMobileMainContent(
                             subtotal = shopUiState.cartSubtotal,
                             total = shopUiState.cartTotal,
                             totalSavings = shopUiState.cartTotalSavings,
-                            deliveryFee = 0,
+                            deliveryFee = shopUiState.deliveryFee,
                             defaultName = shopUiState.userName,
                             defaultPhone = shopUiState.userPhone,
                             defaultAddress = shopUiState.userAddress,
