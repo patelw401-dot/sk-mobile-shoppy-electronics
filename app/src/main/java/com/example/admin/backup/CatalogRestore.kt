@@ -13,7 +13,7 @@ import org.json.JSONObject
 object CatalogRestore {
     data class Result(val created: Int, val skipped: Int)
     private val allowed = setOf("products", "categories", "orders", "repairBookings", "customers",
-        "productCosts", "orderCosts", "oldPhoneRequests", "settings", "repair_services", "reviews", "reels", "notifications")
+        "productCosts", "orderCosts", "financeEntries", "oldPhoneRequests", "settings", "repair_services", "reviews", "reels", "notifications")
 
     private fun checkOwner(uid: String) {
         val user = FirebaseConfig.getAuth().currentUser
