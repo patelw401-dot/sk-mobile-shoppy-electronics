@@ -148,7 +148,7 @@ data class ShopUiState(
         get() = cartSubtotal - cartTotal
 
     val deliveryFee: Int
-        get() = if (cartTotal >= shopInfo.freeDeliveryThreshold || cartItems.isEmpty()) 0 else shopInfo.deliveryCharge
+        get() = 0 // Match the current COD and Razorpay server pricing; paid delivery is not enabled.
 
     // Search query matching across name, category, and brand
     val filteredProducts: List<Product>
