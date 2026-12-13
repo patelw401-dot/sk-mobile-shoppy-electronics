@@ -537,3 +537,24 @@ test("Purchase costs are owner-only; order cost is immutable and requires paid d
   await assertFails(owner.collection("orderCosts").doc("order_alice").update({costPaise:1}));
   await assertFails(owner.collection("orderCosts").doc("order_alice").delete());
 });
+
+test("Finance journal is owner-only, immutable, deduplicated and validates repair delivery", async () => {
+  const owner=testEnv.authenticatedContext(ADMIN_UID,{email:"skmobileshoppyandelectronics@gmail.com",email_verified:true}).firestore();
+  const customer=testEnv.authenticatedContext(ALICE_UID).firestore();
+  const firebase=require("firebase/compat/app");require("firebase/compat/firestore");
+  const data={kind:"EXPENSE",reference:"bill1",description:"Rent",amountPaise:200000,costPaise:0,recordedBy:ADMIN_UID,recordedAt:firebase.firestore.FieldValue.serverTimestamp()};
+  const ref=owner.collection("financeEntries").doc("EXPENSE-bill1");
+  await assertFails(customer.collection("financeEntries").doc("EXPENSE-bill1").set({...data,recordedBy:ALICE_UID}));
+  await assertFails(owner.collection("financeEntries").doc("EXPENSE-other").set(data));
+  await assertFails(ref.set({...data,amountPaise:-1}));
+  await assertSucceeds(ref.set(data));
+  await assertFails(ref.update({amountPaise:1}));
+  await assertFails(ref.delete());
+  await assertFails(customer.collection("financeEntries").doc("EXPENSE-bill1").get());
+  const repair={...data,kind:"REPAIR",reference:"rep1",description:"Repair",amountPaise:100000,costPaise:30000};
+  const repairRef=owner.collection("financeEntries").doc("REPAIR-rep1");
+  await assertFails(repairRef.set(repair));
+  await testEnv.withSecurityRulesDisabled(async ctx=>ctx.firestore().collection("repairBookings").doc("rep1").set({repairStatus:"Delivered",customerId:ALICE_UID}));
+  await assertSucceeds(repairRef.set(repair));
+  await assertFails(repairRef.set(repair));
+});
