@@ -515,6 +515,13 @@ fun CheckoutScreen(
                             }
                         }
 
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Delivery / Pickup", fontSize = 12.sp, color = TextSecondary)
+                            Text(if (deliveryFee == 0) "FREE" else formatInr(deliveryFee), fontSize = 12.sp, color = TextMain)
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
                         HorizontalDivider(color = BlackBorder)
                         Spacer(modifier = Modifier.height(8.dp))
