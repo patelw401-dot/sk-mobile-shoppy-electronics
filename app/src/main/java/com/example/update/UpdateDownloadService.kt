@@ -39,7 +39,7 @@ class UpdateDownloadService : Service() {
 
         private fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= 26) {
-                context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+                (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
                     NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_LOW)
                 )
             }
@@ -49,7 +49,7 @@ class UpdateDownloadService : Service() {
             ensureChannel(context)
             return NotificationManagerCompat.from(context).areNotificationsEnabled() &&
                 (Build.VERSION.SDK_INT < 26 ||
-                    context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE)
+                    (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE)
         }
 
         // Called only by the foreground activity after the user taps Update Now.
@@ -111,7 +111,7 @@ class UpdateDownloadService : Service() {
     }
 
     private fun post(notification: Notification) {
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, notification)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
