@@ -280,3 +280,15 @@ test("old live creating session closes only with exact approval and no gateway o
  const next=await startPaymentSession(db,{...live,ENABLE_RAZORPAY_LIVE_CHECKOUT:"true"},"u",{...quote,sessionId:"22345678-1234-4234-8234-123456789abc"},gateway);
  assert.equal(next.status,"ready");
 });
+
+test('public live checkout removes pilot cap for updated clients without trusting client prices',async()=>{
+ const publicEnv={...liveEnv,ENABLE_RAZORPAY_PUBLIC_CHECKOUT:'true'};
+ const db=fakeDb();
+ await assert.rejects(startPaymentSession(db,publicEnv,'u',input,never),/update your app/);
+ await assert.rejects(startPaymentSession(db,publicEnv,'u',{...input,publicCheckoutVersion:1,expectedAmountPaise:100},never),/total changed/);
+ const started=await startPaymentSession(db,publicEnv,'u',{...input,publicCheckoutVersion:1,expectedAmountPaise:20000},gateway);
+ assert.equal(started.amountPaise,20000);assert.equal(started.testMode,false);
+ await recordCapturedPayment(db,publicEnv,'u',{sessionId:input.sessionId,paymentId:'pay_Test123'},verified);
+ const result=await fulfillCapturedTestOrder(db,publicEnv,'u',input);
+ assert.equal(db.data.get('orders/'+result.orderId).paidAmountPaise,20000);
+});
