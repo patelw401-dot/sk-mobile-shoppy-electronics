@@ -104,7 +104,7 @@ class UpdateDownloadService : Service() {
             .setContentIntent(install ?: appIntent())
         if (ongoing) {
             val percent = progress?.fraction?.let { (it * 100).toInt() }
-            builder.setProgress(100, percent ?: 0, percent == null || progress.verifying)
+            builder.setProgress(100, percent ?: 0, percent == null || progress?.verifying == true)
         }
         if (install != null) builder.addAction(android.R.drawable.stat_sys_download_done, "Install update", install)
         return builder.build()
