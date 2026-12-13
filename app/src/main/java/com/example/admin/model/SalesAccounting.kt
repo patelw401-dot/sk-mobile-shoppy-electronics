@@ -45,7 +45,8 @@ object SalesAccounting {
         pending(order) -> "Pending"
         else -> order.transactionStatus
     }
-    fun received(orders: List<ShopOrder>): Long = orders.filter(::isCashReceipt).distinctBy { it.orderId }.sumOf { it.totalAmount.toLong() }
+    fun received(orders: List<ShopOrder>): Long = orders.filter(::isReceived).distinctBy { it.orderId }.sumOf { it.totalAmount.toLong() }
+    fun cashReceived(orders: List<ShopOrder>): Long = orders.filter(::isCashReceipt).distinctBy { it.orderId }.sumOf { it.totalAmount.toLong() }
     fun outstanding(orders: List<ShopOrder>): Long = orders.filter { it.isDelivered && !it.isCancelled && pending(it) }.sumOf { it.totalAmount.toLong().coerceAtLeast(0L) }
     private fun dayStart(now: Long, daysAgo: Int): Long = Calendar.getInstance(zone).apply {
         timeInMillis = now
@@ -64,7 +65,7 @@ object SalesAccounting {
         fun within(time: Long?) = start == null || (time != null && time in start..now)
         val placed = orders.filter { within(it.recordedCreatedAt) }
         val delivered = placed.filter { it.isDelivered && !it.isCancelled }
-        return Report(received(orders.filter { within(it.paymentCollectedAt) }),
+        return Report(cashReceived(orders.filter { within(it.paymentCollectedAt) }),
             delivered.sumOf { it.totalAmount.toLong().coerceAtLeast(0L) }, outstanding(placed),
             delivered.filter { !isReceived(it) && legacyPaid(it) }.sumOf { it.totalAmount.toLong().coerceAtLeast(0L) },
             placed.filter { it.isCancelled }.sumOf { it.totalAmount.toLong().coerceAtLeast(0L) },
