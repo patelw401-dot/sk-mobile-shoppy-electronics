@@ -98,6 +98,8 @@ fun AdminPurchaseCostPanel(uiState: AdminUiState) {
             }
         }
     }
+    val allTimeSummary = if (uiState.ordersSyncError == null) data?.let { PurchaseProfit.summarize(paid, it.orders) } else null
+    AdminFinanceJournalPanel(allTimeSummary?.grossPaise, allTimeSummary?.recorded ?: 0, allTimeSummary?.missing ?: 0)
     val product = editProduct
     val order = editOrder
     if (product != null || order != null) {
