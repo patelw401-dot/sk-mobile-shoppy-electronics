@@ -1344,26 +1344,8 @@ export default function AdminDashboardPage({
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-300 mb-1.5">Delivery Charge (₹)</label>
-              <input
-                type="number"
-                min="0"
-                value={shopInfoForm.deliveryCharge ?? ''}
-                onChange={(e) => setShopInfoForm((p) => ({ ...p, deliveryCharge: e.target.value.replace(/[^0-9]/g, '') }))}
-                className="w-full bg-[#0E0E0E] border border-[#2E2E2E] rounded-lg px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-300 mb-1.5">Free Delivery Above (₹)</label>
-              <input
-                type="number"
-                min="0"
-                value={shopInfoForm.freeDeliveryThreshold ?? ''}
-                onChange={(e) => setShopInfoForm((p) => ({ ...p, freeDeliveryThreshold: e.target.value.replace(/[^0-9]/g, '') }))}
-                className="w-full bg-[#0E0E0E] border border-[#2E2E2E] rounded-lg px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
-              />
+            <div className="md:col-span-2 text-xs text-gray-300">
+              Current delivery charge: ₹0 (Free). Paid delivery settings are inactive until server pricing supports them.
             </div>
           </div>
 

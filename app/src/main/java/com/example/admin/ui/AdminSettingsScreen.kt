@@ -281,26 +281,11 @@ fun AdminSettingsScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = deliveryChargeText,
-                            onValueChange = { deliveryChargeText = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("Delivery Charge (₹)") },
-                            colors = lightOutlinedTextFieldColors(),
-                            modifier = Modifier.weight(1f),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true
-                        )
-                        OutlinedTextField(
-                            value = freeThresholdText,
-                            onValueChange = { freeThresholdText = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("Free Delivery Over (₹)") },
-                            colors = lightOutlinedTextFieldColors(),
-                            modifier = Modifier.weight(1f),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true
-                        )
-                    }
+                    Text(
+                        "Current delivery charge: ₹0 (Free). Paid delivery settings are inactive until server pricing supports them.",
+                        fontSize = 12.sp,
+                        color = LightTextSecondary
+                    )
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
