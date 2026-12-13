@@ -196,7 +196,7 @@ fun CartScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Free delivery in Udgir on all orders above ₹499!",
+                                text = "Free delivery in Udgir on all orders",
                                 fontSize = 12.sp,
                                 color = Color(0xFF166534),
                                 fontWeight = FontWeight.SemiBold
