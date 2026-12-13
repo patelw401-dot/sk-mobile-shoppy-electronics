@@ -522,10 +522,11 @@ fun ProductFormDialog(
     var isFeatured by remember(initialProduct?.id) { mutableStateOf(initialProduct?.isFeatured ?: false) }
     var selectedCategory by remember(initialProduct?.id) { mutableStateOf(initialProduct?.category ?: ProductCategory.MOBILE_PHONES) }
     var selectedCategorySlug by remember(initialProduct?.id) { mutableStateOf(initialProduct?.categorySlug ?: "smartphones") }
-    var imageUrl by remember(initialProduct?.id) { mutableStateOf(initialProduct?.primaryImage ?: "") }
-    var galleryUrls by remember(initialProduct?.id) {
-        mutableStateOf(initialProduct?.images?.joinToString("\n") ?: "")
+    val originalPhotos = remember(initialProduct?.id) {
+        ProductPhotoPolicy.normalize(listOf(initialProduct?.primaryImage.orEmpty()) + initialProduct?.images.orEmpty())
     }
+    var photos by remember(initialProduct?.id) { mutableStateOf(originalPhotos) }
+    var photoLink by remember(initialProduct?.id) { mutableStateOf("") }
     var spinUrls by remember(initialProduct?.id) {
         mutableStateOf(initialProduct?.spinImages?.joinToString("\n") ?: "")
     }
@@ -550,50 +551,50 @@ fun ProductFormDialog(
     var isCompressingImage by remember { mutableStateOf(false) }
     var imagePickError by remember { mutableStateOf<String?>(null) }
 
-    val galleryPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            isCompressingImage = true
-            imagePickError = null
-            coroutineScope.launch {
-                val dataUri = compressUriToDataUri(
-                    context = context,
-                    uri = uri,
-                    maxDimension = 512,
-                    jpegQuality = 80
-                )
-                if (dataUri != null) {
-                    imageUrl = dataUri
-                } else {
-                    imagePickError = "Unable to read the selected photo. Try another image."
+    fun addPhotos(uris: List<android.net.Uri>) {
+        if (uris.isEmpty() || isCompressingImage) return
+        val remaining = ProductPhotoPolicy.MAX_PHOTOS - photos.size
+        if (uris.size > remaining) {
+            imagePickError = "You can add $remaining more photo(s). Select fewer photos."
+            return
+        }
+        isCompressingImage = true
+        imagePickError = null
+        coroutineScope.launch {
+            try {
+                val added = mutableListOf<String>()
+                for (uri in uris) {
+                    val compressed = compressUriToDataUri(
+                        context, uri,
+                        maxDimension = ProductPhotoPolicy.MAX_DIMENSION,
+                        jpegQuality = ProductPhotoPolicy.JPEG_QUALITY,
+                        strictByteLimit = ProductPhotoPolicy.MAX_JPEG_BYTES
+                    )
+                    if (compressed != null) added.add(compressed)
                 }
+                val merged = ProductPhotoPolicy.append(photos, added)
+                if (merged != null) photos = merged
+                if (added.size != uris.size) imagePickError = "Some photos could not be prepared. Choose another clear photo."
+                else if (merged == null) imagePickError = "Maximum 4 product photos."
+            } finally {
                 isCompressingImage = false
             }
         }
     }
 
+    val galleryPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) addPhotos(listOf(uri)) }
+
     val multiGalleryPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(20)
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            isCompressingImage = true
-            coroutineScope.launch {
-                try {
-                    val added = mutableListOf<String>()
-                    for (uri in uris.take(20)) {
-                        val compressed = compressUriToDataUri(context, uri, maxDimension = 320, jpegQuality = 55)
-                        if (compressed != null) added.add(compressed)
-                    }
-                    galleryUrls = (galleryUrls.lines() + added).filter { it.isNotBlank() }
-                        .distinct().take(20).joinToString("\n")
-                    if (added.size != uris.size) imagePickError = "Some images could not be compressed"
-                } finally {
-                    isCompressingImage = false
-                }
-            }
-        }
-    }
+        contract = ActivityResultContracts.PickMultipleVisualMedia(ProductPhotoPolicy.MAX_PHOTOS)
+    ) { uris -> addPhotos(uris) }
+
+    val spinImages = spinUrls.lines().map { it.trim() }.filter { it.startsWith("https://") }.distinct().take(36)
+    val originalSpinImages = initialProduct?.spinImages.orEmpty()
+    // Allow editing other fields on legacy products without silently deleting their old photos.
+    val unchangedLegacyPhotos = initialProduct != null && photos == originalPhotos && spinImages == originalSpinImages
+    val photosValid = ProductPhotoPolicy.canSave(photos, spinImages) || unchangedLegacyPhotos
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -607,7 +608,6 @@ fun ProductFormDialog(
             )
         },
         text = {
-            val isDataUri = imageUrl.trim().startsWith("data:image/", ignoreCase = true)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -742,146 +742,75 @@ fun ProductFormDialog(
                     maxLines = 4
                 )
 
-                // Live Thumbnail Preview + Phone Gallery Upload Card
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFFF8FAFC))
-                        .border(1.dp, LightInputBorder, RoundedCornerShape(10.dp))
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFE2E8F0))
-                            .border(1.dp, LightInputBorder, RoundedCornerShape(8.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (imageUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = rememberImageModel(imageUrl),
-                                contentDescription = "Product photo preview",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.AddPhotoAlternate,
-                                contentDescription = "No product photo",
-                                tint = LightTextSecondary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                galleryPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            enabled = !isCompressingImage,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ShopPrimaryBlue),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, ShopPrimaryBlue),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("product_upload_gallery_btn")
+                Text("Product photos (${photos.size}/4)", fontWeight = FontWeight.Bold, color = LightTextPrimary)
+                Text("Add 1–4 clear photos. The first is the cover photo.", fontSize = 12.sp, color = LightTextSecondary)
+                photos.forEachIndexed { index, photo ->
+                    key(photo) {
+                        Row(
+                            Modifier.fillMaxWidth().border(1.dp, LightInputBorder, RoundedCornerShape(8.dp)).padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (isCompressingImage) {
-                                CircularProgressIndicator(
-                                    color = ShopPrimaryBlue,
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Compressing...",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = ShopPrimaryBlue
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.AddPhotoAlternate,
-                                    contentDescription = "Upload Photo from Gallery",
-                                    tint = ShopPrimaryBlue,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (imageUrl.isNotBlank()) "Replace Photo from Gallery" else "Upload Photo from Gallery",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ShopPrimaryBlue,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        if (imageUrl.isNotBlank()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (isDataUri) "Gallery photo ready" else "Image URL active",
-                                    fontSize = 11.sp,
-                                    color = if (isDataUri) Color(0xFF166534) else LightTextSecondary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Clear",
-                                    fontSize = 11.sp,
-                                    color = Color(0xFFDC2626),
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clickable {
-                                            imagePickError = null
-                                            imageUrl = ""
-                                        }
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                        .testTag("product_clear_image_btn")
-                                )
-                            }
-                        }
-
-                        imagePickError?.let { errMsg ->
-                            Text(
-                                text = errMsg,
-                                fontSize = 11.sp,
-                                color = Color(0xFFDC2626)
+                            AsyncImage(
+                                model = rememberImageModel(photo),
+                                contentDescription = "Product photo ${index + 1}",
+                                modifier = Modifier.size(76.dp).clip(RoundedCornerShape(6.dp)),
+                                contentScale = ContentScale.Fit
                             )
+                            Text(if (index == 0) "Cover photo" else "Photo ${index + 1}", Modifier.weight(1f), color = LightTextPrimary, fontSize = 12.sp)
+                            IconButton(
+                                enabled = !isCompressingImage,
+                                onClick = { photos = photos.filterIndexed { i, _ -> i != index }; imagePickError = null },
+                                modifier = Modifier.testTag(if (index == 0) "product_clear_image_btn" else "product_remove_photo_$index")
+                            ) { Icon(Icons.Default.Delete, contentDescription = "Remove photo ${index + 1}", tint = Color(0xFFDC2626)) }
                         }
                     }
                 }
-
                 OutlinedButton(
-                    enabled = !isCompressingImage,
-                    onClick = { multiGalleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Select multiple gallery photos (up to 20)") }
-                Text("For 500+ products, prefer hosted HTTPS image links to avoid Firestore document size limits.", fontSize = 11.sp, color = LightTextSecondary)
+                    onClick = {
+                        val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        if (photos.size == ProductPhotoPolicy.MAX_PHOTOS - 1) galleryPickerLauncher.launch(request)
+                        else multiGalleryPicker.launch(request)
+                    },
+                    enabled = !isCompressingImage && photos.size < ProductPhotoPolicy.MAX_PHOTOS,
+                    modifier = Modifier.fillMaxWidth().testTag("product_upload_gallery_btn")
+                ) {
+                    if (isCompressingImage) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Preparing photos...")
+                    } else {
+                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Upload photos from gallery")
+                    }
+                }
                 OutlinedTextField(
-                    value = galleryUrls,
-                    onValueChange = { galleryUrls = it },
-                    label = { Text("Gallery photo URLs (one per line, up to 20)") },
-                    minLines = 4,
-                    maxLines = 6,
+                    value = photoLink,
+                    onValueChange = { photoLink = it; imagePickError = null },
+                    label = { Text("Optional HTTPS photo URL") },
+                    singleLine = true,
+                    enabled = !isCompressingImage && photos.size < ProductPhotoPolicy.MAX_PHOTOS,
                     colors = lightOutlinedTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth().testTag("product_form_image_url")
+                )
+                OutlinedButton(
+                    enabled = !isCompressingImage && photos.size < ProductPhotoPolicy.MAX_PHOTOS && photoLink.isNotBlank(),
+                    onClick = {
+                        if (!photoLink.trim().startsWith("https://", ignoreCase = true)) imagePickError = "Enter an HTTPS image URL."
+                        else {
+                            val merged = ProductPhotoPolicy.append(photos, listOf(photoLink))
+                            if (merged != null) { photos = merged; photoLink = ""; imagePickError = null }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth()
+                ) { Text("Add photo link") }
+                imagePickError?.let { Text(it, fontSize = 12.sp, color = Color(0xFFDC2626)) }
+                if (!photosValid) Text(
+                    if (photos.isEmpty()) "At least one product photo is required."
+                    else if (photos.size > ProductPhotoPolicy.MAX_PHOTOS) "Remove extra photos before saving."
+                    else "Photos exceed the safe document size. Use smaller photos or hosted links.",
+                    fontSize = 12.sp, color = Color(0xFFDC2626)
                 )
                 OutlinedTextField(
                     value = spinUrls,
@@ -891,23 +820,6 @@ fun ProductFormDialog(
                     maxLines = 5,
                     colors = lightOutlinedTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = if (isDataUri) "" else imageUrl,
-                    onValueChange = {
-                        imagePickError = null
-                        imageUrl = it
-                    },
-                    label = { Text("Product Image URL (https://...)") },
-                    placeholder = {
-                        Text(
-                            text = if (isDataUri) "Gallery photo active (paste URL to replace)" else "https://...",
-                            fontSize = 11.sp
-                        )
-                    },
-                    colors = lightOutlinedTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth().testTag("product_form_image_url"),
-                    singleLine = true
                 )
 
                 Row(
@@ -993,11 +905,9 @@ fun ProductFormDialog(
 
                     val resolvedSpecs = initialProduct?.specifications ?: emptyMap()
 
-                    val finalImageUrl = imageUrl.trim()
-                    val imagesList = (listOf(finalImageUrl) + galleryUrls.lines())
-                        .map { it.trim() }.filter { it.isNotBlank() }.distinct().take(20)
-                    val spinImages = spinUrls.lines().map { it.trim() }
-                        .filter { it.startsWith("https://") }.distinct().take(36)
+                    if (!photosValid || isCompressingImage) return@Button
+                    val imagesList = ProductPhotoPolicy.normalize(photos)
+                    val finalImageUrl = imagesList.firstOrNull().orEmpty()
 
                     val newProduct = Product(
                         id = initialProduct?.id ?: "prod-${System.currentTimeMillis()}",
@@ -1032,7 +942,7 @@ fun ProductFormDialog(
                     )
                     onSave(newProduct)
                 },
-                enabled = !isCompressingImage && (stockQuantity.toIntOrNull()?.let { it >= 0 } == true),
+                enabled = !isCompressingImage && photosValid && (stockQuantity.toIntOrNull()?.let { it >= 0 } == true),
                 colors = ButtonDefaults.buttonColors(containerColor = ShopPrimaryBlue, contentColor = Color.White),
                 modifier = Modifier.testTag("save_product_btn")
             ) {

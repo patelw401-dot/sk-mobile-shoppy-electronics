@@ -24,7 +24,7 @@ jobs:
       - name: Test payment Worker
         run: npm test --prefix worker
       - run: npm ci --prefix web
-      - run: node --test web/stagingOrders.test.js web/adminAccess.test.js web/successfulReadCache.test.js
+      - run: node --test web/stagingOrders.test.js web/adminAccess.test.js web/successfulReadCache.test.js web/productPhotoPolicy.test.js
       - run: npm run build --prefix web
       - name: Build staging web with a test-only registration
         env:
