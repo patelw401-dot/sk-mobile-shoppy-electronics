@@ -625,6 +625,23 @@ export async function fetchAdminProducts() {
  * Save product (Create or Edit) in Firestore 'products' collection.
  * Restricted strictly to authorized store administrators.
  */
+// Compare only the plain catalogue values we intend to write. Unknown
+// Firestore types are treated as changes, not as equal by serialization.
+function sameProductValue(a, b) {
+  if (Object.is(a,b)) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) &&
+      a.length === b.length && a.every((v,i)=>sameProductValue(v,b[i]));
+  }
+  if (a && b && Object.getPrototypeOf(a) === Object.prototype &&
+      Object.getPrototypeOf(b) === Object.prototype) {
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length &&
+      keys.every(k=>Object.hasOwn(b,k)&&sameProductValue(a[k],b[k]));
+  }
+  return false;
+}
+
 export async function saveAdminProductToFirestore(productData, currentUser) {
   if (!isUserAdmin(currentUser)) {
     throw new Error('Unauthorized: You must be an authorized store administrator to add or modify products.');
@@ -709,6 +726,17 @@ export async function saveAdminProductToFirestore(productData, currentUser) {
     if (current.exists()) {
       if (Object.hasOwn(productData,'expectedStock') && (current.data().stock ?? 0) !== productData.expectedStock) throw new Error('Stock changed. Reopen product before saving.');
       delete payload.createdAt; delete payload.createdBy;
+      const stored = current.data();
+      // The transaction already read the authoritative document for the
+      // stock guard. A no-op save needs no write or updatedAt churn.
+      const changed = Object.entries(payload).some(([key,value]) => {
+        if (key === 'updatedAt' || key === 'lastUpdatedBy') return false;
+        if (key === 'originalPrice' && !(origPrice && origPrice > price)) {
+          return Object.hasOwn(stored, key);
+        }
+        return !Object.hasOwn(stored,key) || !sameProductValue(stored[key],value);
+      });
+      if (!changed) return;
     } else {
       payload.rating = 0; payload.reviewCount = 0;
     }

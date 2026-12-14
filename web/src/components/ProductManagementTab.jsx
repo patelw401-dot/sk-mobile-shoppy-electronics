@@ -205,6 +205,10 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
       setIsLoading(false);
     }
 
+    await loadCategories();
+  };
+
+  const loadCategories = async () => {
     try {
       const catRes = await fetchCategoriesFromFirestore();
       if (catRes.success && catRes.data && catRes.data.length > 0) {
@@ -223,16 +227,33 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
   };
 
   useEffect(() => {
-    loadProducts();
+    // The server-confirmed listener supplies the initial catalogue too.
+    // Do not issue a second full-collection getDocs on mount.
+    let active = true;
+    setIsLoading(true);
+    loadCategories();
+    const timeout = setTimeout(() => {
+      if (!active || catalogueListenerReady.current) return;
+      setIsLoading(false);
+      onShowToast?.('Product sync timed out. Use Refresh to retry.', 'error');
+    }, 20000);
     const unsubscribe = subscribeToFirestoreProducts((res) => {
-      if (res && res.success && res.isLive && Array.isArray(res.data)) {
+      if (active && res && res.success && res.isLive && Array.isArray(res.data)) {
+        clearTimeout(timeout);
         catalogueListenerReady.current = true;
         setProducts(res.data);
+        setIsLoading(false);
       }
     }, () => {
+      if (!active) return;
+      clearTimeout(timeout);
       catalogueListenerReady.current = false;
+      setIsLoading(false);
+      onShowToast?.('Product sync failed. Use Refresh to retry.', 'error');
     });
     return () => {
+      active = false;
+      clearTimeout(timeout);
       catalogueListenerReady.current = false;
       if (unsubscribe) unsubscribe();
     };
