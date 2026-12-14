@@ -50,6 +50,8 @@ fun AdminPurchaseCostPanel(uiState: AdminUiState) {
     val paid = uiState.orders.filter(SalesAccounting::isReceived)
     val filteredPaid = SalesAccounting.receiptOrders(uiState.orders, uiState.selectedReportFilter)
     val summary = data?.let { PurchaseProfit.summarize(filteredPaid, it.orders) }
+    val allTimeSummary = if (uiState.ordersSyncError == null) data?.let { PurchaseProfit.summarize(paid, it.orders) } else null
+    AdminFinanceJournalPanel(allTimeSummary?.grossPaise, allTimeSummary?.recorded ?: 0, allTimeSummary?.missing ?: 0)
     Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Private Purchase Costs & Gross Profit", color = Color(0xFF0F172A), fontSize = 16.sp)

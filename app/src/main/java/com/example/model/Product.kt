@@ -253,7 +253,11 @@ data class ShopOrder(
     val offerCampaignId: String = "",
     val recordedCreatedAt: Long? = null,
     val paymentCollectedAt: Long? = null,
-    val paymentCollectedBy: String = ""
+    val paymentCollectedBy: String = "",
+    val paidAmountPaise: Long? = null,
+    val refundState: String = "",
+    val refundAmountPaise: Long? = null,
+    val isTestPayment: Boolean = false
 ) {
     val id: String get() = orderId
     val customerId: String get() = if (customerUid.isNotBlank()) customerUid else "CUST-${customerName.hashCode().let { if (it < 0) -it else it }}"

@@ -68,6 +68,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.example.data.firebase.FirebaseConfig
 import com.example.model.MockData
 import com.example.model.RepairBooking
 import com.example.model.RepairService
@@ -92,6 +94,9 @@ fun AdminRepairsScreen(
     var statusFilter by remember { mutableStateOf("All") }
     var repairToEditCost by remember { mutableStateOf<RepairBooking?>(null) }
     var newCostInput by remember { mutableStateOf("") }
+    var repairPaymentId by remember { mutableStateOf<String?>(null) }
+    val financeUser = FirebaseConfig.getAuth().currentUser
+    val canRecordRepair = financeUser?.isEmailVerified == true && financeUser.email == "skmobileshoppyandelectronics@gmail.com"
     var isPriceManagerExpanded by remember { mutableStateOf(true) }
     val priceInputs = remember { mutableStateMapOf<String, String>() }
 
@@ -202,6 +207,17 @@ fun AdminRepairsScreen(
                 }
             }
         )
+    }
+
+    if (canRecordRepair) repairPaymentId?.let { id ->
+        Dialog(onDismissRequest = { repairPaymentId = null }) {
+            Surface(shape = RoundedCornerShape(14.dp), color = Color.White) {
+                Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(8.dp)) {
+                    AdminFinanceJournalPanel(null, 0, 0, repairReference = id)
+                    OutlinedButton(onClick = { repairPaymentId = null }, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+                }
+            }
+        }
     }
 
     // Cost Edit Modal for individual booking
@@ -710,6 +726,13 @@ fun AdminRepairsScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Edit Cost", fontSize = 11.sp, color = Color(0xFFD4AF37), maxLines = 1, softWrap = false)
                             }
+                        }
+                        if (canRecordRepair && repair.status == "Delivered") {
+                            OutlinedButton(onClick = { repairPaymentId = repair.bookingId }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD4AF37))) {
+                                Text("Repair Payment / Parts Cost")
+                            }
+                        } else if (canRecordRepair && repair.status == "Completed") {
+                            Text("Confirm actual delivery before recording a repair receipt.", color = Color(0xFFD4AF37), fontSize = 12.sp)
                         }
                     }
                 }

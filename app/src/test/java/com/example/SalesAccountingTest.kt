@@ -29,4 +29,23 @@ class SalesAccountingTest {
         assertEquals(0, report.orders)
         assertEquals(100L, SalesAccounting.dailyReceipts(listOf(paid), now).last().second)
     }
+    @Test fun gatewayCapturesAreSeparateFromCashAndBankDeposits() {
+        val online = order.copy(orderId = "RZP-order", paymentMethod = "Razorpay Online",
+            paymentGatewayRef = "pay_Abc123", paymentCollectedBy = "Razorpay",
+            paymentCollectedAt = now, transactionStatus = "Paid", paidAmountPaise = 10000L)
+        assertTrue(SalesAccounting.isVerifiedCapture(online))
+        assertTrue(SalesAccounting.isReceived(online))
+        assertEquals(0L, SalesAccounting.cashReceived(listOf(online)))
+        assertEquals(100L, SalesAccounting.received(listOf(online)))
+        assertFalse(SalesAccounting.isReceived(online.copy(paidAmountPaise = 1)))
+        assertFalse(SalesAccounting.isVerifiedCapture(online.copy(isTestPayment = true)))
+        val refunded = online.copy(status = "Cancelled", transactionStatus = "Refunded",
+            refundState = "processed", refundAmountPaise = 10000L)
+        assertFalse(SalesAccounting.isReceived(refunded))
+        val totals = SalesAccounting.gatewayTotals(listOf(refunded, refunded), "All Time", now)
+        assertEquals(10000L, totals.capturedPaise)
+        assertEquals(10000L, totals.refundedPaise)
+        assertEquals(0L, totals.unresolvedPaise)
+        assertEquals(10000L, SalesAccounting.gatewayTotals(listOf(online.copy(status = "Cancelled", transactionStatus = "Refund Required")), "All Time", now).unresolvedPaise)
+    }
 }

@@ -71,3 +71,19 @@ test('coupon calculation uses eligible catalog subtotal and rejects expired or c
   assert.throws(()=>priceOffer([b,b],input,items,500,150));
   assert.throws(()=>priceOffer([b],input,[{id:'q',subtotal:500}],500,150));
 });
+
+test('callable cancellation does not silently lose missing stock or bypass gateway refunds', async () => {
+  const orderId=randomUUID(), productId=randomUUID(), uid=randomUUID();
+  const ref=db.collection('orders').doc(orderId);
+  const req={auth:{uid,token:{}},data:{orderId}};
+  try {
+    await ref.set({customerId:uid,orderStatus:'Order Placed',stockDeducted:true,items:[{id:productId,quantity:1}]});
+    await assert.rejects(cancelStoreOrder.run(req),{code:'failed-precondition'});
+    assert.equal((await ref.get()).get('stockDeducted'),true);
+    assert.equal((await ref.get()).get('orderStatus'),'Order Placed');
+    await ref.update({paymentGatewayRef:'pay_test'});
+    await assert.rejects(cancelStoreOrder.run(req),{code:'failed-precondition'});
+    assert.equal((await ref.get()).get('orderStatus'),'Order Placed');
+    await assert.rejects(cancelStoreOrder.run({...req,auth:{uid:'other',token:{admin:true}}}),{code:'permission-denied'});
+  } finally {await ref.delete();}
+});

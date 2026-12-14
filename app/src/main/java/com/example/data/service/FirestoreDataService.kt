@@ -905,7 +905,11 @@ class FirestoreDataService(
                 offerCampaignId = doc.getString("offerCampaignId").orEmpty(),
                 recordedCreatedAt = orderTimestamp(doc.get("createdAt")),
                 paymentCollectedAt = orderTimestamp(doc.get("paymentCollectedAt")),
-                paymentCollectedBy = doc.getString("paymentCollectedBy").orEmpty()
+                paymentCollectedBy = doc.getString("paymentCollectedBy").orEmpty(),
+                paidAmountPaise = doc.getLong("paidAmountPaise"),
+                refundState = doc.getString("refundState").orEmpty(),
+                refundAmountPaise = doc.getLong("refundAmountPaise"),
+                isTestPayment = doc.getBoolean("testMode") == true
             )
         } catch (e: Exception) {
             Log.w(TAG, "Error parsing order document: ${doc.id}", e)
@@ -1182,10 +1186,13 @@ class FirestoreDataService(
 
     override suspend fun cancelOrder(id: String, reason: String, customerId: String): Result<ShopOrder> {
         return try {
-            callCustomerOrder("cancelStoreOrder", mapOf("orderId" to id, "reason" to reason))
+            val result = callCustomerOrder("cancelStoreOrder", mapOf("orderId" to id, "reason" to reason)) as? Map<*, *>
+            check(result?.get("cancelled") == true) { "Cancellation not confirmed." }
             val doc = firestore.collection(COLLECTION_ORDERS).document(id)
                 .get(com.google.firebase.firestore.Source.SERVER).await()
-            Result.success(parseShopOrder(doc) ?: error("Order confirmation is unavailable."))
+            val cancelled = parseShopOrder(doc) ?: error("Order confirmation is unavailable.")
+            check(cancelled.isCancelled && doc.getBoolean("stockDeducted") != true) { "Cancellation not confirmed. Refresh orders." }
+            Result.success(cancelled)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e(TAG, "cancelOrder failed", e)

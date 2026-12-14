@@ -44,6 +44,7 @@ fun AdminReportsScreen(
     val filters = listOf("Today", "7 Days", "30 Days", "All Time")
     val report = SalesAccounting.report(uiState.orders, uiState.repairs, uiState.sellRequests, uiState.selectedReportFilter)
     val unavailable = uiState.ordersSyncError != null
+    val gateway = SalesAccounting.gatewayTotals(uiState.orders, uiState.selectedReportFilter)
 
     LazyColumn(
         modifier = modifier
@@ -103,14 +104,18 @@ fun AdminReportsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     if (unavailable) Text("Orders unavailable. Refresh from Orders.", color = Color(0xFFB91C1C))
-                    ReportMetricRow(label = "Recorded payment received", value = if (unavailable) "Unavailable" else money(report.received), isBold = true)
+                    ReportMetricRow(label = "Verified cash / on-delivery receipts", value = if (unavailable) "Unavailable" else money(report.received), isBold = true)
+                    ReportMetricRow(label = "Razorpay captured (not bank settlement)", value = if (unavailable) "Unavailable" else com.example.admin.model.PurchaseProfit.money(gateway.capturedPaise))
+                    ReportMetricRow(label = "Processed refunds on those captures", value = if (unavailable) "Unavailable" else com.example.admin.model.PurchaseProfit.money(gateway.refundedPaise))
+                    ReportMetricRow(label = "Refund / cancellation unresolved", value = if (unavailable) "Unavailable" else com.example.admin.model.PurchaseProfit.money(gateway.unresolvedPaise))
                     ReportMetricRow(label = "Delivered order value", value = money(report.delivered))
                     ReportMetricRow(label = "Delivered, payment pending", value = money(report.outstanding))
                     ReportMetricRow(label = "Legacy / unverified payments", value = money(report.unverified))
                     ReportMetricRow(label = "Cancelled order value", value = money(report.cancelled))
                     ReportMetricRow(label = "Orders without recorded date", value = report.undated.toString())
-                    ReportMetricRow(label = "Net Profit", value = "Not recorded")
-                    Text("Receipts use payment date; order values use creation date (IST). Repair receipts, refunds and expenses are not recorded yet. Gross profit is shown separately for orders with actual purchase costs.", fontSize = 11.sp, color = LightTextSecondary)
+                    ReportMetricRow(label = "Audited Net Profit", value = "Not recorded")
+                    Text("Expense Management & Repair Accounting below shows recorded all-time margin and costs, not audited net profit.", color = LightTextSecondary, fontSize = 11.sp)
+                    Text("Receipts and gateway capture cohorts use payment date; order values use creation date (IST). Captured funds are not confirmed bank deposits. Refund totals refer to the selected capture cohort, not refund date. Gross profit requires recorded actual purchase cost.", fontSize = 11.sp, color = LightTextSecondary)
                     Spacer(modifier = Modifier.height(10.dp))
                     HorizontalDivider(color = Color(0xFFF1F5F9))
                     Text("Operations Volume", fontWeight = FontWeight.Bold, color = LightTextPrimary)
