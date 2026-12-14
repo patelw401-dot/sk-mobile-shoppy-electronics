@@ -60,7 +60,7 @@ private fun decodeWheels(raw: String?): List<SpinDraftWheel> {
 }
 
 @Composable
-internal fun NewYearSpinDraftPanel(products: List<Product>, enabled: Boolean, imported: Triple<String, String, String>? = null) {
+internal fun NewYearSpinDraftPanel(products: List<Product>, enabled: Boolean, imported: Triple<String, String, String>? = null, onSaved: () -> Unit = {}) {
     val owner = FirebaseConfig.getAuth().currentUser
     if (owner == null || !owner.isEmailVerified || owner.email != "skmobileshoppyandelectronics@gmail.com") return
     val context = LocalContext.current
@@ -133,6 +133,7 @@ internal fun NewYearSpinDraftPanel(products: List<Product>, enabled: Boolean, im
                                 runCatching { prefs.edit().putString(key, encoded).commit() }.getOrDefault(false)
                             }
                             saving = false
+                            if (ok) onSaved()
                             message = if (ok) "Saved local wheel draft. No live activation." else "Save failed."
                         }
                     }
