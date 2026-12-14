@@ -53,6 +53,9 @@ fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRe
             }
         }
     }
+    var importedReward by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var importedSpin by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var importVersion by remember { mutableStateOf(0) }
     val current = draft
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -65,6 +68,10 @@ fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRe
             }, enabled = !busy) { Text("Create banner") }
         }
         if (current == null) {
+            item { key(importVersion) { NewYearRewardDraftPanel(products, enabled = !busy, imported = importedReward, onSaved = { importedReward = null }) } }
+            item { key(importVersion) { NewYearSpinDraftPanel(products, enabled = !busy, imported = importedSpin, onSaved = { importedSpin = null }) } }
+            item { SharedRewardDraftPanel(enabled = !busy, onImport = { value -> importedReward = value; importedSpin = value; importVersion++ }) }
+            item { com.example.ui.components.NewYearRewardHistory(products, admin = true) }
             items(banners.sortedByDescending { it.priority }, key = { it.id }) { banner ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
@@ -197,7 +204,7 @@ private fun OfferToggle(label: String, checked: Boolean, enabled: Boolean, chang
 }
 
 @Composable
-private fun OfferDateField(
+internal fun OfferDateField(
     label: String,
     emptyLabel: String,
     millis: Long,

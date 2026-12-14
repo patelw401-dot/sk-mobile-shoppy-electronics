@@ -198,6 +198,9 @@ fun MyOrdersScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            if (com.example.ui.components.NEW_YEAR_REWARDS_CUSTOMER_VISIBLE) {
+                com.example.ui.components.NewYearRewardHistory(products)
+            }
             if (onRecoverPayment != null) {
                 androidx.compose.material3.TextButton(onClick = onRecoverPayment, modifier = Modifier.fillMaxWidth()) { Text("Recover Online Payment", color = GoldPrimary) }
             }
