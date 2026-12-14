@@ -66,6 +66,7 @@ fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRe
         }
         if (current == null) {
             item { NewYearRewardDraftPanel(products, enabled = !busy) }
+            item { NewYearSpinDraftPanel(products, enabled = !busy) }
             items(banners.sortedByDescending { it.priority }, key = { it.id }) { banner ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
