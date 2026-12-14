@@ -1,0 +1,64 @@
+name: Critical Operations Staging APK (artifact only)
+on:
+  push:
+    branches: ['feature/auto-fix-dec14-staging-artifact']
+    paths: ['.github/workflows/critical-ops-staging-artifact.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/feature/auto-fix-dec14-staging-artifact'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platforms;android-36 build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1
+        with:
+          gradle-version: '9.3.1'
+      - name: Restore and verify existing staging configuration
+        env:
+          FIREBASE_CONFIG: ${{ secrets.STAGING_GOOGLE_SERVICES_JSON }}
+          KEYSTORE_DATA: ${{ secrets.STAGING_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$FIREBASE_CONFIG"
+          test -n "$KEYSTORE_DATA"
+          printf '%s' "$FIREBASE_CONFIG" | base64 -d > app/google-services.json
+          printf '%s' "$KEYSTORE_DATA" | base64 -d > debug.keystore
+          chmod 600 debug.keystore
+          python3 -c 'import json; d=json.load(open("app/google-services.json")); assert d["project_info"]["project_id"] == "sk-mobile-staging"'
+      - name: Build staging debug APK only
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: 1.0.${{ github.run_number }}-critical-test
+          STAGING_ORDER_API: https://sk-mobile-shoppy-electronics.patelw401.workers.dev
+          ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.STAGING_ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.STAGING_ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_ALIAS: androiddebugkey
+        run: ./gradlew :app:assembleDebug --no-daemon
+      - name: Verify staging certificate
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/staging-signing.txt"
+          grep -Fxi 'Signer #1 certificate SHA-256 digest: 4e2ff91240b92a90842e3b415ea614744da379766dad6da444c654f00740e23d' "$RUNNER_TEMP/staging-signing.txt"
+          sha256sum "$apk"
+      - name: Upload staging test artifact (no release or update manifest)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SK-Mobile-Critical-Fixes-STAGING-ONLY
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 3
+          if-no-files-found: error
+      - name: Clean up signing file
+        if: always()
+        run: rm -f debug.keystore app/google-services.json
