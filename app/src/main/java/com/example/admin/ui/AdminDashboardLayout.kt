@@ -57,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,6 +86,10 @@ fun AdminDashboardLayout(
     onReturnToStore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    DisposableEffect(adminViewModel) {
+        adminViewModel.setDashboardVisible(true)
+        onDispose { adminViewModel.setDashboardVisible(false) }
+    }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
