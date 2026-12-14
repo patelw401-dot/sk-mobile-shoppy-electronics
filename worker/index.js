@@ -2,6 +2,7 @@ import {paymentPaths,paymentRoute} from "./paymentRoutes.js";
 import {verifyFirebaseToken} from "./auth.js";
 import {createRepair,updateRepairStatus} from "./repairs.js";
 import {firestore} from "./firestore.js";
+import {rewardIntegrationRoute} from "./rewardIntegrationRoute.js";
 import {createOrder,cancelOrder,isStoreOwner,updateOrderStatus,StatusError} from "./orders.js";
 export default {
  async fetch(request,env,ctx) {
@@ -22,6 +23,7 @@ export default {
    return new Response(null,{status:204,headers:{...headers,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Max-Age":"600"}});
   }
   const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
+  if(url.pathname==="/rewards/free-entry/claim")return rewardIntegrationRoute(request,env,reply);
   if(paymentPaths.includes(url.pathname))return paymentRoute(request,env,reply,{firestore:e=>firestore(e,task=>ctx?.waitUntil(task))});
   if(request.method==="GET" && url.pathname==="/health")return reply({status:"development",ready:false});
   if(request.method==="GET" && url.pathname==="/firebase-check"){
