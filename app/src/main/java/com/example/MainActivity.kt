@@ -88,6 +88,8 @@ import com.example.ui.screens.ProductsScreen
 import com.example.ui.screens.ReelsScreen
 import com.example.ui.screens.RepairBookingScreen
 import com.example.ui.screens.SplashScreen
+import com.example.ui.screens.WELCOME_SPLASH_HOLD_MS
+import com.example.ui.screens.WELCOME_SPLASH_EXIT_MS
 import com.example.ui.theme.BlackBackground
 import com.example.ui.theme.MyApplicationTheme
 import com.example.viewmodel.AppScreen
@@ -313,13 +315,13 @@ fun SKMobileApp(
     var showSplash by rememberSaveable { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
-        delay(1500L)
+        delay(WELCOME_SPLASH_HOLD_MS.toLong())
         showSplash = false
     }
 
     Crossfade(
         targetState = showSplash,
-        animationSpec = tween(durationMillis = 400),
+        animationSpec = tween(durationMillis = WELCOME_SPLASH_EXIT_MS),
         label = "splash_crossfade"
     ) { showingSplash ->
         if (showingSplash) {
