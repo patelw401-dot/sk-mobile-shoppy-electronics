@@ -146,6 +146,32 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Inactive reward planning document. No client can publish a live campaign.
+    match /rewardDrafts/{draftId} {
+      allow get: if isAdmin() && draftId == 'sk-new-year-2027';
+      allow list, delete: if false;
+      allow create, update: if isAdmin() && draftId == 'sk-new-year-2027' &&
+        request.resource.data.keys().hasOnly(['payload', 'revision', 'active', 'updatedBy', 'updatedAt']) &&
+        request.resource.data.keys().hasAll(['payload', 'revision', 'active', 'updatedBy', 'updatedAt']) &&
+        request.resource.data.payload is string && request.resource.data.payload.size() <= 16000 &&
+        request.resource.data.active == false && request.resource.data.revision is int &&
+        request.resource.data.revision >= 1 &&
+        request.resource.data.updatedBy == request.auth.uid &&
+        request.resource.data.updatedAt == request.time &&
+        ((!exists(/databases/$(database)/documents/rewardDrafts/$(draftId)) &&
+          request.resource.data.revision == 1) ||
+         (exists(/databases/$(database)/documents/rewardDrafts/$(draftId)) &&
+          request.resource.data.revision == resource.data.revision + 1));
+    }
+
+    // Server-created rewards only; private history, no client mutations.
+    match /customerRewards/{claimId} {
+      allow get: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
+      allow list: if request.query.limit <= 50 &&
+        (isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid));
+      allow create, update, delete: if false;
+    }
+
     // Default deny for everything else
     match /{document=**} {
       allow read, write: if false;
