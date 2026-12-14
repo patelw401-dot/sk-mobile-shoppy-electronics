@@ -65,6 +65,7 @@ fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRe
             }, enabled = !busy) { Text("Create banner") }
         }
         if (current == null) {
+            item { NewYearRewardDraftPanel(products, enabled = !busy) }
             items(banners.sortedByDescending { it.priority }, key = { it.id }) { banner ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
@@ -197,7 +198,7 @@ private fun OfferToggle(label: String, checked: Boolean, enabled: Boolean, chang
 }
 
 @Composable
-private fun OfferDateField(
+internal fun OfferDateField(
     label: String,
     emptyLabel: String,
     millis: Long,
