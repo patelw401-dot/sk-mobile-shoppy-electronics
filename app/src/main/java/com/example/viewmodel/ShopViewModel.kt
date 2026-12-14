@@ -34,6 +34,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -321,14 +324,12 @@ class ShopViewModel(
         }
         refreshCatalogue(retry = false)
 
-        // Collect published reels continuously from DataService
+        // Observe published reels only on the Reels screen.
         viewModelScope.launch {
-            dataService.observeReels().collect { allReels ->
-                val published = allReels.filter { it.isPublished }
-                _uiState.update { state ->
-                    state.copy(
-                        reels = published.filterNot(MockData::isLegacyDemoReel)
-                    )
+            _uiState.map { it.currentScreen == AppScreen.REELS }.distinctUntilChanged().collectLatest { visible ->
+                if (visible) dataService.observeReels().collect { allReels ->
+                    val published = allReels.filter { it.isPublished }
+                    _uiState.update { state -> state.copy(reels = published.filterNot(MockData::isLegacyDemoReel)) }
                 }
             }
         }
