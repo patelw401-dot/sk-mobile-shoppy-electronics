@@ -110,7 +110,7 @@ private fun decodeDraft(raw: String?): NewYearDraft {
 }
 
 @Composable
-internal fun NewYearRewardDraftPanel(products: List<Product>, enabled: Boolean, imported: Triple<String, String, String>? = null) {
+internal fun NewYearRewardDraftPanel(products: List<Product>, enabled: Boolean, imported: Triple<String, String, String>? = null, onSaved: () -> Unit = {}) {
     // Existing verified owner session only; no additional auth or database requests.
     val owner = FirebaseConfig.getAuth().currentUser
     if (owner == null || !owner.isEmailVerified ||
@@ -199,6 +199,7 @@ internal fun NewYearRewardDraftPanel(products: List<Product>, enabled: Boolean, 
                                 runCatching { prefs.edit().putString(key, encoded).commit() }.getOrDefault(false)
                             }
                             saving = false
+                            if (saved) onSaved()
                             failed = !saved
                             message = if (saved) "Draft saved locally. Offer remains inactive." else "Unable to save draft."
                         }
