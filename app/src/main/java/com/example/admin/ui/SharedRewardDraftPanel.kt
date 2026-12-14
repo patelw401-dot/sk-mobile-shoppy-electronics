@@ -34,7 +34,7 @@ internal fun SharedRewardDraftPanel(enabled: Boolean) {
     var confirm by remember(uid) { mutableStateOf(false) }
     fun sameOwner(): Boolean {
         val user = FirebaseConfig.getAuth().currentUser
-        return user?.uid == uid && user.isEmailVerified && user.email == owner.email
+        return user != null && user.uid == uid && user.isEmailVerified && user.email == owner.email
     }
     fun load() {
         busy = true
