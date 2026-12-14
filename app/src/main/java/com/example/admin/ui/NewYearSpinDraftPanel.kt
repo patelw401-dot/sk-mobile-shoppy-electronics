@@ -101,6 +101,13 @@ internal fun NewYearSpinDraftPanel(products: List<Product>, enabled: Boolean) {
                     }
                 }
                 Text("Wheel ${wheelIndex + 1} • ${wheels[wheelIndex].prizes.count { it.productId.isNotBlank() }}/7 selected")
+                com.example.ui.components.NewYearSpinPreview(
+                    prizeNames = wheels[wheelIndex].prizes.mapIndexed { i, prize ->
+                        products.firstOrNull { it.id == prize.productId }?.name
+                            ?: if (i == 0) "Premium product" else "Product ${i + 1}"
+                    },
+                    enabled = editable
+                )
                 wheels[wheelIndex].prizes.forEachIndexed { index, prize ->
                     HorizontalDivider()
                     Text(if (index == 0) "Premium product" else "Normal product $index")
