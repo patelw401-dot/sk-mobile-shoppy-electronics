@@ -47,6 +47,18 @@ class FinanceJournal(private val db: FirebaseFirestore) {
         check(owner() == uid)
         rows
     }
+    suspend fun loadRepair(reference: String): List<FinanceEntry> = withTimeout(30000) {
+        require(reference.matches(Regex("[A-Za-z0-9_-]{1,100}")))
+        val uid = owner()
+        val d = db.collection("financeEntries").document("REPAIR-$reference").get(Source.SERVER).await()
+        check(owner() == uid)
+        if (!d.exists()) emptyList() else listOf(
+            FinanceEntry(d.getString("kind").orEmpty(), d.getString("reference").orEmpty(), d.getString("description").orEmpty(),
+                d.getLong("amountPaise") ?: -1L, d.getLong("costPaise") ?: -1L).also {
+                check(it.valid() && it.kind == "REPAIR" && it.reference == reference && it.id == d.id)
+            }
+        )
+    }
     suspend fun save(entry: FinanceEntry) = withTimeout(30000) {
         require(entry.valid())
         val uid = owner()
