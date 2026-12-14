@@ -110,7 +110,7 @@ private fun decodeDraft(raw: String?): NewYearDraft {
 }
 
 @Composable
-internal fun NewYearRewardDraftPanel(products: List<Product>, enabled: Boolean) {
+internal fun NewYearRewardDraftPanel(products: List<Product>, enabled: Boolean, imported: Triple<String, String, String>? = null) {
     // Existing verified owner session only; no additional auth or database requests.
     val owner = FirebaseConfig.getAuth().currentUser
     if (owner == null || !owner.isEmailVerified ||
@@ -120,10 +120,11 @@ internal fun NewYearRewardDraftPanel(products: List<Product>, enabled: Boolean) 
         context.getSharedPreferences("new_year_reward_local_draft", Context.MODE_PRIVATE)
     }
     val key = "campaign_2027_" + owner.uid
-    val initial = remember(prefs, key) { runCatching { decodeDraft(prefs.getString(key, null)) } }
+    val importedRaw = imported?.takeIf { it.first == owner.uid }?.second
+    val initial = remember(prefs, key, importedRaw) { runCatching { decodeDraft(importedRaw ?: prefs.getString(key, null)) } }
     var draft by remember(key) { mutableStateOf(initial.getOrDefault(NewYearDraft())) }
     var expanded by remember(key) { mutableStateOf(false) }
-    var message by remember(key) { mutableStateOf(if (initial.isFailure) "Saved draft could not be read. Review before saving." else "") }
+    var message by remember(key) { mutableStateOf(if (initial.isFailure) "Saved draft could not be read. Review before saving." else if (importedRaw != null) "Shared draft imported for editing. Save draft to keep changes." else "") }
     var failed by remember(key) { mutableStateOf(initial.isFailure) }
     var picker by remember(key) { mutableStateOf<Int?>(null) }
     var saving by remember(key) { mutableStateOf(false) }
