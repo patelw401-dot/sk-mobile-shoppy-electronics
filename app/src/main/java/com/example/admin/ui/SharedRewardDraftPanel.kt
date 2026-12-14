@@ -19,7 +19,7 @@ private const val CAMPAIGN = "sk-new-year-2027"
 
 /** Shared draft is deliberately distinct from any live campaign configuration. */
 @Composable
-internal fun SharedRewardDraftPanel(enabled: Boolean) {
+internal fun SharedRewardDraftPanel(enabled: Boolean, onImport: (Triple<String, String, String>) -> Unit) {
     val owner = FirebaseConfig.getAuth().currentUser ?: return
     if (!owner.isEmailVerified || owner.email != "skmobileshoppyandelectronics@gmail.com") return
     val context = LocalContext.current
@@ -32,6 +32,7 @@ internal fun SharedRewardDraftPanel(enabled: Boolean) {
     var busy by remember(uid) { mutableStateOf(false) }
     var message by remember(uid) { mutableStateOf("") }
     var confirm by remember(uid) { mutableStateOf(false) }
+    var confirmImport by remember(uid) { mutableStateOf(false) }
     fun sameOwner(): Boolean {
         val user = FirebaseConfig.getAuth().currentUser
         return user != null && user.uid == uid && user.isEmailVerified && user.email == owner.email
@@ -79,6 +80,7 @@ internal fun SharedRewardDraftPanel(enabled: Boolean) {
                     }.getOrDefault("Invalid shared draft")
                 }
                 Text(description)
+                OutlinedButton(onClick = { confirmImport = true }, enabled = enabled && !busy) { Text("Import into APK editors") }
             }
             Button(onClick = { confirm = true }, enabled = enabled && !busy && revision != null) {
                 Text("Upload saved local drafts")
@@ -86,9 +88,26 @@ internal fun SharedRewardDraftPanel(enabled: Boolean) {
             if (message.isNotBlank()) Text(message)
         }
     }
+    if (confirmImport) AlertDialog(
+        onDismissRequest = { confirmImport = false }, title = { Text("Import shared draft for editing?") },
+        text = { Text("Unsaved local edits will be replaced. Saved local drafts stay unchanged until you press their Save buttons.") },
+        dismissButton = { TextButton(onClick = { confirmImport = false }) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = {
+            confirmImport = false
+            try {
+                check(sameOwner())
+                val data = JSONObject(shared)
+                val reward = data.getJSONObject("reward").apply { put("planned", false) }
+                val wheels = data.getJSONArray("wheels")
+                check(reward.getJSONArray("tiers").length() == 4 && wheels.length() == 4 && (0..3).all { wheels.getJSONArray(it).length() == 7 })
+                onImport(Triple(uid, reward.toString(), wheels.toString()))
+                message = "Imported for editing. Save both local drafts before uploading."
+            } catch (_: Exception) { message = "Import failed. Reload shared draft." }
+        }) { Text("Import") } }
+    )
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false }, title = { Text("Replace shared inactive draft?") },
-        text = { Text("This uploads saved APK drafts, not unsaved edits. Website edits at a newer revision will block this write. Local drafts are not replaced when loading.") },
+        text = { Text("This uploads saved APK drafts, not unsaved edits. Website edits at a newer revision will block this write. Local drafts are not replaced unless you explicitly import.") },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         confirmButton = { TextButton(onClick = {
             confirm = false
@@ -114,6 +133,7 @@ internal fun SharedRewardDraftPanel(enabled: Boolean) {
                             val current = if (snap.exists()) snap.getLong("revision") ?: error("Invalid revision") else 0L
                             check(current == baseline) { "Shared draft changed; reload first" }
                             check(!snap.exists() || snap.getBoolean("active") == false)
+                            if (snap.exists() && snap.getString("payload") == payload) return@runTransaction current
                             val n = current + 1
                             tx.set(ref, mapOf("payload" to payload, "revision" to n, "active" to false,
                                 "updatedBy" to uid, "updatedAt" to FieldValue.serverTimestamp()))
