@@ -76,7 +76,7 @@ internal fun NewYearCartRewardProgress(
                     val reached = i < progress.reached
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Level ${i + 1} • " + rewardAmount(amount), Modifier.weight(1f))
+                        Text("Level ${i + 1} • " + rewardAmount(amount.toLong()), Modifier.weight(1f))
                         Text(if (reached) "Amount reached" else "Not reached",
                             color = if (reached) Color(0xFF9FE4BB) else Color(0xFFCCD5E3))
                     }
