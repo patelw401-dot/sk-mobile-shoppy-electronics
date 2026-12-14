@@ -60,18 +60,19 @@ private fun decodeWheels(raw: String?): List<SpinDraftWheel> {
 }
 
 @Composable
-internal fun NewYearSpinDraftPanel(products: List<Product>, enabled: Boolean) {
+internal fun NewYearSpinDraftPanel(products: List<Product>, enabled: Boolean, imported: Triple<String, String, String>? = null) {
     val owner = FirebaseConfig.getAuth().currentUser
     if (owner == null || !owner.isEmailVerified || owner.email != "skmobileshoppyandelectronics@gmail.com") return
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("new_year_spin_draft", Context.MODE_PRIVATE) }
     val key = "wheels_2027_" + owner.uid
-    val initial = remember(prefs, key) { runCatching { decodeWheels(prefs.getString(key, null)) } }
+    val importedRaw = imported?.takeIf { it.first == owner.uid }?.third
+    val initial = remember(prefs, key, importedRaw) { runCatching { decodeWheels(importedRaw ?: prefs.getString(key, null)) } }
     var wheels by remember(key) { mutableStateOf(initial.getOrDefault(List(4) { SpinDraftWheel() })) }
     var expanded by remember(key) { mutableStateOf(false) }
     var wheelIndex by remember(key) { mutableStateOf(0) }
     var pick by remember(key) { mutableStateOf<Pair<Int, Int>?>(null) }
-    var message by remember(key) { mutableStateOf(if (initial.isFailure) "Saved draft could not be read." else "") }
+    var message by remember(key) { mutableStateOf(if (initial.isFailure) "Saved draft could not be read." else if (importedRaw != null) "Shared wheels imported for editing. Save wheel draft to keep changes." else "") }
     var saving by remember(key) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val stock = products.filter { it.active && it.inStock && it.stock > 0 }.associateBy { it.id }
