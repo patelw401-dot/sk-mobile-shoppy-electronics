@@ -12,7 +12,7 @@ enum class PaymentStatus(val displayName: String) {
 
     companion object {
         fun fromString(value: String): PaymentStatus {
-            return entries.find {
+            return if (value.equals("Paid", ignoreCase = true)) SUCCESSFUL else entries.find {
                 it.name.equals(value, ignoreCase = true) || it.displayName.equals(value, ignoreCase = true)
             } ?: PENDING
         }
@@ -115,3 +115,4 @@ data class PaymentVerificationResult(
     val message: String,
     val transactionRef: String? = null
 )
+
