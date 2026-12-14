@@ -706,7 +706,8 @@ class FirestoreDataService(
                 "updatedAt" to System.currentTimeMillis()
             )
             val saved = firestore.runTransaction { transaction ->
-                val current = parseProductDocument(transaction.get(docRef)) ?: error("Product no longer exists.")
+                val snapshot = transaction.get(docRef)
+                val current = parseProductDocument(snapshot) ?: error("Product no longer exists.")
                 val inventory = com.example.model.InventoryEdit.resolve(current, product, original)
                 if (original != null && (original.stock != product.stock || original.active != product.active)) {
                     updates["stock"] = inventory.stock
@@ -715,7 +716,19 @@ class FirestoreDataService(
                     updates["inStock"] = inventory.inStock
                     updates["stockStatus"] = inventory.stockStatus
                 }
-                transaction.set(docRef, updates, SetOptions.merge())
+                // Reuse the transaction's authoritative read. Only skip
+                // the write if all intended catalogue fields already match.
+                val changed = updates.any { (key, expected) ->
+                    if (key == "updatedAt") false
+                    else {
+                        val actual = snapshot.get(key)
+                        !snapshot.contains(key) || when {
+                            actual is Number && expected is Number -> actual.toDouble() != expected.toDouble()
+                            else -> actual != expected
+                        }
+                    }
+                }
+                if (changed) transaction.set(docRef, updates, SetOptions.merge())
                 inventory
             }.await()
             Result.success(saved)
