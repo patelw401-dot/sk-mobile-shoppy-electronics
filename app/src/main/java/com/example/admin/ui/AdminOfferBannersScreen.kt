@@ -53,6 +53,8 @@ fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRe
             }
         }
     }
+    var importedReward by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var importVersion by remember { mutableStateOf(0) }
     val current = draft
     LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -65,9 +67,9 @@ fun AdminOfferBannersScreen(products: List<Product>, categories: List<CategoryRe
             }, enabled = !busy) { Text("Create banner") }
         }
         if (current == null) {
-            item { NewYearRewardDraftPanel(products, enabled = !busy) }
-            item { NewYearSpinDraftPanel(products, enabled = !busy) }
-            item { SharedRewardDraftPanel(enabled = !busy) }
+            item { key(importVersion) { NewYearRewardDraftPanel(products, enabled = !busy, imported = importedReward) } }
+            item { key(importVersion) { NewYearSpinDraftPanel(products, enabled = !busy, imported = importedReward) } }
+            item { SharedRewardDraftPanel(enabled = !busy, onImport = { value -> importedReward = value; importVersion++ }) }
             item { com.example.ui.components.NewYearRewardHistory(products, admin = true) }
             items(banners.sortedByDescending { it.priority }, key = { it.id }) { banner ->
                 Card(Modifier.fillMaxWidth()) {
