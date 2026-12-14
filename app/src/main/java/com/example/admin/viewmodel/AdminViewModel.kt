@@ -45,6 +45,7 @@ data class AdminUiState(
     val adminEmail: String? = null,
     val currentTab: AdminTab = AdminTab.DASHBOARD,
     val isSidebarOpen: Boolean = false,
+    val isDashboardVisible: Boolean = false,
     val products: List<Product> = emptyList(),
     val orders: List<ShopOrder> = emptyList(),
     val ordersSyncError: String? = null,
@@ -206,24 +207,26 @@ class AdminViewModel(
         }
 
         viewModelScope.launch {
-            _uiState.map { it.isAuthenticated }.distinctUntilChanged().collectLatest { authenticated ->
-                if (authenticated) {
-                    dataService.observeAdminReels().collect { reels ->
-                        _uiState.update { it.copy(reels = reels) }
+            _uiState.map { Triple(it.isAuthenticated, it.isDashboardVisible, it.currentTab == AdminTab.REELS) }
+                .distinctUntilChanged().collectLatest { (authenticated, visible, onTab) ->
+                    if (authenticated && visible && onTab) {
+                        dataService.observeAdminReels().collect { reels ->
+                            _uiState.update { it.copy(reels = reels) }
+                        }
+                    } else {
+                        _uiState.update { it.copy(reels = emptyList()) }
                     }
-                } else {
-                    _uiState.update { it.copy(reels = emptyList()) }
                 }
-            }
         }
 
         viewModelScope.launch {
-            _uiState.map { it.isAuthenticated }.distinctUntilChanged().collectLatest { signedIn ->
-                if (!signedIn) _uiState.update { it.copy(reviews = emptyList()) }
-                else dataService.observeReviewModeration().catch {
-                    _uiState.update { it.copy(reviews = emptyList(), toastMessage = "Could not load reviews.") }
-                }.collect { reviews -> _uiState.update { it.copy(reviews = reviews) } }
-            }
+            _uiState.map { Triple(it.isAuthenticated, it.isDashboardVisible, it.currentTab == AdminTab.REVIEWS) }
+                .distinctUntilChanged().collectLatest { (signedIn, visible, onTab) ->
+                    if (!signedIn || !visible || !onTab) _uiState.update { it.copy(reviews = emptyList()) }
+                    else dataService.observeReviewModeration().catch {
+                        _uiState.update { it.copy(reviews = emptyList(), toastMessage = "Could not load reviews.") }
+                    }.collect { reviews -> _uiState.update { it.copy(reviews = reviews) } }
+                }
         }
 
         // Observe Firebase Auth state and verify administrator authorization
@@ -448,6 +451,10 @@ class AdminViewModel(
                 toastMessage = "You have logged out of the Admin Portal."
             )
         }
+    }
+
+    fun setDashboardVisible(visible: Boolean) {
+        _uiState.update { it.copy(isDashboardVisible = visible) }
     }
 
     fun selectTab(tab: AdminTab) {

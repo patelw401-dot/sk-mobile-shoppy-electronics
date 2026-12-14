@@ -37,6 +37,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.sync.withLock
@@ -109,7 +112,6 @@ class FirestoreDataService(
     private var listenerSession: Pair<String, Boolean>? = null
     private var repairsListener: ListenerRegistration? = null
     private var oldPhonesListener: ListenerRegistration? = null
-    private var reelsListener: ListenerRegistration? = null
     private var categoriesListener: ListenerRegistration? = null
     private var repairServicesListener: ListenerRegistration? = null
     private var shopInfoListener: ListenerRegistration? = null
@@ -123,7 +125,6 @@ class FirestoreDataService(
             val listener = com.google.firebase.auth.FirebaseAuth.IdTokenListener { updateProductListenerRole() }
             FirebaseConfig.getAuth().addIdTokenListener(listener)
         }
-        setupReelsListener()
         setupCategoriesListener()
         setupRepairServicesListener()
         setupShopInfoListener()
@@ -2114,20 +2115,25 @@ class FirestoreDataService(
         )
     }.getOrNull()
 
-    private fun setupReelsListener() {
-        reelsListener?.remove()
-        reelsListener = firestore.collection(COLLECTION_REELS)
-            .whereEqualTo("isPublished", true)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) Log.w(TAG, "Reels listener failed", error)
-                if (snapshot != null) {
-                    _reelsFlow.value = snapshot.documents.mapNotNull(::parseReel).filterNot(MockData::isLegacyDemoReel)
-                    localStorage.saveReels(_reelsFlow.value)
+    // One shared public listener, only while the Reels screen is observed.
+    // A short grace period avoids a new query on quick back-and-forth navigation.
+    private val publicReels by lazy {
+        callbackFlow<List<ReelItem>> {
+            val registration = firestore.collection(COLLECTION_REELS)
+                .whereEqualTo("isPublished", true)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) Log.w(TAG, "Reels listener failed", error)
+                    if (snapshot != null) {
+                        _reelsFlow.value = snapshot.documents.mapNotNull(::parseReel).filterNot(MockData::isLegacyDemoReel)
+                        localStorage.saveReels(_reelsFlow.value)
+                    }
                 }
-            }
+            launch { _reelsFlow.collect { trySend(it) } }
+            awaitClose { registration.remove() }
+        }.shareIn(serviceScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 30_000), replay = 1)
     }
 
-    override fun observeReels(): Flow<List<ReelItem>> = _reelsFlow.asStateFlow()
+    override fun observeReels(): Flow<List<ReelItem>> = publicReels
 
     override fun observeAdminReels(): Flow<List<ReelItem>> = callbackFlow {
         val registration = firestore.collection(COLLECTION_REELS).addSnapshotListener { snapshot, error ->
