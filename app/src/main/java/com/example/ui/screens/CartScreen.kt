@@ -75,7 +75,8 @@ fun CartScreen(
     onContinueShopping: () -> Unit,
     onProceedToCheckout: () -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    rewardPreviewThresholds: List<Int>? = null
 ) {
     Column(
         modifier = modifier
@@ -177,6 +178,15 @@ fun CartScreen(
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(16.dp)
             ) {
+                // Preview only. Existing customer callers omit this parameter, keeping the campaign hidden.
+                rewardPreviewThresholds?.let { thresholds ->
+                    item {
+                        com.example.ui.components.NewYearCartRewardProgress(
+                            subtotal = subtotal.toLong(), thresholds = thresholds
+                        )
+                        Spacer(Modifier.height(14.dp))
+                    }
+                }
                 // Free delivery banner
                 item {
                     Surface(

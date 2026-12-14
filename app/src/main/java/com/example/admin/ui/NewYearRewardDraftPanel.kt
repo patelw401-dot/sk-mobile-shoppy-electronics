@@ -177,6 +177,16 @@ internal fun NewYearRewardDraftPanel(products: List<Product>, enabled: Boolean) 
                         singleLine = true)
                     if (index == 1) Text("Proposed add-on price: ₹27. Checkout pricing is not enabled.")
                 }
+                HorizontalDivider()
+                Text("Cart progress preview", style = MaterialTheme.typography.titleSmall)
+                var sampleSubtotal by remember(key) { mutableStateOf("1499") }
+                OutlinedTextField(sampleSubtotal, { sampleSubtotal = it.filter(Char::isDigit).take(10) },
+                    label = { Text("Example cart subtotal (₹)") }, modifier = Modifier.fillMaxWidth(),
+                    enabled = editable, singleLine = true)
+                com.example.ui.components.NewYearCartRewardProgress(
+                    subtotal = sampleSubtotal.toLongOrNull() ?: 0L,
+                    thresholds = draft.tiers.map { it.minimum.toIntOrNull() ?: 0 }
+                )
                 Button(enabled = editable, onClick = {
                     val error = rewardDraftError(draft.start, draft.end, draft.tiers, stock, draft.planned)
                     if (error != null) { message = error; failed = true }
