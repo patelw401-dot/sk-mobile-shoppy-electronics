@@ -196,9 +196,9 @@ class AdminViewModel(
         }
 
         viewModelScope.launch {
-            _uiState.map { it.isAuthenticated }.distinctUntilChanged().collectLatest { authenticated ->
+            _uiState.map { Triple(it.isAuthenticated, it.isDashboardVisible, it.currentTab) }.distinctUntilChanged().collectLatest { (authenticated, visible, tab) ->
                 if (!authenticated) _uiState.update { it.copy(customers = emptyList()) }
-                else try {
+                else if (visible && (tab == AdminTab.CUSTOMERS || tab == AdminTab.DASHBOARD)) try {
                     val profiles = dataService.getCustomers()
                     _uiState.update { it.copy(customers = profiles) }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
