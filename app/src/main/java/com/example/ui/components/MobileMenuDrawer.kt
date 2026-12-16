@@ -190,6 +190,26 @@ fun MobileMenuDrawerSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            // Always visible outside the scrolling navigation list.
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp)
+                    .clickable(enabled = !checkingUpdate) { onClose(); onCheckUpdate() }
+                    .testTag("drawer_app_update"),
+                color = if (updateVersion != null) BlackSurfaceSecondary else Color.Transparent,
+                shape = RoundedCornerShape(10.dp),
+                border = if (updateVersion != null) BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.5f)) else null
+            ) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = GoldHighlight, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(if (checkingUpdate) "Checking for updates…" else if (updateVersion != null) "Update Available" else "Check for Updates", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (updateVersion != null) "New version v$updateVersion" else "Installed v${com.example.BuildConfig.VERSION_NAME}", color = TextSecondary, fontSize = 11.sp)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+
             // Navigation Menu Items
             val menuItems = listOf(
                 NavigationItem("Home", Icons.Default.Home, AppScreen.HOME),
@@ -210,23 +230,6 @@ fun MobileMenuDrawerSheet(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp)
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-                        .clickable(enabled = !checkingUpdate) { onClose(); onCheckUpdate() }
-                        .testTag("drawer_app_update"),
-                    color = if (updateVersion != null) BlackSurfaceSecondary else Color.Transparent,
-                    shape = RoundedCornerShape(10.dp),
-                    border = if (updateVersion != null) BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.5f)) else null
-                ) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = GoldHighlight, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(if (checkingUpdate) "Checking for updates…" else if (updateVersion != null) "Update Available" else "Check for Updates", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text(if (updateVersion != null) "New version v$updateVersion" else "Installed v${com.example.BuildConfig.VERSION_NAME}", color = TextSecondary, fontSize = 11.sp)
-                        }
-                    }
-                }
                 menuItems.forEach { item ->
                     val isSelected = currentScreen == item.screen
                     Surface(
