@@ -71,6 +71,8 @@ fun AdminCustomersScreen(
             text = {
                 Column {
                     Text(text = "Mobile: ${c.mobileNumber.ifBlank { "Not provided" }}", fontSize = 13.sp, color = LightTextPrimary)
+                    Text(text = "Email: ${c.email.ifBlank { "Not provided" }}", fontSize = 12.sp, color = LightTextSecondary)
+                    Text(text = if (c.codBlocked) "COD: Blocked — prepaid only" else "COD: Available", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = LightTextPrimary)
                     Text(text = "Address: ${c.address.ifBlank { "Not provided" }}", fontSize = 12.sp, color = LightTextSecondary)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(text = "Order History: ${c.totalOrders} Completed Orders", fontSize = 13.sp, color = LightTextPrimary)
