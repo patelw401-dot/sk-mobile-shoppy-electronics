@@ -286,3 +286,33 @@ test('public live checkout allows any authenticated customer, keeps auth and own
  assert.equal((await paymentRoute(paymentReq('/payments/live/start'),{...live,ENABLE_RAZORPAY_LIVE_CHECKOUT:'false'},reply,{auth,firestore:noDb})).status,503);
  assert.equal((await paymentRoute(paymentReq('/payments/test/availability'),{...paymentEnv,ENABLE_RAZORPAY_PUBLIC_CHECKOUT:'true'},reply,{auth,firestore:noDb})).status,403);
 });
+
+test('payment database limit is a temporary failure, never a new payment or empty pending state',async()=>{
+ const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
+ let calls=0;
+ const deps={auth:async()=>({sub:'approved'}),firestore:async()=>({transaction:async()=>{calls++;throw Error('Firestore request failed: 429');}})};
+ for(const path of ['/payments/test/pending','/payments/test/start']){
+  const r=await paymentRoute(paymentReq(path,JSON.stringify({sessionId:'12345678-1234-4234-8234-123456789abc'})),paymentEnv,reply,deps);
+  assert.equal(r.status,503);
+  const body=await r.json();assert.equal(body.code,'PAYMENT_DATABASE_LIMIT');assert.equal(body.retryAfterSeconds,60);assert.equal('data' in body,false);
+ }
+ assert.equal(calls,2);
+ const r=await paymentRoute(paymentReq('/payments/test/pending'),paymentEnv,reply,{...deps,firestore:async()=>({transaction:async()=>{throw Error('Existing payment requires reconciliation');}})});
+ assert.equal(r.status,409);assert.equal((await r.json()).code,'PAYMENT_RECONCILIATION_REQUIRED');
+});
+test('webhook invalid signature remains rejected before DB and valid signature reaches DB',async()=>{
+ const {createHmac}=await import('node:crypto');
+ const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
+ const raw=JSON.stringify({event:'unrelated.test'});
+ const signature=createHmac('sha256',paymentEnv.RAZORPAY_WEBHOOK_SECRET).update(raw).digest('hex');
+ let dbCalls=0;
+ const send=(body,sig)=>paymentRoute(new Request('https://example.com/payments/test/webhook',{method:'POST',body,headers:sig===null?{}:{'X-Razorpay-Signature':sig}}),paymentEnv,reply,{firestore:async()=>{dbCalls++;return {};}});
+ for(const [body,sig] of [[raw,null],[raw,'bad'],[raw,'0'.repeat(64)],[raw+' ',signature]]){
+  assert.equal((await send(body,sig)).status,401);
+ }
+ assert.equal(dbCalls,0);
+ assert.equal((await send(raw,signature)).status,200);
+ assert.equal(dbCalls,1);
+ assert.equal(paymentDiagnostic(Error('Payment session state changed')).category,'payment_session_state_changed');
+ assert.equal(paymentDiagnostic(Error('Checkout exceeds ₹10; update your app for public checkout')).category,'old_checkout_version');
+});
