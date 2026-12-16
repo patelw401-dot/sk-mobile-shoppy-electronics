@@ -196,9 +196,9 @@ class AdminViewModel(
         }
 
         viewModelScope.launch {
-            _uiState.map { it.isAuthenticated }.distinctUntilChanged().collectLatest { authenticated ->
+            _uiState.map { Triple(it.isAuthenticated, it.isDashboardVisible, it.currentTab) }.distinctUntilChanged().collectLatest { (authenticated, visible, tab) ->
                 if (!authenticated) _uiState.update { it.copy(customers = emptyList()) }
-                else try {
+                else if (visible && (tab == AdminTab.CUSTOMERS || tab == AdminTab.DASHBOARD)) try {
                     val profiles = dataService.getCustomers()
                     _uiState.update { it.copy(customers = profiles) }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -455,6 +455,16 @@ class AdminViewModel(
 
     fun setDashboardVisible(visible: Boolean) {
         _uiState.update { it.copy(isDashboardVisible = visible) }
+    }
+
+    fun setCustomerCodBlocked(id: String, blocked: Boolean) {
+        if (!_uiState.value.isAuthenticated) return
+        viewModelScope.launch {
+            dataService.setCustomerCodBlocked(id, blocked).fold(
+                onSuccess = { _uiState.update { state -> state.copy(customers = state.customers.map { if (it.id == id) it.copy(codBlocked = blocked) else it }, toastMessage = "COD preference updated.") } },
+                onFailure = { _uiState.update { it.copy(toastMessage = "COD update failed.") } }
+            )
+        }
     }
 
     fun selectTab(tab: AdminTab) {

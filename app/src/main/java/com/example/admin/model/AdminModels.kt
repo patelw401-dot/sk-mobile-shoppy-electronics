@@ -34,8 +34,9 @@ data class CustomerRecord(
     val totalRepairs: Int,
     val totalSpending: Int,
     val lastActivity: String,
-    val email: String = "${name.lowercase().replace(" ", ".")}@skmobile.in",
-    val createdAt: Long = System.currentTimeMillis()
+    val email: String = "",
+    val createdAt: Long = 0L,
+    val codBlocked: Boolean = false
 ) {
     val phone: String get() = mobileNumber
     val totalSpent: Int get() = totalSpending

@@ -132,7 +132,24 @@ fun CheckoutScreen(
     }
 
     var selectedDeliveryOption by remember { mutableStateOf("Standard Free Delivery in Udgir") }
-    var selectedPaymentMethod by remember { mutableStateOf("Cash on Delivery") }
+    var codAllowed by remember(owner) { mutableStateOf<Boolean?>(null) }
+    var selectedPaymentMethod by remember(owner) { mutableStateOf("Cash on Delivery") }
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val registration = owner?.let { uid ->
+            runCatching {
+                com.example.data.firebase.FirebaseConfig.getFirestore(context)
+                    .collection("customers").document(uid)
+                    .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
+                        codAllowed = if (error == null && snapshot != null && !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) snapshot.getBoolean("codBlocked") != true else null
+                    }
+            }.getOrNull()
+        }
+        onDispose { registration?.remove() }
+    }
+    androidx.compose.runtime.LaunchedEffect(codAllowed, onTestPayment != null) {
+        if (codAllowed == false) selectedPaymentMethod = onlinePaymentLabel
+        else if (codAllowed == true && onTestPayment == null) selectedPaymentMethod = "Cash on Delivery"
+    }
 
     var nameError by remember { mutableStateOf(false) }
     var phoneError by remember { mutableStateOf(false) }
@@ -429,9 +446,10 @@ fun CheckoutScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        val paymentMethods = listOf(
+                        if (codAllowed != true) Text(if (codAllowed == false) "Cash on delivery unavailable. Pay online." else "Checking cash on delivery eligibility…", color = TextSecondary, fontSize = 12.sp)
+                        val paymentMethods = (if (codAllowed == true) listOf(
                             Triple("Cash on Delivery", "Pay cash or scan UPI QR upon doorstep delivery in Udgir", Icons.Default.Money)
-                        ) + if (onTestPayment != null) listOf(Triple(onlinePaymentLabel, if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Test checkout - no real money" else "Available only after store activation", Icons.Default.CreditCard)) else emptyList()
+                        ) else emptyList()) + if (onTestPayment != null) listOf(Triple(onlinePaymentLabel, if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Test checkout - no real money" else "Available only after store activation", Icons.Default.CreditCard)) else emptyList()
 
                         paymentMethods.forEach { (name, note, icon) ->
                             Row(
@@ -639,7 +657,8 @@ fun CheckoutScreen(
                             )
                         }
                     },
-                    enabled = !isSubmitting && (coupon.isBlank() || couponDiscount > 0),
+                    enabled = !isSubmitting && (coupon.isBlank() || couponDiscount > 0) &&
+                        (if (selectedPaymentMethod == onlinePaymentLabel) onTestPayment != null else codAllowed == true),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ShopPrimaryBlue,
                         contentColor = Color.White

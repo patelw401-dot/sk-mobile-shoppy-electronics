@@ -46,6 +46,15 @@ export default function CheckoutPage({
     notes: ''
   });
 
+  const [codState, setCodState] = useState(null);
+  const codAllowed = !!currentUser && codState?.uid === currentUser.uid && codState.allowed === true;
+  useEffect(() => {
+    if (!currentUser?.uid) return;
+    const uid = currentUser.uid;
+    return onSnapshot(doc(db,'customers',uid), {includeMetadataChanges:true}, snapshot => {
+      setCodState({uid, allowed: !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && snapshot.data()?.codBlocked !== true});
+    }, () => setCodState({uid, allowed:false}));
+  }, [currentUser?.uid]);
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
   const [coupon,setCoupon]=useState('');
   const [paymentPending,setPaymentPending]=useState(()=>!!pendingPayment(currentUser?.uid));
@@ -153,6 +162,7 @@ export default function CheckoutPage({
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
     if (isPlacingOrder) return;
+    if (!codAllowed) { onShowToast?.("Cash on delivery unavailable. Please pay online.","error"); return; }
     if (paymentPending || pendingPayment(currentUser?.uid)) {onShowToast?.('Recover your existing payment before placing another order.','error');return;}
     if (invalidCoupon) {onShowToast?.('Coupon unavailable or expired. Remove it or enter a valid code.','error');return;}
 
@@ -521,7 +531,8 @@ export default function CheckoutPage({
                 <span>Payment Method</span>
               </h2>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {!codAllowed && <p role="status" className="text-sm text-amber-300">Cash / pay on delivery unavailable or not yet verified. Use online payment below.</p>}
+              {codAllowed && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label 
                   className={`p-4 rounded-xl border cursor-pointer transition flex items-start gap-3 ${
                     formData.paymentMethod === 'Cash on Delivery (COD)' 
@@ -567,7 +578,7 @@ export default function CheckoutPage({
                     </p>
                   </div>
                 </label>
-              </div>
+              </div>}
 
               <div>
                 <label className="block text-xs font-semibold text-gray-300 mb-1.5">
@@ -589,7 +600,7 @@ export default function CheckoutPage({
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={isPlacingOrder || invalidCoupon || paymentPending}
+              disabled={isPlacingOrder || invalidCoupon || paymentPending || !codAllowed}
               className="gold-btn w-full !py-4 !text-sm flex items-center justify-center gap-2 shadow-xl shadow-[#D4AF37]/20 font-black cursor-pointer disabled:opacity-50"
             >
               <Lock size={16} />

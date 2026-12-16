@@ -1569,7 +1569,17 @@ class FirestoreDataService(
             doc.getString("phoneNumber")?.takeIf { it.isNotBlank() } ?: doc.getString("phone").orEmpty(),
             doc.getString("deliveryAddress")?.takeIf { it.isNotBlank() } ?: doc.getString("address").orEmpty(),
             0, 0, 0, lastActivity, email = doc.getString("email").orEmpty(),
-            createdAt = orderTimestamp(doc.get("createdAt")) ?: 0L)
+            createdAt = orderTimestamp(doc.get("createdAt")) ?: 0L,
+            codBlocked = doc.getBoolean("codBlocked") == true)
+    }
+
+    override suspend fun setCustomerCodBlocked(id: String, blocked: Boolean): Result<Unit> {
+        return try {
+            firestore.collection(COLLECTION_CUSTOMERS).document(id)
+                .update(mapOf("codBlocked" to blocked, "codBlockedAt" to System.currentTimeMillis(), "codBlockedOrderId" to "")).await()
+            Result.success(Unit)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
     }
 
     override suspend fun getCustomers(): List<CustomerRecord> =

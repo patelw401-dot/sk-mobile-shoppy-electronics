@@ -22,6 +22,8 @@ export async function createOrder(db,uid,input){
  return db.transaction(async get=>{
   const existing=await get("orders",orderId);
   if(existing){const o=unpack(existing);if(o.customerId!==uid)throw new Error("Order unavailable");return {writes:[],result:o}}
+  const eligibility=unpack(await get("customers",id(uid)));
+  if(eligibility?.codBlocked===true)throw new Error("Cash on delivery unavailable. Please pay online.");
   const products=new Map(),writes=[];
   for(const [key,q] of quantities){
    const doc=await get("products",key),p=unpack(doc);
@@ -63,6 +65,10 @@ export async function cancelOrder(db,uid,input,claims={}){
   const update = patch(db.name("orders", key), {orderStatus:"Cancelled",status:"Cancelled",cancellationReason:reason,updatedAt:now,stockDeducted:false,...(o.paymentGatewayRef&&o.paymentStatus==="Paid"?{paymentStatus:"Refund Required"}:{})});
   appendHistory(update, doc, {status:"Cancelled",timestamp:now,note:reason,updatedBy:admin?"Admin":"Customer"});
   writes.push(update);
+  if(!admin && ["Cash on Delivery","Cash on Delivery (COD)","UPI / QR Code on Delivery"].includes(o.paymentMethod) && !o.paymentGatewayRef){
+   const name=db.name("customers",id(o.customerId));
+   writes.push({update:{name,fields:fields({codBlocked:true,codBlockedAt:now,codBlockedOrderId:key})},updateMask:{fieldPaths:["codBlocked","codBlockedAt","codBlockedOrderId"]}});
+  }
   writes.push(orderNotification(db,o.customerId,key,"Cancelled",now,o));
   return {writes,result:{cancelled:true}};
  });

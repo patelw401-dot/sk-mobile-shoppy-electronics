@@ -135,11 +135,17 @@ service cloud.firestore {
     // 3. Customer documents can only be deleted by admins.
     match /customers/{customerId} {
       allow read: if isAdmin() || (isAuthenticated() && request.auth.uid == customerId);
-      allow create, update: if isAdmin() || (
-        isAuthenticated() &&
-        request.auth.uid == customerId &&
+      allow create: if isAdmin() || (
+        isAuthenticated() && request.auth.uid == customerId &&
         (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false) &&
-        (!('role' in request.resource.data) || request.resource.data.role != 'admin')
+        (!('role' in request.resource.data) || request.resource.data.role != 'admin') &&
+        !request.resource.data.keys().hasAny(['codBlocked','codBlockedAt','codBlockedOrderId'])
+      );
+      allow update: if isAdmin() || (
+        isAuthenticated() && request.auth.uid == customerId &&
+        (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false) &&
+        (!('role' in request.resource.data) || request.resource.data.role != 'admin') &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['codBlocked','codBlockedAt','codBlockedOrderId'])
       );
       allow delete: if isAdmin();
 
