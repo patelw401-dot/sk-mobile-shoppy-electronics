@@ -50,12 +50,21 @@ android {
 
   buildTypes {
     release {
+      buildConfigField("boolean", "PLAY_STORE", "false")
       isCrunchPngs = false
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
-    debug { signingConfig = signingConfigs.getByName("debugConfig") }
+    create("playRelease") {
+      initWith(getByName("release"))
+      matchingFallbacks += listOf("release")
+      buildConfigField("boolean", "PLAY_STORE", "true")
+    }
+    debug {
+      buildConfigField("boolean", "PLAY_STORE", "false")
+      signingConfig = signingConfigs.getByName("debugConfig")
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11

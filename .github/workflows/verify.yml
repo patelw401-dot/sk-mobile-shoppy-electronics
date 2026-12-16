@@ -78,3 +78,24 @@ jobs:
           sed -i 's/demo-no-project/sk-mobile-staging/g' app/google-services.json
           keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI Test"
           ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Compile Play bundle with test-only signing
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/play-test.jks
+          STORE_PASSWORD: test-only-password
+          KEY_PASSWORD: test-only-password
+        run: |
+          keytool -genkeypair -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" -alias upload -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI Test" -noprompt
+          ./gradlew :app:bundlePlayRelease --no-daemon
+          python3 - <<'PY'
+          from xml.etree import ElementTree as ET
+          path = 'app/build/intermediates/merged_manifest/playRelease/processPlayReleaseMainManifest/AndroidManifest.xml'
+          manifest = ET.parse(path).getroot()
+          android = '{http://schemas.android.com/apk/res/android}'
+          permissions = {node.get(android + 'name') for node in manifest.findall('uses-permission')}
+          assert not permissions.intersection({'android.permission.REQUEST_INSTALL_PACKAGES', 'android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_DATA_SYNC'})
+          app = manifest.find('application')
+          assert not any(node.get(android + 'name', '').endswith('.update.UpdateDownloadService') for node in app.findall('service'))
+          assert not any(node.get(android + 'authorities', '').endswith('.updates') for node in app.findall('provider'))
+          PY
+

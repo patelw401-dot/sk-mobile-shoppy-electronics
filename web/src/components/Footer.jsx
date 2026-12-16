@@ -195,7 +195,7 @@ export default function Footer({ setActivePage, shopInfo = DEFAULT_SHOP_INFO, cu
           </div>
         </div>
 
-        <nav aria-label="Website policies" className="flex flex-wrap gap-4 py-4 border-t border-[#333] text-sm">{policyPages.map(([id,title])=><a key={id} href={'#policy-'+id} onClick={()=>handleNav('policy-'+id)} className="underline">{title}</a>)}</nav>
+        <nav aria-label="Website policies" className="flex flex-wrap gap-4 py-4 border-t border-[#333] text-sm">{policyPages.map(([id,title])=><a key={id} href={'#policy-'+id} onClick={()=>handleNav('policy-'+id)} className="underline">{title}</a>)}<a href="/account-deletion.html" className="underline">Request account deletion</a></nav>
         {/* Bottom Copyright & Admin Access */}
         <div className="pt-6 border-t border-[#1C1C1C] flex flex-col sm:flex-row items-center justify-between text-[11px] text-gray-500 gap-3">
           <p>© {new Date().getFullYear()} {info.shopName} • All Rights Reserved.</p>

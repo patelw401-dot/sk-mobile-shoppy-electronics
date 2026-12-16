@@ -43,9 +43,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -74,6 +81,24 @@ fun MobileMenuDrawerSheet(
     checkingUpdate: Boolean = false,
     onCheckUpdate: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    var showDeletion by remember { mutableStateOf(false) }
+    if (showDeletion) {
+        AlertDialog(
+            onDismissRequest = { showDeletion = false },
+            title = { Text("Request account deletion") },
+            text = { Text("Email skmobileshoppyandelectronics@gmail.com to request deletion of your SK Mobile account and associated data. Include the email address or phone number used for your account. Do not send passwords or verification codes. The store may need to verify your identity and will explain any records it must retain.") },
+            confirmButton = { TextButton(onClick = {
+                val uri = android.net.Uri.parse("mailto:skmobileshoppyandelectronics@gmail.com")
+                    .buildUpon().appendQueryParameter("subject", "SK Mobile account deletion request").build()
+                try { context.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, uri)) }
+                catch (_: android.content.ActivityNotFoundException) {
+                    android.widget.Toast.makeText(context, "Email skmobileshoppyandelectronics@gmail.com", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }) { Text("Open email") } },
+            dismissButton = { TextButton(onClick = { showDeletion = false }) { Text("Close") } }
+        )
+    }
     ModalDrawerSheet(
         modifier = modifier
             .width(310.dp)
@@ -210,7 +235,7 @@ fun MobileMenuDrawerSheet(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp)
             ) {
-                Surface(
+                if (!com.example.BuildConfig.PLAY_STORE) Surface(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
                         .clickable(enabled = !checkingUpdate) { onClose(); onCheckUpdate() }
                         .testTag("drawer_app_update"),
@@ -280,6 +305,18 @@ fun MobileMenuDrawerSheet(
                             }
                         }
                     }
+                }
+                TextButton(onClick = {
+                    val uri = android.net.Uri.parse("https://sk-mobile-shoppy-live.vercel.app/#policy-privacy")
+                    try { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
+                    catch (_: android.content.ActivityNotFoundException) {
+                        android.widget.Toast.makeText(context, "No browser available to open the privacy policy.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }, modifier = Modifier.fillMaxWidth().testTag("drawer_privacy_policy")) {
+                    Text("Privacy policy", color = TextMain)
+                }
+                TextButton(onClick = { showDeletion = true }, modifier = Modifier.fillMaxWidth().testTag("drawer_delete_account")) {
+                    Text("Request account deletion", color = TextMain)
                 }
             }
 
