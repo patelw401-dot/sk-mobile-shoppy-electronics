@@ -303,7 +303,8 @@ fun AdminDashboardLayout(
 
                     AdminTab.CUSTOMERS -> {
                         AdminCustomersScreen(
-                            customers = uiState.customerDetails
+                            customers = uiState.customerDetails,
+                            onSetCodBlocked = adminViewModel::setCustomerCodBlocked
                         )
                     }
 
