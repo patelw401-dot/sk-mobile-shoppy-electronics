@@ -455,10 +455,13 @@ private fun SKMobileMainContent(
         }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            checkUpdate(false)
-            kotlinx.coroutines.delay(15 * 60 * 1000L)
+    // Recheck on foreground entry, and periodically while the app is visible.
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                checkUpdate(false)
+                delay(15 * 60 * 1000L)
+            }
         }
     }
 
