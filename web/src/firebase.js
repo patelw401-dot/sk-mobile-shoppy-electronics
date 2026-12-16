@@ -56,6 +56,14 @@ export function subscribeToAuthChanges(callback) {
   const unsubscribe = onIdTokenChanged(auth, async user => {
     const allowed = user && (user.emailVerified || !user.providerData.some(p => p.providerId === 'password') || user.providerData.some(p => p.providerId === 'phone'));
     if (subscribed && auth.currentUser === user) callback(allowed ? user : null);
+    if (allowed && user && user.metadata?.lastSignInTime) {
+      const profile = {uid:user.uid, name:user.displayName || 'Customer', lastLoginAt:Date.parse(user.metadata.lastSignInTime)};
+      if (user.metadata.creationTime) profile.createdAt = Date.parse(user.metadata.creationTime);
+      if (user.email) profile.email = user.email;
+      if (user.phoneNumber) profile.phoneNumber = user.phoneNumber;
+      try { await setDoc(doc(db,'customers',user.uid),profile,{merge:true}); }
+      catch { console.warn('Customer profile sync unavailable'); }
+    }
   });
   return () => {
     subscribed = false;
