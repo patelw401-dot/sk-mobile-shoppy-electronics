@@ -147,8 +147,8 @@ fun CheckoutScreen(
         onDispose { registration?.remove() }
     }
     androidx.compose.runtime.LaunchedEffect(codAllowed, onTestPayment != null) {
-        if (codAllowed != true) selectedPaymentMethod = onlinePaymentLabel
-        else if (onTestPayment == null) selectedPaymentMethod = "Cash on Delivery"
+        if (codAllowed == false) selectedPaymentMethod = onlinePaymentLabel
+        else if (codAllowed == true && onTestPayment == null) selectedPaymentMethod = "Cash on Delivery"
     }
 
     var nameError by remember { mutableStateOf(false) }
