@@ -56,6 +56,8 @@ async function createOrder(request) {
       return existing.data();
     }
 
+    const eligibility = await transaction.get(db.collection("customers").doc(uid));
+    if (eligibility.get("codBlocked") === true) throw new HttpsError("failed-precondition", "Cash on delivery unavailable. Please pay online.");
     const products = new Map();
     for (const [id, quantity] of quantities) {
       const product = await transaction.get(db.collection('products').doc(id));
@@ -183,6 +185,9 @@ exports.cancelStoreOrder = onCall(async request => {
       }
     }
     const now = Date.now();
+    if (!isAdmin && ["Cash on Delivery", "Cash on Delivery (COD)", "UPI / QR Code on Delivery"].includes(order.paymentMethod) && !order.paymentGatewayRef) {
+      transaction.set(db.collection("customers").doc(order.customerId), { codBlocked: true, codBlockedAt: now, codBlockedOrderId: ref.id }, { merge: true });
+    }
     transaction.update(ref, {
       orderStatus: 'Cancelled', status: 'Cancelled', cancellationReason: reason,
       updatedAt: now, stockDeducted: false,
