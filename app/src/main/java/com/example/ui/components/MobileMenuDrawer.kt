@@ -306,6 +306,15 @@ fun MobileMenuDrawerSheet(
                         }
                     }
                 }
+                TextButton(onClick = {
+                    val uri = android.net.Uri.parse("https://sk-mobile-shoppy-live.vercel.app/#policy-privacy")
+                    try { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
+                    catch (_: android.content.ActivityNotFoundException) {
+                        android.widget.Toast.makeText(context, "No browser available to open the privacy policy.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }, modifier = Modifier.fillMaxWidth().testTag("drawer_privacy_policy")) {
+                    Text("Privacy policy", color = TextMain)
+                }
                 TextButton(onClick = { showDeletion = true }, modifier = Modifier.fillMaxWidth().testTag("drawer_delete_account")) {
                     Text("Request account deletion", color = TextMain)
                 }
