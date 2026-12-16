@@ -1573,6 +1573,15 @@ class FirestoreDataService(
             codBlocked = doc.getBoolean("codBlocked") == true)
     }
 
+    override suspend fun setCustomerCodBlocked(id: String, blocked: Boolean): Result<Unit> {
+        return try {
+            firestore.collection(COLLECTION_CUSTOMERS).document(id)
+                .update(mapOf("codBlocked" to blocked, "codBlockedAt" to System.currentTimeMillis(), "codBlockedOrderId" to "")).await()
+            Result.success(Unit)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
+    }
+
     override suspend fun getCustomers(): List<CustomerRecord> =
         firestore.collection(COLLECTION_CUSTOMERS).get(com.google.firebase.firestore.Source.SERVER)
             .await().documents.map { parseCustomerProfile(it) }
