@@ -1569,7 +1569,8 @@ class FirestoreDataService(
             doc.getString("phoneNumber")?.takeIf { it.isNotBlank() } ?: doc.getString("phone").orEmpty(),
             doc.getString("deliveryAddress")?.takeIf { it.isNotBlank() } ?: doc.getString("address").orEmpty(),
             0, 0, 0, lastActivity, email = doc.getString("email").orEmpty(),
-            createdAt = orderTimestamp(doc.get("createdAt")) ?: 0L)
+            createdAt = orderTimestamp(doc.get("createdAt")) ?: 0L,
+            codBlocked = doc.getBoolean("codBlocked") == true)
     }
 
     override suspend fun getCustomers(): List<CustomerRecord> =
