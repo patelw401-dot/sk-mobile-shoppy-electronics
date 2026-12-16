@@ -38,6 +38,18 @@ export function paymentDiagnostic(error){
   "Existing payment requires reconciliation":"customer_lock",
   "Checkout total changed":"checkout_total_changed",
   "Invalid checkout":"invalid_checkout",
+  "Invalid identifier":"invalid_identifier",
+  "Invalid quantity":"invalid_quantity",
+  "Invalid total":"invalid_total",
+  "Phone sales — Coming Soon":"phone_sales_disabled",
+  "Checkout exceeds ₹10; update your app for public checkout":"old_checkout_version",
+  "Unexpected gateway session":"unexpected_gateway_session",
+  "Payment session state changed":"payment_session_state_changed",
+  "Unexpected verified payment":"unexpected_verified_payment",
+  "Payment state conflict":"payment_state_conflict",
+  "Server authentication unavailable":"server_auth_unavailable",
+  "Server credentials unavailable":"server_credentials_unavailable",
+  "Session not eligible for approved abandonment":"abandonment_not_approved",
   "Product unavailable":"product_unavailable",
   "Unsupported field":"firestore_encoding",
   "Razorpay transport failed":"gateway_transport",
@@ -53,8 +65,21 @@ export async function paymentRoute(request,env,reply,deps={}){
  if(path.endsWith("/webhook")){
   let raw;try{raw=await readLimited(request);}catch{return reply({error:"Invalid request body"},400);}
   const signature=request.headers.get("X-Razorpay-Signature");
-  try{if(!await verifyWebhookSignature(env,raw,signature))return reply({error:"Invalid signature"},401);}catch{return reply({error:"Webhook unavailable"},503);}
-  try{const db=await openDb(env);await handleTestWebhook(db,env,raw,signature);return reply({received:true});}catch{return reply({error:"Webhook processing incomplete"},503);}
+  try{
+   if(!await verifyWebhookSignature(env,raw,signature)){
+    const category=!signature?"signature_missing":! /^[a-fA-F0-9]{64}$/.test(signature)?"signature_format":"signature_mismatch";
+    console.warn(JSON.stringify({event:"payment_webhook_rejected",category,testMode:isTestPayment(env)}));
+    return reply({error:"Invalid signature"},401);
+   }
+  }catch{
+   console.warn(JSON.stringify({event:"payment_webhook_rejected",category:"webhook_configuration",testMode:isTestPayment(env)}));
+   return reply({error:"Webhook unavailable"},503);
+  }
+  try{const db=await openDb(env);await handleTestWebhook(db,env,raw,signature);return reply({received:true});}
+  catch(error){
+   console.warn(JSON.stringify({event:"payment_webhook_processing_failed",...paymentDiagnostic(error),testMode:isTestPayment(env)}));
+   return reply({error:"Webhook processing incomplete"},503);
+  }
  }
  let claims;try{claims=await (deps.auth||verifyFirebaseToken)(request,env);if(!claims?.sub)throw new Error("Missing subject");}catch{return reply({error:"Authentication failed"},401);}
  if(!isTestPayment(env)&&path.endsWith("/start")&&env.ENABLE_RAZORPAY_LIVE_CHECKOUT!=="true")return reply({error:"Live checkout disabled"},503);
@@ -83,6 +108,8 @@ export async function paymentRoute(request,env,reply,deps={}){
  }catch(error){
   const diagnostic=paymentDiagnostic(error);
   console.warn(JSON.stringify({event:"payment_operation_failed",operation:path.split("/").pop(),stage,...diagnostic,testMode:isTestPayment(env)}));
-  return reply({error:"Payment operation incomplete; recover existing session before retrying"},409);
+  if(diagnostic.category==="firestore_http" && diagnostic.upstreamStatus===429)
+   return reply({error:"Payment database temporarily unavailable. Do not pay again; recover existing session when service returns.",code:"PAYMENT_DATABASE_LIMIT",retryAfterSeconds:60},503);
+  return reply({error:"Payment operation incomplete; recover existing session before retrying",code:"PAYMENT_RECONCILIATION_REQUIRED"},409);
  }
 }

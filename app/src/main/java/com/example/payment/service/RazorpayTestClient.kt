@@ -58,8 +58,15 @@ class RazorpayTestClient(context: Context) {
                 .header("Authorization", "Bearer " + token)
                 .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
             http.newCall(request).execute().use { response ->
-                check(response.isSuccessful) { "Payment service unavailable (" + response.code + "). Recover existing session." }
-                JSONObject(checkNotNull(response.body).string()).getJSONObject("data")
+                val raw = checkNotNull(response.body).string()
+                if (!response.isSuccessful) {
+                    val code = runCatching { JSONObject(raw).optString("code") }.getOrDefault("")
+                    if (response.code == 429 || (response.code == 503 && code == "PAYMENT_DATABASE_LIMIT")) {
+                        error("Payment database temporarily unavailable. Wait at least 60 seconds and recover your existing session. Do not pay twice.")
+                    }
+                    error("Payment service unavailable (" + response.code + "). Recover existing session.")
+                }
+                JSONObject(raw).getJSONObject("data")
             }
         }
     }
