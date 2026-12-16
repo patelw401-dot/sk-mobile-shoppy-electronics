@@ -78,3 +78,12 @@ jobs:
           sed -i 's/demo-no-project/sk-mobile-staging/g' app/google-services.json
           keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI Test"
           ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Compile Play bundle with test-only signing
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/play-test.jks
+          STORE_PASSWORD: test-only-password
+          KEY_PASSWORD: test-only-password
+        run: |
+          keytool -genkeypair -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" -alias upload -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI Test" -noprompt
+          ./gradlew :app:bundlePlayRelease --no-daemon

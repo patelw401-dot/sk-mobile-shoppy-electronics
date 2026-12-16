@@ -417,6 +417,7 @@ private fun SKMobileMainContent(
     var updateMessage by remember { mutableStateOf<String?>(null) }
 
     suspend fun checkUpdate(manual: Boolean) {
+        if (BuildConfig.PLAY_STORE) return
         if (checkingUpdate || downloadingUpdate) return
         checkingUpdate = true
         try {
@@ -440,7 +441,7 @@ private fun SKMobileMainContent(
     }
 
     LaunchedEffect(Unit) {
-        while (true) {
+        while (!BuildConfig.PLAY_STORE) {
             checkUpdate(false)
             kotlinx.coroutines.delay(15 * 60 * 1000L)
         }
@@ -945,7 +946,7 @@ private fun SKMobileMainContent(
     }
 
     val pendingUpdate = availableUpdate
-    if (pendingUpdate != null && showUpdatePrompt(pendingUpdate.versionCode, updateDismissed, updateTransfer) && currentScreen == AppScreen.HOME && !shopUiState.isLoginSheetVisible && drawerState.isClosed) {
+    if (!BuildConfig.PLAY_STORE && pendingUpdate != null && showUpdatePrompt(pendingUpdate.versionCode, updateDismissed, updateTransfer) && currentScreen == AppScreen.HOME && !shopUiState.isLoginSheetVisible && drawerState.isClosed) {
         UpdateAvailableDialog(
             updateInfo = pendingUpdate,
             message = updateMessage,
