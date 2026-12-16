@@ -457,6 +457,16 @@ class AdminViewModel(
         _uiState.update { it.copy(isDashboardVisible = visible) }
     }
 
+    fun setCustomerCodBlocked(id: String, blocked: Boolean) {
+        if (!_uiState.value.isAuthenticated) return
+        viewModelScope.launch {
+            dataService.setCustomerCodBlocked(id, blocked).fold(
+                onSuccess = { _uiState.update { state -> state.copy(customers = state.customers.map { if (it.id == id) it.copy(codBlocked = blocked) else it }, toastMessage = "COD preference updated.") } },
+                onFailure = { _uiState.update { it.copy(toastMessage = "COD update failed.") } }
+            )
+        }
+    }
+
     fun selectTab(tab: AdminTab) {
         _uiState.update { it.copy(currentTab = tab, isSidebarOpen = false) }
     }
