@@ -76,6 +76,7 @@ interface DataService {
     // --- CUSTOMERS ---
     suspend fun getCustomers(): List<CustomerRecord>
     suspend fun getCustomerById(id: String): CustomerRecord?
+    suspend fun setCustomerCodBlocked(id: String, blocked: Boolean): Result<Unit> = Result.failure(UnsupportedOperationException("Online admin connection required."))
 
     // --- CART ---
     suspend fun getCart(): List<CartItem>
