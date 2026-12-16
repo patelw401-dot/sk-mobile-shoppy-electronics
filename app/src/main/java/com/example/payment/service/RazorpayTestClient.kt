@@ -37,9 +37,14 @@ class RazorpayTestClient(context: Context) {
         return checkNotNull(FirebaseAuth.getInstance().currentUser).uid
     }
     fun pendingId(): String? = prefs.getString(uid(), null)
+    private fun quoteFingerprint(payload: JSONObject): String = java.security.MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+    fun matchesPendingQuote(id: String, payload: JSONObject): Boolean {
+        val user = uid()
+        return prefs.getString(user, null) == id && prefs.getString(user + "_quote", null) == quoteFingerprint(payload)
+    }
     fun sessionFor(payload: JSONObject): String {
         val user = uid()
-        val fingerprint = java.security.MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+        val fingerprint = quoteFingerprint(payload)
         prefs.getString(user, null)?.let { existing ->
             check(prefs.getString(user + "_quote", null) == fingerprint) { "Recover your previous checkout before changing your cart." }
             return existing
