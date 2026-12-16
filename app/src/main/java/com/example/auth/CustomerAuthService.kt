@@ -458,9 +458,10 @@ object CustomerAuthService {
                 "isGoogleLinked" to isGoogleLinked,
                 "isPhoneLinked" to isPhoneLinked,
                 "isEmailLinked" to isEmailLinked,
-                "lastLoginAt" to System.currentTimeMillis()
+                "lastLoginAt" to (user.metadata?.lastSignInTimestamp?.takeIf { it > 0 } ?: System.currentTimeMillis())
             )
 
+            user.metadata?.creationTimestamp?.takeIf { it > 0 }?.let { profileData["createdAt"] = it }
             user.email?.let { profileData["email"] = it }
             user.phoneNumber?.let { profileData["phoneNumber"] = it }
             user.photoUrl?.let { profileData["photoUrl"] = it.toString() }
@@ -470,6 +471,8 @@ object CustomerAuthService {
 
             customerDocRef.set(profileData, SetOptions.merge()).await()
             Log.d(TAG, "Customer profile synchronized for UID: $uid")
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Could not sync customer profile to Firestore: ${e.message}")
         }
