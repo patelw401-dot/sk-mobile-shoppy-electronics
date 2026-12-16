@@ -85,7 +85,6 @@ fun CheckoutScreen(
     modifier: Modifier = Modifier,
     onPlaceOfferOrder: ((String, String, String, String, String, String, String, String, String, Int) -> Unit)? = null,
     onTestPayment: ((org.json.JSONObject, Long) -> Unit)? = null,
-    onRecoverTestPayment: (() -> Unit)? = null,
     customerUid: String? = null
 ) {
     val onlinePaymentLabel = if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Razorpay Online (TEST)" else "Razorpay Online"
@@ -431,7 +430,7 @@ fun CheckoutScreen(
 
                         val paymentMethods = listOf(
                             Triple("Cash on Delivery", "Pay cash or scan UPI QR upon doorstep delivery in Udgir", Icons.Default.Money)
-                        ) + if (onTestPayment != null) listOf(Triple(onlinePaymentLabel, if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Test checkout - no real money" else "Available only after store activation", Icons.Default.CreditCard)) else emptyList()
+                        ) + if (onTestPayment != null) listOf(Triple(onlinePaymentLabel, if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Test checkout - no real money" else "Secure online payment", Icons.Default.CreditCard)) else emptyList()
 
                         paymentMethods.forEach { (name, note, icon) ->
                             Row(
@@ -467,9 +466,6 @@ fun CheckoutScreen(
                 }
             }
 
-            if (onRecoverTestPayment != null) item {
-                Button(onClick = onRecoverTestPayment, enabled = !isSubmitting && isCustomerAuthenticated, modifier = Modifier.fillMaxWidth()) { Text("Recover Payment") }
-            }
             if (onPlaceOfferOrder != null) item {
                 OutlinedTextField(value = coupon, onValueChange = { coupon = it.take(40) }, label = { Text("Offer coupon code") }, singleLine = true, enabled = !isSubmitting, modifier = Modifier.fillMaxWidth(), colors = darkOutlinedTextFieldColors())
                 if (coupon.isNotBlank()) Text(if (couponDiscount > 0) "Coupon savings: " + formatInr(couponDiscount) else "Coupon unavailable for this cart", color = if (couponDiscount > 0) LightBlueAccentOnDark else ColorError)
@@ -656,7 +652,7 @@ fun CheckoutScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Placing Order...", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
                     } else {
-                        Text(if (selectedPaymentMethod == onlinePaymentLabel) "Pay / Resume" else "Place Order", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+                        Text(if (selectedPaymentMethod == onlinePaymentLabel) "Pay Order" else "Place Order", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
                     }
                 }
             }
