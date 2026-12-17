@@ -11,7 +11,7 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -38,7 +38,8 @@ fun AppBottomNavBar(
     currentScreen: AppScreen,
     cartCount: Int,
     onNavigate: (AppScreen) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAccountClick: () -> Unit = {}
 ) {
     NavigationBar(
         modifier = modifier.testTag("bottom_nav_bar"),
@@ -132,20 +133,20 @@ fun AppBottomNavBar(
 
         // Buy & Sell Old Mobiles
         NavigationBarItem(
-            selected = currentScreen == AppScreen.OLD_PHONE_BUY || currentScreen == AppScreen.SELL_OLD_PHONE,
-            onClick = { onNavigate(AppScreen.OLD_PHONE_BUY) },
+            selected = false,
+            onClick = onAccountClick,
             icon = {
                 Icon(
-                    imageVector = Icons.Default.SwapHoriz,
-                    contentDescription = "Old Phones",
+                    imageVector = Icons.Default.Person,
+                    contentDescription = "Account",
                     modifier = Modifier.size(22.dp)
                 )
             },
             label = {
                 Text(
-                    text = "Old Phones",
+                    text = "Account",
                     fontSize = 11.sp,
-                    fontWeight = if (currentScreen == AppScreen.OLD_PHONE_BUY) FontWeight.Bold else FontWeight.Normal
+                    fontWeight = FontWeight.Normal
                 )
             },
             colors = navItemColors()
