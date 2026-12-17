@@ -5,7 +5,7 @@ package com.example.admin.backup
  */
 object BackupRecoveryPlan {
     private val protectedCollections = setOf(
-        "orders", "repairBookings", "customers", "productCosts", "orderCosts",
+        "orders", "repairBookings", "customers", "productCosts", "orderCosts", "shopExpenses",
         "oldPhoneRequests", "notifications", "settings", "repair_services", "reviews", "reels"
     )
 
