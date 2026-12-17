@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -96,12 +98,15 @@ fun ProductsScreen(
     headerVisible: Boolean = true,
     catalogueLoading: Boolean = false,
     catalogueError: String? = null,
-    onRetryCatalogue: () -> Unit = {}
+    onRetryCatalogue: () -> Unit = {},
+    onSearchChange: (String) -> Unit = {},
+    onCartClick: () -> Unit = {}
 ) {
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     androidx.compose.runtime.LaunchedEffect(sortOption, selectedCategorySlug, searchQuery, homeSectionProductIds) {
         gridState.scrollToItem(0)
     }
+    var searchExpanded by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
 
     val normalizedSelectedSlug = selectedCategorySlug.trim().lowercase()
@@ -236,6 +241,12 @@ fun ProductsScreen(
                         }
                     }
 
+                    IconButton(onClick = { searchExpanded = !searchExpanded }) {
+                        Icon(Icons.Filled.Search, contentDescription = "Search products", tint = GoldHighlight)
+                    }
+                    IconButton(onClick = onCartClick) {
+                        Icon(Icons.Filled.ShoppingCart, contentDescription = "Cart", tint = GoldHighlight)
+                    }
                     // Sort Button & Dropdown
                     Box {
                         Surface(
@@ -282,6 +293,16 @@ fun ProductsScreen(
                     }
                 }
 
+                if (searchExpanded) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        placeholder = { Text("Search products") },
+                        colors = com.example.ui.theme.darkOutlinedTextFieldColors()
+                    )
+                }
                 if (homeSectionTitle != null) {
                     androidx.compose.material3.TextButton(onClick = onClearHomeSection) {
                         Text("Show all products", color = GoldHighlight)
