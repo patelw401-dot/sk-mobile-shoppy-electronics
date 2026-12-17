@@ -98,6 +98,10 @@ fun ProductsScreen(
     catalogueError: String? = null,
     onRetryCatalogue: () -> Unit = {}
 ) {
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    androidx.compose.runtime.LaunchedEffect(sortOption, selectedCategorySlug, searchQuery, homeSectionProductIds) {
+        gridState.scrollToItem(0)
+    }
     var showSortMenu by remember { mutableStateOf(false) }
 
     val normalizedSelectedSlug = selectedCategorySlug.trim().lowercase()
@@ -180,7 +184,7 @@ fun ProductsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = catalogueError ?: if (catalogueLoading) "Syncing catalogue…" else "Saved catalogue • prices and stock verified at checkout",
+                    text = catalogueError ?: if (catalogueLoading) "Syncing catalogue…" else "Stock & prices checked at checkout",
                     color = TextSecondary,
                     fontSize = 11.sp,
                     modifier = Modifier.weight(1f)
@@ -487,9 +491,10 @@ fun ProductsScreen(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                state = gridState,
+                contentPadding = PaddingValues(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(sortedProducts, key = { it.id }) { product ->
