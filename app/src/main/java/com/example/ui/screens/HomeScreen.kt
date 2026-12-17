@@ -229,14 +229,6 @@ fun HomeScreen(
             }
         }
 
-        // Display controls do not enable any phone transactions.
-        if (homeVisibility.newMobile || homeVisibility.exchange || homeVisibility.selling) {
-            item {
-                Spacer(Modifier.height(16.dp))
-                PremiumComingSoonServices(homeVisibility)
-            }
-        }
-
         // SK Reels Showcase Banner
         item {
             Spacer(modifier = Modifier.height(18.dp))
