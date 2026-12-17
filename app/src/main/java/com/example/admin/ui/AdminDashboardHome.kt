@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -115,6 +116,77 @@ fun AdminDashboardHome(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
+        item {
+            Text("Premium Business Overview", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard(
+                    MetricItem("Payments Received", if (uiState.ordersSyncError != null) "Unavailable" else SalesAccounting.money(uiState.totalSalesAmount),
+                        Icons.Default.AttachMoney, ColorSuccess, BlackSurfaceSecondary, AdminTab.REPORTS),
+                    { onNavigateTab(AdminTab.REPORTS) }, Modifier.weight(1f))
+                MetricCard(
+                    { onNavigateTab(AdminTab.ORDERS) }, Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard(
+                    { onNavigateTab(AdminTab.CUSTOMERS) }, Modifier.weight(1f))
+                MetricCard(
+                    { onNavigateTab(AdminTab.ORDERS) }, Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Quick Actions", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            val actions = listOf(
+                Triple("Products", Icons.Default.Inventory2, AdminTab.PRODUCTS),
+                Triple("Orders", Icons.Default.ShoppingBag, AdminTab.ORDERS),
+                Triple("Offers & Banners", Icons.Default.Category, AdminTab.OFFER_BANNERS),
+                Triple("Home UI Manager", Icons.Default.Category, AdminTab.HOME_SECTIONS),
+                Triple("Sales & Reports", Icons.Default.TrendingUp, AdminTab.REPORTS),
+                Triple("Repairs", Icons.Default.Build, AdminTab.REPAIRS)
+            )
+            actions.chunked(2).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { (label, icon, tab) ->
+                        Surface(
+                            modifier = Modifier.weight(1f).clickable { onNavigateTab(tab) },
+                            color = BlackSurface,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.35f))
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(icon, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(label, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("admin_phone_coming_soon"),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = BlackSurface),
+                border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f))
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("Phone Feature Status", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    listOf("New Mobile", "Old Mobile Exchange", "Old Mobile Selling").forEach { label ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, color = TextSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Surface(color = BlackSurfaceSecondary, shape = RoundedCornerShape(8.dp)) {
+                                Text("Coming Soon", color = GoldHighlight, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+
         // Inventory warnings use the existing product stream, without additional queries.
         item {
             val low = uiState.products.count { it.active && it.inStock && it.stock in 1..5 }
@@ -153,16 +225,12 @@ fun AdminDashboardHome(
             Spacer(modifier = Modifier.height(10.dp))
 
             val metrics = listOf(
-                MetricItem("Total Orders", "${uiState.totalOrdersCount}", Icons.Default.ShoppingBag, GoldPrimary, BlackSurfaceSecondary, AdminTab.ORDERS),
-                MetricItem("Pending Orders", "${uiState.pendingOrdersCount}", Icons.Default.PendingActions, GoldHighlight, BlackSurfaceSecondary, AdminTab.ORDERS),
                 MetricItem("Repair Jobs", "${uiState.totalRepairsCount}", Icons.Default.Build, GoldPrimary, BlackSurfaceSecondary, AdminTab.REPAIRS),
                 MetricItem("Completed Repairs", "${uiState.completedRepairsCount}", Icons.Default.CheckCircle, ColorSuccess, BlackSurfaceSecondary, AdminTab.REPAIRS),
                 MetricItem("Old Phones Purchased", "${uiState.oldPhonesPurchasedCount}", Icons.Default.PhoneAndroid, GoldPrimary, BlackSurfaceSecondary, AdminTab.OLD_PHONE_BUY),
                 MetricItem("Pending Requests", "${uiState.oldPhonesPendingCount}", Icons.Default.PhoneAndroid, GoldHighlight, BlackSurfaceSecondary, AdminTab.SELL_REQUESTS),
                 MetricItem("Active Products", "${uiState.products.size}", Icons.Default.Inventory2, GoldPrimary, BlackSurfaceSecondary, AdminTab.PRODUCTS),
                 MetricItem("Product Categories", "${uiState.categories.size}", Icons.Default.Category, GoldPrimary, BlackSurfaceSecondary, AdminTab.CATEGORIES),
-                MetricItem("Registered Customers", "${uiState.totalCustomersCount}", Icons.Default.People, GoldHighlight, BlackSurfaceSecondary, AdminTab.CUSTOMERS),
-                MetricItem("Payments Received", if (uiState.ordersSyncError != null) "Unavailable" else SalesAccounting.money(uiState.totalSalesAmount), Icons.Default.AttachMoney, GoldPrimary, BlackSurfaceSecondary, AdminTab.REPORTS),
                 MetricItem("Delivered Payment Due", if (uiState.ordersSyncError != null) "Unavailable" else SalesAccounting.money(uiState.deliveredOutstanding), Icons.Default.TrendingUp, ColorSuccess, BlackSurfaceSecondary, AdminTab.REPORTS)
             )
 
@@ -391,10 +459,10 @@ private fun MetricCard(
             .testTag("metric_${metric.title}"),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = BlackSurface),
-        border = BorderStroke(1.dp, BlackBorder),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(1.dp, metric.iconColor.copy(alpha = 0.40f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.background(Brush.verticalGradient(listOf(metric.iconColor.copy(alpha = 0.12f), BlackSurface))).padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
