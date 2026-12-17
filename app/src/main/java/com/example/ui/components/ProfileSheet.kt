@@ -120,7 +120,8 @@ fun ProfileSheet(
     onTrackOrder: (ShopOrder) -> Unit = {},
     onOpenAdmin: () -> Unit = {},
     canOpenAdmin: Boolean = false,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onStoreNavigate: (com.example.viewmodel.AppScreen) -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -326,6 +327,14 @@ fun ProfileSheet(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Share App", color = GoldPrimary) }
+
+            var showStoreSettings by remember { mutableStateOf(false) }
+            OutlinedButton(onClick = { showStoreSettings = !showStoreSettings }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (showStoreSettings) "Hide Settings & Store Information" else "Settings & Store Information", color = GoldPrimary)
+            }
+            if (showStoreSettings) {
+                com.example.ui.screens.CustomerStoreInformation(uiState.shopInfo, uiState.reviews, onStoreNavigate)
+            }
 
             // Error Banner
             if (uiState.customerAuthError != null) {

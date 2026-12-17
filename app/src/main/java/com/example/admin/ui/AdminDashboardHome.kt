@@ -79,397 +79,69 @@ fun AdminDashboardHome(
             .testTag("admin_dashboard_home"),
         contentPadding = PaddingValues(16.dp)
     ) {
-        // Top Welcome Card
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = BlackSurface),
-                border = BorderStroke(1.dp, BlackBorder)
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${uiState.settings.shopName} Overview",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = TextMain
-                            )
-                            Text(
-                                text = "${uiState.settings.shortLocationLabel} Store • Real-time Operations",
-                                fontSize = 12.sp,
-                                color = TextSecondary
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Surface(
-                            color = BlackSurfaceSecondary,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, GoldPrimary)
-                        ) {
-                            Text(
-                                text = "Store Open",
-                                color = GoldPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-
-        item {
-            Text("Premium Business Overview", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Business Overview", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard(
-                    MetricItem("Payments Received", if (uiState.ordersSyncError != null) "Unavailable" else SalesAccounting.money(uiState.totalSalesAmount),
-                        Icons.Default.AttachMoney, ColorSuccess, BlackSurfaceSecondary, AdminTab.REPORTS),
-                    { onNavigateTab(AdminTab.REPORTS) }, Modifier.weight(1f))
-                MetricCard(
-                    MetricItem("Total Orders", "${uiState.totalOrdersCount}", Icons.Default.ShoppingBag, GoldPrimary, BlackSurfaceSecondary, AdminTab.ORDERS),
-                    { onNavigateTab(AdminTab.ORDERS) }, Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard(
-                    MetricItem("Registered Customers", "${uiState.totalCustomersCount}", Icons.Default.People, GoldHighlight, BlackSurfaceSecondary, AdminTab.CUSTOMERS),
-                    { onNavigateTab(AdminTab.CUSTOMERS) }, Modifier.weight(1f))
-                MetricCard(
-                    MetricItem("Pending Orders", "${uiState.pendingOrdersCount}", Icons.Default.PendingActions, GoldHighlight, BlackSurfaceSecondary, AdminTab.ORDERS),
-                    { onNavigateTab(AdminTab.ORDERS) }, Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(16.dp))
-            Text("Quick Actions", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            val actions = listOf(
-                Triple("Products", Icons.Default.Inventory2, AdminTab.PRODUCTS),
-                Triple("Orders", Icons.Default.ShoppingBag, AdminTab.ORDERS),
-                Triple("Offers & Banners", Icons.Default.Category, AdminTab.OFFER_BANNERS),
-                Triple("Home UI Manager", Icons.Default.Category, AdminTab.HOME_SECTIONS),
-                Triple("Sales & Reports", Icons.Default.TrendingUp, AdminTab.REPORTS),
-                Triple("Repairs", Icons.Default.Build, AdminTab.REPAIRS)
+            val metrics = listOf(
+                MetricItem("Today's Receipts", if (uiState.ordersSyncError != null) "Unavailable" else SalesAccounting.money(SalesAccounting.received(SalesAccounting.receiptOrders(uiState.orders, "Today"))), Icons.Default.AttachMoney, ColorSuccess, BlackSurfaceSecondary, AdminTab.REPORTS),
+                MetricItem("Net Result", "View report", Icons.Default.TrendingUp, GoldPrimary, BlackSurfaceSecondary, AdminTab.REPORTS),
+                MetricItem("Total Orders", if (uiState.ordersSyncError != null) "Unavailable" else uiState.totalOrdersCount.toString(), Icons.Default.ShoppingBag, GoldPrimary, BlackSurfaceSecondary, AdminTab.ORDERS),
+                MetricItem("Customers", uiState.totalCustomersCount.toString(), Icons.Default.People, GoldHighlight, BlackSurfaceSecondary, AdminTab.CUSTOMERS)
             )
-            actions.chunked(2).forEach { row ->
+            metrics.chunked(2).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { (label, icon, tab) ->
-                        Surface(
-                            modifier = Modifier.weight(1f).clickable { onNavigateTab(tab) },
-                            color = BlackSurface,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.35f))
-                        ) {
-                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(icon, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(22.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(label, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    row.forEach { metric -> MetricCard(metric, { onNavigateTab(metric.targetTab) }, Modifier.weight(1f)) }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Manage Business", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { onNavigateTab(AdminTab.SETTINGS) }) { Text("Settings", color = GoldPrimary) }
+            }
+            var selected by remember { mutableStateOf<String?>(null) }
+            val groups = listOf(
+                Triple("Products", Icons.Default.Inventory2, listOf(AdminTab.PRODUCTS, AdminTab.CATEGORIES)),
+                Triple("Orders", Icons.Default.ShoppingBag, listOf(AdminTab.ORDERS, AdminTab.PAYMENTS, AdminTab.OLD_PHONE_BUY, AdminTab.SELL_REQUESTS)),
+                Triple("Repairs", Icons.Default.Build, listOf(AdminTab.REPAIRS)),
+                Triple("Customers", Icons.Default.People, listOf(AdminTab.CUSTOMERS, AdminTab.REVIEWS)),
+                Triple("Marketing", Icons.Default.Category, listOf(AdminTab.OFFER_BANNERS, AdminTab.REELS, AdminTab.HOME_SECTIONS)),
+                Triple("Accounts", Icons.Default.TrendingUp, listOf(AdminTab.REPORTS, AdminTab.PAYMENTS))
+            )
+            groups.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { (label, icon, tabs) ->
+                        Surface(modifier = Modifier.weight(1f).clickable { if (tabs.size == 1) onNavigateTab(tabs.first()) else selected = label },
+                            color = BlackSurface, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.35f))) {
+                            Column(Modifier.padding(vertical = 16.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(icon, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(28.dp))
+                                Spacer(Modifier.height(6.dp))
+                                Text(label, color = TextMain, fontSize = 12.sp)
                             }
                         }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
             }
+            selected?.let { label ->
+                androidx.compose.material3.AlertDialog(onDismissRequest = { selected = null },
+                    containerColor = BlackSurface, title = { Text(label, color = TextMain) },
+                    text = { Column { groups.first { it.first == label }.third.forEach { tab ->
+                        TextButton(onClick = { selected = null; onNavigateTab(tab) }) { Text(tab.displayName, color = GoldPrimary) }
+                    } } }, confirmButton = { TextButton(onClick = { selected = null }) { Text("Close", color = GoldPrimary) } })
+            }
             Spacer(Modifier.height(8.dp))
-            Card(
-                modifier = Modifier.fillMaxWidth().testTag("admin_phone_coming_soon"),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = BlackSurface),
-                border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f))
-            ) {
-                Column(Modifier.padding(14.dp)) {
-                    Text("Phone Feature Status", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    listOf("New Mobile", "Old Mobile Exchange", "Old Mobile Selling").forEach { label ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(label, color = TextSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                            Surface(color = BlackSurfaceSecondary, shape = RoundedCornerShape(8.dp)) {
-                                Text("Coming Soon", color = GoldHighlight, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Switch(checked = false, onCheckedChange = null, enabled = false)
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
         }
-
         item {
-            AdminAndroidVisibilityPanel()
-            Spacer(Modifier.height(16.dp))
-            PremiumOperations(uiState, onNavigateTab)
-            Spacer(Modifier.height(16.dp))
-        }
-
-        // Inventory warnings use the existing product stream, without additional queries.
-        item {
-            val low = uiState.products.count { it.active && it.inStock && it.stock in 1..5 }
-            val out = uiState.products.count { it.active && (!it.inStock || it.stock <= 0) }
-            Card(
-                modifier = Modifier.fillMaxWidth().clickable { onNavigateTab(AdminTab.PRODUCTS) }.testTag("admin_inventory_alerts"),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = BlackSurface),
-                border = BorderStroke(1.dp, if (out > 0) ColorError else if (low > 0) GoldHighlight else BlackBorder)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Inventory Alerts", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text("Low stock (1–5): $low", color = GoldHighlight, fontSize = 13.sp)
-                    Text("Out of stock / unavailable: $out", color = ColorError, fontSize = 13.sp)
-                    Text("Based on loaded active products. Tap to manage inventory.", color = TextSecondary, fontSize = 11.sp)
-                }
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-        }
-
-        item {
-            AdminBackupCard()
-            Spacer(modifier = Modifier.height(14.dp))
-        }
-
-        // Summary Metric Cards in 2-Column Grid
-        item {
-            Text(
-                text = "Key Business Metrics",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMain
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            val metrics = listOf(
-                MetricItem("Repair Jobs", "${uiState.totalRepairsCount}", Icons.Default.Build, GoldPrimary, BlackSurfaceSecondary, AdminTab.REPAIRS),
-                MetricItem("Completed Repairs", "${uiState.completedRepairsCount}", Icons.Default.CheckCircle, ColorSuccess, BlackSurfaceSecondary, AdminTab.REPAIRS),
-                MetricItem("Old Phones Purchased", "${uiState.oldPhonesPurchasedCount}", Icons.Default.PhoneAndroid, GoldPrimary, BlackSurfaceSecondary, AdminTab.OLD_PHONE_BUY),
-                MetricItem("Pending Requests", "${uiState.oldPhonesPendingCount}", Icons.Default.PhoneAndroid, GoldHighlight, BlackSurfaceSecondary, AdminTab.SELL_REQUESTS),
-                MetricItem("Active Products", "${uiState.products.size}", Icons.Default.Inventory2, GoldPrimary, BlackSurfaceSecondary, AdminTab.PRODUCTS),
-                MetricItem("Product Categories", "${uiState.categories.size}", Icons.Default.Category, GoldPrimary, BlackSurfaceSecondary, AdminTab.CATEGORIES),
-                MetricItem("Delivered Payment Due", if (uiState.ordersSyncError != null) "Unavailable" else SalesAccounting.money(uiState.deliveredOutstanding), Icons.Default.TrendingUp, ColorSuccess, BlackSurfaceSecondary, AdminTab.REPORTS)
-            )
-
-            val chunkedMetrics = metrics.chunked(2)
-            chunkedMetrics.forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    row.forEach { metric ->
-                        MetricCard(
-                            metric = metric,
-                            onClick = { onNavigateTab(metric.targetTab) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-        }
-
-        // Visual Summary Charts Section
-        item {
-            Text(
-                text = "Performance Charts & Visual Summaries",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMain
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Daily Sales Visual Bar Chart
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = BlackSurface),
-                border = BorderStroke(1.dp, BlackBorder),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Daily Sales Trend (Last 7 Days)",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextMain
-                    )
-                    Text(
-                        text = if (uiState.ordersSyncError != null) "Orders unavailable" else "Recorded payments, last 7 days (IST)",
-                        fontSize = 11.sp,
-                        color = TextSecondary
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    val days = SalesAccounting.dailyReceipts(uiState.orders)
-                    val maxVal = days.maxOf { it.second }.coerceAtLeast(1L).toFloat()
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(130.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        days.forEach { (day, amount) ->
-                            val heightRatio = amount / maxVal
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Bottom,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = if (amount >= 1000) "₹${amount / 1000}k" else "₹$amount",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = GoldHighlight
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .width(22.dp)
-                                        .height((90 * heightRatio).dp)
-                                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                        .background(GoldPrimary)
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = day,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Orders vs Repairs Volume Comparison
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = BlackSurface),
-                border = BorderStroke(1.dp, BlackBorder),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Orders vs. Mobile Repairs Distribution",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextMain
-                    )
-                    Text(
-                        text = "Share of recorded operations",
-                        fontSize = 11.sp,
-                        color = TextSecondary
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    val countTotal = (uiState.orders.size + uiState.repairs.size + uiState.sellRequests.size).coerceAtLeast(1).toFloat()
-                    // Progress bar comparisons
-                    DistributionBar(title = "Phone & Accessories Sales", count = "${uiState.orders.size} Orders", percentage = uiState.orders.size / countTotal, barColor = GoldPrimary)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    DistributionBar(title = "Screen & Hardware Repairs", count = "${uiState.repairs.size} Jobs", percentage = uiState.repairs.size / countTotal, barColor = GoldHighlight)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    DistributionBar(title = "Pre-Owned Buy / Sell Exchanges", count = "${uiState.sellRequests.size} Trades", percentage = uiState.sellRequests.size / countTotal, barColor = GoldDark)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-
-        // Recent Orders Table
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = BlackSurface),
-                border = BorderStroke(1.dp, BlackBorder),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Recent Store Orders",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextMain
-                        )
-                        Text(
-                            text = "View All",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = GoldPrimary,
-                            modifier = Modifier.clickable { onNavigateTab(AdminTab.ORDERS) }
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    uiState.orders.take(3).forEach { order ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${order.orderId} • ${order.customerName}",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextMain
-                                )
-                                Text(
-                                    text = "${order.items.size} item(s) • ${order.orderDate}",
-                                    fontSize = 11.sp,
-                                    color = TextSecondary
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = formatInr(order.totalAmount),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = GoldPrimary
-                                )
-                                Text(
-                                    text = order.status,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ColorSuccess
-                                )
-                            }
-                        }
-                        HorizontalDivider(color = BlackBorder)
-                    }
-                }
+            var expanded by remember { mutableStateOf(false) }
+            TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide business details" else "Business details & alerts", color = GoldPrimary) }
+            if (expanded) {
+                PremiumOperations(uiState, onNavigateTab)
+                Text("Low stock: " + uiState.products.count { it.active && it.inStock && it.stock in 1..5 }, color = TextMain)
+                Text("Out of stock: " + uiState.products.count { it.active && (!it.inStock || it.stock <= 0) }, color = TextMain)
+                TextButton(onClick = { onNavigateTab(AdminTab.PRODUCTS) }) { Text("Manage inventory", color = GoldPrimary) }
             }
         }
+
     }
 }
 

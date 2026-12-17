@@ -359,53 +359,7 @@ fun HomeScreen(
             )
         }
 
-        // 7. Why Choose SK Mobile Section
-        item {
-            Spacer(modifier = Modifier.height(24.dp))
-            WhyChooseUsSection(shopInfo = shopInfo)
-        }
 
-        // 8. Customer Reviews Section
-        item {
-            Spacer(modifier = Modifier.height(24.dp))
-            CustomerReviewsSection(reviews = customerReviews)
-        }
-
-        // 9. Comprehensive Footer
-        item {
-            Spacer(modifier = Modifier.height(24.dp))
-            ShopFooterSection(
-                shopInfo = shopInfo,
-                onNavigate = onNavigate,
-                onCall = {
-                    try {
-                        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${shopInfo.dialablePhone}"))
-                        context.startActivity(intent)
-                    } catch (_: Exception) {
-                    }
-                },
-                onWhatsApp = {
-                    try {
-                        val url = "https://api.whatsapp.com/send?phone=${shopInfo.whatsappDigits}&text=${Uri.encode("Hello ${shopInfo.shopName}, I have an inquiry")}"
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                        context.startActivity(intent)
-                    } catch (_: Exception) {
-                    }
-                },
-                onOpenMap = {
-                    val mapUrl = shopInfo.googleMapsUrl.trim()
-                    if (mapUrl.isNotBlank()) {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(mapUrl)))
-                        } catch (_: Exception) {
-                            onNavigate(AppScreen.CONTACT)
-                        }
-                    } else {
-                        onNavigate(AppScreen.CONTACT)
-                    }
-                }
-            )
-        }
     }
 }
 
@@ -1284,3 +1238,43 @@ fun ShopFooterSection(
     }
 }
 
+
+@Composable
+fun CustomerStoreInformation(shopInfo: ShopSettings, reviews: List<CustomerReview>, onNavigate: (AppScreen) -> Unit) {
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        WhyChooseUsSection(shopInfo)
+        CustomerReviewsSection(reviews)
+            ShopFooterSection(
+                shopInfo = shopInfo,
+                onNavigate = onNavigate,
+                onCall = {
+                    try {
+                        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${shopInfo.dialablePhone}"))
+                        context.startActivity(intent)
+                    } catch (_: Exception) {
+                    }
+                },
+                onWhatsApp = {
+                    try {
+                        val url = "https://api.whatsapp.com/send?phone=${shopInfo.whatsappDigits}&text=${Uri.encode("Hello ${shopInfo.shopName}, I have an inquiry")}"
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                        context.startActivity(intent)
+                    } catch (_: Exception) {
+                    }
+                },
+                onOpenMap = {
+                    val mapUrl = shopInfo.googleMapsUrl.trim()
+                    if (mapUrl.isNotBlank()) {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(mapUrl)))
+                        } catch (_: Exception) {
+                            onNavigate(AppScreen.CONTACT)
+                        }
+                    } else {
+                        onNavigate(AppScreen.CONTACT)
+                    }
+                }
+            )
+    }
+}

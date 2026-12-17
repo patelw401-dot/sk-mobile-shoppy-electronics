@@ -376,6 +376,7 @@ fun AdminSidebarSheet(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val expandedGroup = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     ModalDrawerSheet(
         modifier = modifier
             .width(300.dp)
@@ -456,7 +457,25 @@ fun AdminSidebarSheet(
                     .weight(1f)
                     .padding(horizontal = 10.dp)
             ) {
-                AdminTab.values().forEach { tab ->
+                val groups = listOf(
+                    "Dashboard" to listOf(AdminTab.DASHBOARD),
+                    "Products" to listOf(AdminTab.PRODUCTS, AdminTab.CATEGORIES),
+                    "Orders" to listOf(AdminTab.ORDERS, AdminTab.OLD_PHONE_BUY, AdminTab.SELL_REQUESTS),
+                    "Repairs" to listOf(AdminTab.REPAIRS),
+                    "Customers" to listOf(AdminTab.CUSTOMERS, AdminTab.REVIEWS),
+                    "Marketing" to listOf(AdminTab.OFFER_BANNERS, AdminTab.REELS, AdminTab.HOME_SECTIONS),
+                    "Accounts" to listOf(AdminTab.REPORTS, AdminTab.PAYMENTS),
+                    "Settings" to listOf(AdminTab.SETTINGS)
+                )
+                groups.forEach { (label, tabs) ->
+                    if (tabs.size > 1) item {
+                        androidx.compose.material3.TextButton(onClick = { expandedGroup.value = if (expandedGroup.value == label) null else label },
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text(label + if (expandedGroup.value == label) "  −" else "  +", color = GoldPrimary)
+                        }
+                    }
+                }
+                groups.flatMap { (label, tabs) -> if (tabs.size == 1 || expandedGroup.value == label) tabs else emptyList() }.forEach { tab ->
                     item {
                         val isSelected = currentTab == tab
                         val icon = getTabIcon(tab)

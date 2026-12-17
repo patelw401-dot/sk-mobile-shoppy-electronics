@@ -100,6 +100,8 @@ fun AdminSettingsScreen(
             .testTag("admin_settings_screen"),
         contentPadding = PaddingValues(16.dp)
     ) {
+        item { AdminAndroidVisibilityPanel(); Spacer(Modifier.height(12.dp)) }
+        item { AdminBackupCard(); Spacer(Modifier.height(12.dp)) }
         // Section 1: Shop Owner & Contact Information
         item {
             Card(
