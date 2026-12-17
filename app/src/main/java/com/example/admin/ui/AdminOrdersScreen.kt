@@ -64,6 +64,9 @@ import androidx.compose.ui.unit.sp
 import com.example.model.OrderTrackingStage
 import com.example.model.Product
 import com.example.model.ShopOrder
+import com.example.admin.model.SalesAccounting
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.lazy.LazyRow
 import com.example.ui.components.OrderItemThumbnail
 import com.example.ui.components.formatInr
 import com.example.ui.components.resolveOrderItemImageUrl
@@ -91,11 +94,21 @@ fun AdminOrdersScreen(
     var selectedOrderToView by remember { mutableStateOf<ShopOrder?>(null) }
     var orderToUpdateStatus by remember { mutableStateOf<ShopOrder?>(null) }
 
+    var orderFilter by remember { mutableStateOf("All") }
+    fun matchesFilter(order: ShopOrder, filter: String): Boolean = when (filter) {
+        "Pending" -> !order.isDelivered && !order.isCancelled
+        "Delivered" -> order.isDelivered && !order.isCancelled
+        "Cancelled" -> order.isCancelled
+        "Verified paid" -> SalesAccounting.isReceived(order)
+        "Payment due" -> order.isDelivered && !order.isCancelled && SalesAccounting.paymentLabel(order) == "Pending"
+        else -> true
+    }
+    val orderFilters = listOf("All", "Pending", "Delivered", "Cancelled", "Verified paid", "Payment due")
     val filteredOrders = orders.filter {
-        searchQuery.isBlank() ||
-                it.orderId.contains(searchQuery, ignoreCase = true) ||
-                it.customerName.contains(searchQuery, ignoreCase = true) ||
-                it.mobileNumber.contains(searchQuery)
+        (searchQuery.isBlank() ||
+                it.orderId.contains(searchQuery.trim(), ignoreCase = true) ||
+                it.customerName.contains(searchQuery.trim(), ignoreCase = true) ||
+                it.mobileNumber.contains(searchQuery.trim())) && matchesFilter(it, orderFilter)
     }
 
     // Status Transition & Audit Note Dialog
@@ -449,7 +462,7 @@ fun AdminOrdersScreen(
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(
-                        text = "Customer Orders (${orders.size})",
+                        text = if (ordersSyncError != null) "Customer Orders (unavailable)" else "Customer Orders (${orders.size})",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF0F172A)
@@ -472,6 +485,18 @@ fun AdminOrdersScreen(
                         shape = RoundedCornerShape(10.dp),
                         singleLine = true
                     )
+                    Spacer(Modifier.height(8.dp))
+                    if (ordersSyncError == null) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(orderFilters) { value ->
+                                val count = orders.count { matchesFilter(it, value) }
+                                FilterChip(selected = orderFilter == value, onClick = { orderFilter = value },
+                                    label = { Text("$value ($count)", fontSize = 11.sp) })
+                            }
+                        }
+                        Text("Showing ${filteredOrders.size} of ${orders.size} orders", color = LightTextSecondary, fontSize = 12.sp)
+                        Text("Payment and delivery filters may overlap.", color = LightTextSecondary, fontSize = 11.sp)
+                    }
                 }
             }
         }
@@ -498,7 +523,7 @@ fun AdminOrdersScreen(
                 com.example.ui.components.EmptyStateView(
                     icon = Icons.Default.ReceiptLong,
                     title = "No Orders Found",
-                    message = if (searchQuery.isNotBlank()) "No orders matching '$searchQuery'." else "No customer orders have been placed yet.",
+                    message = if (searchQuery.isNotBlank() || orderFilter != "All") "No orders match the current filters." else "No customer orders have been placed yet.",
                     isDarkSurface = false,
                     modifier = Modifier
                         .fillMaxWidth()
