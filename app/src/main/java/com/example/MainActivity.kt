@@ -929,7 +929,11 @@ private fun SKMobileMainContent(
                 shopViewModel.setLoginSheetVisible(false)
                 if (canOpenAdmin) shopViewModel.navigateTo(AppScreen.ADMIN_DASHBOARD)
             },
-            onDismiss = { shopViewModel.setLoginSheetVisible(false) }
+            onDismiss = { shopViewModel.setLoginSheetVisible(false) },
+            onStoreNavigate = { screen ->
+                shopViewModel.setLoginSheetVisible(false)
+                shopViewModel.navigateTo(screen)
+            }
         )
     }
 
