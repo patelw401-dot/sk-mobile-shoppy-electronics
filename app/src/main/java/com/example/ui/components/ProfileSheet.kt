@@ -336,6 +336,23 @@ fun ProfileSheet(
                 com.example.ui.screens.CustomerStoreInformation(uiState.shopInfo, uiState.reviews, onStoreNavigate)
             }
 
+            if (uiState.isCustomerAuthenticated) {
+                TextButton(onClick = { onStoreNavigate(com.example.viewmodel.AppScreen.MY_ORDERS) }) { Text("My Orders", color = GoldPrimary) }
+                TextButton(onClick = { onStoreNavigate(com.example.viewmodel.AppScreen.REPAIR_BOOKING) }) { Text("My Repair Bookings", color = GoldPrimary) }
+                TextButton(onClick = { onStoreNavigate(com.example.viewmodel.AppScreen.NOTIFICATIONS) }) { Text("Notifications", color = GoldPrimary) }
+                TextButton(onClick = { onStoreNavigate(com.example.viewmodel.AppScreen.CONTACT) }) { Text("Help & Support", color = GoldPrimary) }
+            }
+            var upcomingExpanded by remember { mutableStateOf(false) }
+            TextButton(onClick = { upcomingExpanded = !upcomingExpanded }) { Text("Upcoming Services", color = GoldPrimary) }
+            if (upcomingExpanded) {
+                listOf("New Mobile", "Old Mobile Exchange", "Old Mobile Selling").forEach { label ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(label, color = TextMain, fontSize = 13.sp)
+                        Text("Coming Soon", color = GoldPrimary, fontSize = 11.sp)
+                    }
+                }
+            }
+
             // Error Banner
             if (uiState.customerAuthError != null) {
                 Surface(
