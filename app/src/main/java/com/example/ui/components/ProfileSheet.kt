@@ -127,6 +127,35 @@ fun ProfileSheet(
     val coroutineScope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val photoUid = uiState.customerUid
+    var privatePhoto by remember(photoUid) { mutableStateOf<ByteArray?>(null) }
+    var photoBusy by remember(photoUid) { mutableStateOf(false) }
+    var photoMessage by remember(photoUid) { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(photoUid) {
+        if (photoUid != null) {
+            privatePhoto = try { PrivateCustomerPhotos.read("customerProfiles/$photoUid/avatar.jpg") }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { null }
+        }
+    }
+    val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null && photoUid != null) {
+            photoBusy = true
+            coroutineScope.launch {
+                try {
+                    val path = "customerProfiles/$photoUid/avatar.jpg"
+                    PrivateCustomerPhotos.save(context, photoUid, path, uri)
+                    privatePhoto = PrivateCustomerPhotos.read(path)
+                    photoMessage = "Profile photo updated"
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { photoMessage = "Photo upload failed. Please retry." }
+                finally { photoBusy = false }
+            }
+        }
+    }
+
     var editMode by remember { mutableStateOf(false) }
     var nameInput by remember { mutableStateOf(uiState.userName) }
     var phoneInput by remember { mutableStateOf(uiState.userPhone) }
@@ -264,9 +293,9 @@ fun ProfileSheet(
                             .background(BlackSurfaceSecondary),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (!uiState.customerPhotoUrl.isNullOrBlank()) {
+                        if (privatePhoto != null || !uiState.customerPhotoUrl.isNullOrBlank()) {
                             AsyncImage(
-                                model = uiState.customerPhotoUrl,
+                                model = privatePhoto ?: uiState.customerPhotoUrl,
                                 contentDescription = "Customer Photo",
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -327,6 +356,13 @@ fun ProfileSheet(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Share App", color = GoldPrimary) }
+
+            if (uiState.isCustomerAuthenticated && photoUid != null) {
+                TextButton(onClick = { photoPicker.launch("image/*") }, enabled = !photoBusy) {
+                    Text(if (photoBusy) "Uploading photo..." else "Change Profile Photo", color = GoldPrimary)
+                }
+                photoMessage?.let { Text(it, color = TextSecondary, fontSize = 12.sp) }
+            }
 
             var showStoreSettings by remember { mutableStateOf(false) }
             OutlinedButton(onClick = { showStoreSettings = !showStoreSettings }, modifier = Modifier.fillMaxWidth()) {
