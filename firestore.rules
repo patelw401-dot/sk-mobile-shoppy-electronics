@@ -244,6 +244,30 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Owner-entered adjustments for items not included in existing sales/expenses.
+    match /shopAccountingAdjustments/{entryId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        request.resource.data.keys().hasOnly(['amountPaise','kind','sourceRef','entryAt','recordedAt','recordedBy']) &&
+        request.resource.data.keys().hasAll(['amountPaise','kind','sourceRef','entryAt','recordedAt','recordedBy']) &&
+        request.resource.data.amountPaise is int &&
+        request.resource.data.amountPaise > 0 && request.resource.data.amountPaise <= 214748364700 &&
+        request.resource.data.kind in ['Repair income','Repair cost','Uncounted sales income','Uncounted sales cost','Gateway fee','Refund loss','Other income','Other cost'] &&
+        request.resource.data.sourceRef is string && request.resource.data.sourceRef.size() > 0 && request.resource.data.sourceRef.size() <= 120 &&
+        request.resource.data.entryAt is timestamp && request.resource.data.entryAt <= request.time &&
+        request.resource.data.recordedAt == request.time &&
+        request.resource.data.recordedBy == request.auth.uid;
+      allow update: if isAdmin() &&
+        !('voidedAt' in resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voidedAt','voidedBy','voidReason']) &&
+        request.resource.data.keys().hasAll(['voidedAt','voidedBy','voidReason']) &&
+        request.resource.data.voidedAt == request.time &&
+        request.resource.data.voidedBy == request.auth.uid &&
+        request.resource.data.voidReason is string &&
+        request.resource.data.voidReason.size() > 0 && request.resource.data.voidReason.size() <= 200;
+      allow delete: if false;
+    }
+
     // Inactive reward planning document. No client can publish a live campaign.
     match /rewardDrafts/{draftId} {
       allow get: if isAdmin() && draftId == 'sk-new-year-2027';
