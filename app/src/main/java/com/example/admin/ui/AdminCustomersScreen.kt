@@ -45,6 +45,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.admin.model.CustomerRecord
+import com.example.admin.model.CustomerAnalytics
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.lazy.LazyRow
 import com.example.ui.components.formatInr
 import com.example.ui.theme.LightBlueBg
 import com.example.ui.theme.LightBlueText
@@ -59,6 +63,22 @@ fun AdminCustomersScreen(
     modifier: Modifier = Modifier
 ) {
     var selectedCustomerToView by remember { mutableStateOf<CustomerRecord?>(null) }
+    var query by remember { mutableStateOf("") }
+    var segment by remember { mutableStateOf("All") }
+    val now = System.currentTimeMillis()
+    val active = customers.count { CustomerAnalytics.active(it, now) }
+    val recent = customers.count { CustomerAnalytics.newlyRegistered(it, now) }
+    val repeat = customers.count(CustomerAnalytics::repeatBuyer)
+    val displayed = customers.filter { customer ->
+        val matches = query.isBlank() || listOf(customer.name, customer.mobileNumber, customer.email, customer.id).any { it.contains(query.trim(), ignoreCase = true) }
+        matches && when (segment) {
+            "Active" -> CustomerAnalytics.active(customer, now)
+            "New" -> CustomerAnalytics.newlyRegistered(customer, now)
+            "Repeat" -> CustomerAnalytics.repeatBuyer(customer)
+            else -> true
+        }
+    }.sortedByDescending { it.lastLoginAt }
+
 
     if (selectedCustomerToView != null) {
         val c = customers.find { it.id == selectedCustomerToView?.id } ?: selectedCustomerToView!!
@@ -76,7 +96,7 @@ fun AdminCustomersScreen(
                     Text(text = "Order History: ${c.totalOrders} Completed Orders", fontSize = 13.sp, color = LightTextPrimary)
                     Text(text = "Repair History: ${c.totalRepairs} Phone Repairs", fontSize = 13.sp, color = LightTextPrimary)
                     Text(text = "Verified order payments: ${formatInr(c.totalSpending)}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = ShopPrimaryBlue)
-                    Text(text = "Last Store Interaction: ${c.lastActivity}", fontSize = 12.sp, color = LightTextSecondary)
+                    Text(text = "Last recorded activity: ${c.lastActivity}", fontSize = 12.sp, color = LightTextSecondary)
                 }
             },
             confirmButton = {
@@ -107,11 +127,24 @@ fun AdminCustomersScreen(
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(text = "Registered Customers (${customers.size})", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = LightTextPrimary)
                     Text(text = "Udgir store customer records, loyalty and spending", fontSize = 11.sp, color = LightTextSecondary)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Active (30 days): $active • New (30 days): $recent", color = ShopPrimaryBlue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Repeat buyers (2+ completed orders): $repeat", color = LightTextPrimary, fontSize = 12.sp)
+                    Text("Activity uses recorded login timestamps only.", color = LightTextSecondary, fontSize = 11.sp)
+                    OutlinedTextField(query, { query = it }, label = { Text("Search name, phone or email") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf("All", "Active", "New", "Repeat")) { value ->
+                            FilterChip(selected = segment == value, onClick = { segment = value }, label = { Text(value) })
+                        }
+                    }
+                    Text("Showing ${displayed.size} of ${customers.size}", color = LightTextSecondary, fontSize = 12.sp)
                 }
             }
         }
 
-        items(customers) { customer ->
+        if (displayed.isEmpty()) item { Text("No matching customer records", color = LightTextSecondary) }
+        items(displayed) { customer ->
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("customer_card_${customer.id}"),
                 shape = RoundedCornerShape(12.dp),
