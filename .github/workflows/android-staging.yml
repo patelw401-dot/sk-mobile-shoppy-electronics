@@ -7,6 +7,7 @@ on:
     branches:
       - feature/cloudflare-backend
       - feature/razorpay-test-integration
+      - feature/android-premium-ui
     paths:
       - '.github/workflows/android-staging.yml'
       - 'app/**'
@@ -29,6 +30,7 @@ jobs:
       # Anchor the build while its workflow revision is still at the branch tip.
       # Publishing later uses this tag even if another push advances the branch.
       - name: Tag staging source
+        if: github.ref != 'refs/heads/feature/android-premium-ui'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
