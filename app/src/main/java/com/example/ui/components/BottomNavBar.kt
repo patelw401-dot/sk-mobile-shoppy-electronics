@@ -39,7 +39,8 @@ fun AppBottomNavBar(
     cartCount: Int,
     onNavigate: (AppScreen) -> Unit,
     modifier: Modifier = Modifier,
-    onAccountClick: () -> Unit = {}
+    onAccountClick: () -> Unit = {},
+    accountSelected: Boolean = false
 ) {
     NavigationBar(
         modifier = modifier.testTag("bottom_nav_bar"),
@@ -133,7 +134,7 @@ fun AppBottomNavBar(
 
         // Buy & Sell Old Mobiles
         NavigationBarItem(
-            selected = false,
+            selected = accountSelected,
             onClick = onAccountClick,
             icon = {
                 Icon(
