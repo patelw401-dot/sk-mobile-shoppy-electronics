@@ -106,8 +106,13 @@ fun RepairBookingScreen(
     ) -> Unit,
     onDismissConfirmDialog: () -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSubmitWithPhotos: ((String, String, String, String, String, Boolean, String, String, String, List<android.net.Uri>) -> Unit)? = null
 ) {
+    var photos by remember { mutableStateOf<List<android.net.Uri>>(emptyList()) }
+    val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()
+    ) { uris -> photos = (photos + uris).distinct().take(4) }
     var customerName by remember { mutableStateOf(defaultName) }
     var mobileNumber by remember { mutableStateOf(defaultPhone) }
     var selectedBrand by remember { mutableStateOf(initialBrand) }
@@ -126,6 +131,7 @@ fun RepairBookingScreen(
         if (lastConfirmedBooking != null) {
             modelName = ""
             additionalDetails = ""
+            photos = emptyList()
         }
     }
 
@@ -679,6 +685,23 @@ fun RepairBookingScreen(
                 }
             }
 
+            if (onSubmitWithPhotos != null && isCustomerAuthenticated) {
+                item {
+                    Text("Device Photos (Optional, 1–4)", color = GoldHighlight, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(photos) { uri ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                coil.compose.AsyncImage(model = uri, contentDescription = "Device photo", modifier = Modifier.size(76.dp))
+                                androidx.compose.material3.TextButton(onClick = { photos = photos - uri }, enabled = !isSubmitting) { Text("Remove", color = GoldHighlight) }
+                            }
+                        }
+                    }
+                    androidx.compose.material3.OutlinedButton(onClick = { photoPicker.launch("image/*") }, enabled = photos.size < 4 && !isSubmitting) {
+                        Text("Add Photos (${photos.size}/4)", color = GoldHighlight)
+                    }
+                }
+            }
+
             // Submit Button
             item {
                 Spacer(modifier = Modifier.height(16.dp))
@@ -694,7 +717,9 @@ fun RepairBookingScreen(
                         modelError = !isModelValid
 
                         if (isNameValid && isPhoneValid && isModelValid) {
-                            onSubmitBooking(
+                            if (onSubmitWithPhotos != null && photos.isNotEmpty()) {
+                                onSubmitWithPhotos(customerName, mobileNumber, selectedBrand, modelName, selectedProblem, pickupRequired, if (pickupRequired) address else "Drop-off at Shop", preferredDate, additionalDetails, photos)
+                            } else onSubmitBooking(
                                 customerName,
                                 mobileNumber,
                                 selectedBrand,
