@@ -480,16 +480,8 @@ private fun PremiumOperations(uiState: AdminUiState, onNavigateTab: (AdminTab) -
     var loading by remember(uiState.adminEmail) { mutableStateOf(false) }
     var loadError by remember(uiState.adminEmail) { mutableStateOf(false) }
     val now = System.currentTimeMillis()
-    val cutoff = now - 30L * 24 * 60 * 60 * 1000
-    val active = remember(uiState.customers, cutoff / 60000) {
-        val fmt = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.ENGLISH).apply {
-            timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
-            isLenient = false
-        }
-        uiState.customers.count { customer ->
-            val login = runCatching { fmt.parse(customer.lastActivity)?.time }.getOrNull()
-            login != null && login in cutoff..now
-        }
+    val active = remember(uiState.customers, now / 60000) {
+        uiState.customers.count { com.example.admin.model.CustomerAnalytics.active(it, now) }
     }
     val unavailable = uiState.ordersSyncError != null
     val today = SalesAccounting.receiptOrders(uiState.orders, "Today", now)
