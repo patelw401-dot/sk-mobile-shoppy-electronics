@@ -645,7 +645,17 @@ class ShopViewModel(
 
     private fun phoneComingSoon(product: Product): Boolean = product.category in listOf(ProductCategory.MOBILE_PHONES, ProductCategory.OLD_PHONES)
 
+    private fun ownerShoppingBlocked(): Boolean {
+        val user = runCatching { FirebaseConfig.getAuth().currentUser }.getOrNull()
+        if (user?.email.equals("skmobileshoppyandelectronics@gmail.com", ignoreCase = true)) {
+            showToast("Admin accounts cannot place customer orders.")
+            return true
+        }
+        return false
+    }
+
     fun addToCart(product: Product, quantity: Int = 1) {
+        if (ownerShoppingBlocked()) return
         if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon"); return }
         _uiState.update { state ->
             val existingIndex = state.cartItems.indexOfFirst { it.product.id == product.id }
@@ -721,6 +731,7 @@ class ShopViewModel(
     }
 
     fun buyNow(product: Product) {
+        if (ownerShoppingBlocked()) return
         if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon"); return }
         addToCart(product, 1)
         navigateTo(AppScreen.CHECKOUT)
@@ -914,6 +925,7 @@ class ShopViewModel(
         couponCode: String = "",
         offerExpectedTotal: Int? = null
     ) {
+        if (ownerShoppingBlocked()) return
         if (couponCode.isNotBlank() && dataService !is com.example.data.service.FirestoreDataService) { showToast("Coupon checkout requires the online order service."); return }
         val currentUiState = _uiState.value
         if (currentUiState.isSubmittingOrder || currentUiState.cartItems.isEmpty()) return
