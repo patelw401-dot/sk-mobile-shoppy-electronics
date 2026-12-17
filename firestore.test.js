@@ -560,5 +560,11 @@ test("Shop expenses are owner-only, validated and immutable", async () => {
   await assertFails(owner.collection("shopExpenses").doc("bad").set({...entry,recordedBy:ALICE_UID}));
   await assertFails(owner.collection("shopExpenses").doc("bad").set({...entry,expenseAt:firebase.firestore.Timestamp.fromMillis(Date.now()+86400000)}));
   await assertFails(ref.update({amountPaise:1}));
+  const correction = {voidedAt:firebase.firestore.FieldValue.serverTimestamp(),voidedBy:ADMIN_UID,voidReason:"Duplicate invoice"};
+  await assertFails(customer.collection("shopExpenses").doc("expense1").update(correction));
+  await assertFails(ref.update({...correction,amountPaise:1}));
+  await assertFails(ref.update({...correction,voidReason:""}));
+  await assertSucceeds(ref.update(correction));
+  await assertFails(ref.update({...correction,voidReason:"Second correction"}));
   await assertFails(ref.delete());
 });
