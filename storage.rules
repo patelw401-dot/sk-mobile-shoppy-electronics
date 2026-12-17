@@ -18,6 +18,9 @@ service firebase.storage {
       allow create, update: if owns(uid) && validPrivateImage();
       allow delete: if owns(uid);
     }
+    match /repairPhotos/{uid}/{bookingId} {
+      allow list: if owns(uid) || isAdmin();
+    }
     match /repairPhotos/{uid}/{bookingId}/{fileName} {
       allow get, list: if owns(uid) || isAdmin();
       allow create, update: if owns(uid) && fileName.matches('[1-4][.]jpg') && validPrivateImage();
