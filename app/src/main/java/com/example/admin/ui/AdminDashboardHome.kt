@@ -35,6 +35,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
+import androidx.compose.ui.platform.LocalContext
+import com.example.admin.model.PrivateCostStore
+import com.example.admin.model.PurchaseProfit
+import com.example.data.firebase.FirebaseConfig
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -183,10 +197,19 @@ fun AdminDashboardHome(
                                 Text("Coming Soon", color = GoldHighlight, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                             }
+                            Spacer(Modifier.width(8.dp))
+                            Switch(checked = false, onCheckedChange = null, enabled = false)
                         }
                     }
                 }
             }
+            Spacer(Modifier.height(16.dp))
+        }
+
+        item {
+            AdminAndroidVisibilityPanel()
+            Spacer(Modifier.height(16.dp))
+            PremiumOperations(uiState, onNavigateTab)
             Spacer(Modifier.height(16.dp))
         }
 
@@ -446,6 +469,107 @@ fun AdminDashboardHome(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PremiumOperations(uiState: AdminUiState, onNavigateTab: (AdminTab) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val owner = uiState.isAuthenticated && uiState.adminEmail == "skmobileshoppyandelectronics@gmail.com"
+    var costs by remember(uiState.adminEmail) { mutableStateOf<Map<String, Long>?>(null) }
+    var loading by remember(uiState.adminEmail) { mutableStateOf(false) }
+    var loadError by remember(uiState.adminEmail) { mutableStateOf(false) }
+    val now = System.currentTimeMillis()
+    val active = remember(uiState.customers, now / 60000) {
+        uiState.customers.count { com.example.admin.model.CustomerAnalytics.active(it, now) }
+    }
+    val unavailable = uiState.ordersSyncError != null
+    val today = SalesAccounting.receiptOrders(uiState.orders, "Today", now)
+    val todaySummary = costs?.let { PurchaseProfit.summarize(today, it) }
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("admin_premium_operations"),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = BlackSurface),
+        border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f))
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Today's Business & Customers", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard(MetricItem("Today's Receipts", if (unavailable) "Unavailable" else SalesAccounting.money(SalesAccounting.received(today)),
+                    Icons.Default.AttachMoney, GoldPrimary, BlackSurfaceSecondary, AdminTab.REPORTS),
+                    { onNavigateTab(AdminTab.REPORTS) }, Modifier.weight(1f))
+                MetricCard(MetricItem("Active Customers (30d)", active.toString(),
+                    Icons.Default.People, ColorSuccess, BlackSurfaceSecondary, AdminTab.CUSTOMERS),
+                    { onNavigateTab(AdminTab.CUSTOMERS) }, Modifier.weight(1f))
+            }
+            Text("Active = recorded login in the past 30 days.", color = TextSecondary, fontSize = 11.sp)
+            Text("Live Order Status", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            val statuses = listOf(
+                "Pending fulfillment" to uiState.pendingOrdersCount,
+                "Verified paid" to uiState.orders.count(SalesAccounting::isReceived),
+                "Delivered" to uiState.orders.count { it.isDelivered && !it.isCancelled },
+                "Cancelled" to uiState.orders.count { it.isCancelled }
+            )
+            statuses.forEach { (label, count) ->
+                Row(Modifier.fillMaxWidth().clickable { onNavigateTab(AdminTab.ORDERS) }.padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(label, color = TextSecondary, fontSize = 13.sp)
+                    Text(if (unavailable) "Unavailable" else count.toString(), color = GoldPrimary, fontWeight = FontWeight.Bold)
+                }
+            }
+            Text("Payment and fulfillment counts can overlap.", color = TextSecondary, fontSize = 11.sp)
+            HorizontalDivider(color = BlackBorder)
+            Text("Sales & Gross Profit (7 Days)", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text("Verified merchandise costs only; expenses, refunds and repair income are not included.", color = TextSecondary, fontSize = 11.sp)
+            if (owner) {
+                TextButton(enabled = !loading, onClick = {
+                    scope.launch {
+                        loading = true
+                        costs = null
+                        loadError = false
+                        try { costs = PrivateCostStore(FirebaseConfig.getFirestore(context)).load().orders }
+                        catch (e: TimeoutCancellationException) { loadError = true }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { loadError = true }
+                        finally { loading = false }
+                    }
+                }) { Text(if (loading) "Loading private costs..." else "Refresh gross profit", color = GoldPrimary) }
+                if (loadError) Text("Costs unavailable. Retry.", color = ColorError, fontSize = 12.sp)
+                if (!unavailable && todaySummary != null) {
+                    Text("Today's recorded gross profit: " + if (todaySummary.recorded == 0) "Not recorded" else PurchaseProfit.money(todaySummary.grossPaise),
+                        color = TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Cost coverage: ${todaySummary.recorded} recorded / ${todaySummary.missing} missing", color = TextSecondary, fontSize = 11.sp)
+                }
+            } else Text("Private profit is available to the store owner only.", color = TextSecondary, fontSize = 11.sp)
+            if (!unavailable) {
+                val zone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+                val fmt = java.text.SimpleDateFormat("dd MMM", java.util.Locale.ENGLISH).apply { timeZone = zone }
+                fun boundary(ago: Int): Long = java.util.Calendar.getInstance(zone).apply {
+                    timeInMillis = now
+                    set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+                    set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+                    add(java.util.Calendar.DAY_OF_YEAR, -ago)
+                }.timeInMillis
+                val days = (6 downTo 0).map { ago ->
+                    val start = boundary(ago)
+                    val end = if (ago == 0) now else boundary(ago - 1) - 1
+                    val orders = uiState.orders.filter { (it.paymentCollectedAt ?: 0L) in start..end }
+                    Triple(fmt.format(java.util.Date(start)), SalesAccounting.received(orders), costs?.let { PurchaseProfit.summarize(orders, it) })
+                }
+                val scale = days.maxOf { maxOf(it.second * 100, kotlin.math.abs(it.third?.grossPaise ?: 0L)) }.coerceAtLeast(1L).toFloat()
+                days.forEach { (label, receipts, profit) ->
+                    Text(label, color = TextSecondary, fontSize = 11.sp)
+                    DistributionBar("Receipts", SalesAccounting.money(receipts), receipts * 100 / scale, GoldPrimary)
+                    if (owner && profit != null && profit.recorded > 0) {
+                        DistributionBar("Gross profit" + if (profit.missing > 0) " (partial)" else "", PurchaseProfit.money(profit.grossPaise),
+                            kotlin.math.abs(profit.grossPaise) / scale, if (profit.grossPaise < 0) ColorError else ColorSuccess)
+                    } else Text("Gross profit: not available", color = TextSecondary, fontSize = 11.sp)
+                }
+            } else Text("Orders unavailable", color = ColorError)
+            Text("Net profit / expenses: not recorded", color = TextSecondary, fontSize = 12.sp)
+            TextButton(onClick = { onNavigateTab(AdminTab.REPORTS) }) { Text("Open accounting reports", color = GoldPrimary) }
         }
     }
 }

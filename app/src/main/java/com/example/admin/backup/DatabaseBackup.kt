@@ -23,7 +23,7 @@ import java.util.UUID
  */
 object DatabaseBackup {
     private val collections = listOf("products", "categories", "orders", "repairBookings",
-        "customers", "productCosts", "orderCosts", "oldPhoneRequests", "settings",
+        "customers", "productCosts", "orderCosts", "shopExpenses", "oldPhoneRequests", "settings",
         "repair_services", "reviews", "reels", "notifications")
     private const val owner = "skmobileshoppyandelectronics@gmail.com"
     private const val maxPlainBytes = 16L * 1024 * 1024

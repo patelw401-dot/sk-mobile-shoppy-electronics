@@ -115,6 +115,12 @@ fun HomeScreen(
     onViewSection: ((String, List<String>) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val visibilityStore = remember(context) { com.example.data.firebase.AndroidHomeVisibilityStore(context.applicationContext) }
+    var homeVisibility by remember { mutableStateOf(com.example.data.firebase.AndroidHomeVisibility()) }
+    DisposableEffect(visibilityStore) {
+        val registration = runCatching { visibilityStore.listen({ homeVisibility = it }, {}) }.getOrNull()
+        onDispose { registration?.remove() }
+    }
     val sectionStore = remember(context) { HomeSectionStore(context.applicationContext) }
     var sectionConfig by remember { mutableStateOf<HomeSectionConfig?>(null) }
     var sectionError by remember { mutableStateOf<String?>(null) }
@@ -223,10 +229,12 @@ fun HomeScreen(
             }
         }
 
-        // Phone sales and exchange are not available yet.
-        item {
-            Spacer(Modifier.height(16.dp))
-            PremiumComingSoonServices()
+        // Display controls do not enable any phone transactions.
+        if (homeVisibility.newMobile || homeVisibility.exchange || homeVisibility.selling) {
+            item {
+                Spacer(Modifier.height(16.dp))
+                PremiumComingSoonServices(homeVisibility)
+            }
         }
 
         // SK Reels Showcase Banner
@@ -402,11 +410,11 @@ fun HomeScreen(
 }
 
 @Composable
-private fun PremiumComingSoonServices() {
-    val services = listOf(
-        Triple(Icons.Default.Smartphone, "New Mobile", GoldPrimary),
-        Triple(Icons.Default.SwapHoriz, "Old Mobile Exchange", ShopSuccessGreen),
-        Triple(Icons.Default.PhoneAndroid, "Old Mobile Selling", LightBlueAccentOnDark)
+private fun PremiumComingSoonServices(visibility: com.example.data.firebase.AndroidHomeVisibility) {
+    val services = listOfNotNull(
+        if (visibility.newMobile) Triple(Icons.Default.Smartphone, "New Mobile", GoldPrimary) else null,
+        if (visibility.exchange) Triple(Icons.Default.SwapHoriz, "Old Mobile Exchange", ShopSuccessGreen) else null,
+        if (visibility.selling) Triple(Icons.Default.PhoneAndroid, "Old Mobile Selling", LightBlueAccentOnDark) else null
     )
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
