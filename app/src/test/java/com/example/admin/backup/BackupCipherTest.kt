@@ -55,6 +55,13 @@ class BackupCipherTest {
         assertEquals(7, plan.total)
     }
 
+    @Test fun expenseRecordsAreProtectedFromCatalogRestore() {
+        val plan = BackupRecoveryPlan.from(BackupSummary(5, 0L, mapOf("products" to 1, "shopExpenses" to 4)))
+        assertEquals(1, plan.catalogRecords)
+        assertEquals(4, plan.protectedRecords)
+        assertEquals(5, plan.total)
+    }
+
     @Test fun invalidCountsRejected() {
         rejects { BackupRecoveryPlan.from(BackupSummary(2, 0L, mapOf("products" to 3))) }
     }
