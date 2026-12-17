@@ -577,6 +577,7 @@ private fun SKMobileMainContent(
                     currentScreen = currentScreen,
                     cartCount = shopUiState.cartItemCount,
                     onAccountClick = { shopViewModel.setLoginSheetVisible(true) },
+                    accountSelected = shopUiState.isLoginSheetVisible,
                     onNavigate = { screen -> shopViewModel.navigateTo(screen) }
                 )
             }
