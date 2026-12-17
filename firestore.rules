@@ -232,7 +232,16 @@ service cloud.firestore {
         request.resource.data.expenseAt is timestamp && request.resource.data.expenseAt <= request.time &&
         request.resource.data.recordedAt == request.time &&
         request.resource.data.recordedBy == request.auth.uid;
-      allow update, delete: if false;
+      // One-way correction: original amount, date and recorder remain unchanged.
+      allow update: if isAdmin() &&
+        !('voidedAt' in resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voidedAt','voidedBy','voidReason']) &&
+        request.resource.data.keys().hasAll(['voidedAt','voidedBy','voidReason']) &&
+        request.resource.data.voidedAt == request.time &&
+        request.resource.data.voidedBy == request.auth.uid &&
+        request.resource.data.voidReason is string &&
+        request.resource.data.voidReason.size() > 0 && request.resource.data.voidReason.size() <= 200;
+      allow delete: if false;
     }
 
     // Inactive reward planning document. No client can publish a live campaign.
