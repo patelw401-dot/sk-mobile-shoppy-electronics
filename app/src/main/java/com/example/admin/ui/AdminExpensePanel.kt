@@ -240,6 +240,11 @@ fun AdminExpensePanel(uiState: AdminUiState) {
                 }
                 if (current.rows.size > 15) Text("Showing latest 15 entries.", color = muted, fontSize = 11.sp)
             } else Text("Refresh to load recorded expenses.", color = muted, fontSize = 12.sp)
+            val completeExpenses = result?.takeUnless { it.truncated }?.rows?.filterNot { it.voided }?.sumOf { it.amount }
+            val confirmedGross = costs?.let { PurchaseProfit.summarize(SalesAccounting.receiptOrders(uiState.orders, filter), it) }
+                ?.takeIf { it.missing == 0 && uiState.ordersSyncError == null }?.grossPaise
+            AdminReconciliationPanel(filter, confirmedGross, completeExpenses)
+
         }
     }
 }
