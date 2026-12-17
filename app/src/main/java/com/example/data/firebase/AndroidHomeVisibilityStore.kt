@@ -41,7 +41,7 @@ class AndroidHomeVisibilityStore(context: Context) {
         doc.set(value.toFields()).await()
         val confirmed = doc.get(Source.SERVER).await()
         val current = FirebaseConfig.getAuth().currentUser
-        check(current?.uid == uid && current.isEmailVerified && current.email == owner.email)
+        check(current != null && current.uid == uid && current.isEmailVerified && current.email == owner.email)
         check(confirmed.exists() && !confirmed.metadata.hasPendingWrites() &&
             AndroidHomeVisibility.decode(confirmed.data) == value) { "Save not confirmed" }
         value
