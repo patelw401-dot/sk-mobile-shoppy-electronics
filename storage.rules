@@ -8,6 +8,22 @@ service firebase.storage {
         request.auth.token.get('email', '') == 'skmobileshoppyandelectronics@gmail.com';
     }
 
+    function owns(uid) { return request.auth != null && request.auth.uid == uid; }
+    function validPrivateImage() {
+      return request.resource.size <= 2 * 1024 * 1024 &&
+        request.resource.contentType == 'image/jpeg';
+    }
+    match /customerProfiles/{uid}/avatar.jpg {
+      allow get: if owns(uid);
+      allow create, update: if owns(uid) && validPrivateImage();
+      allow delete: if owns(uid);
+    }
+    match /repairPhotos/{uid}/{bookingId}/{fileName} {
+      allow get, list: if owns(uid) || isAdmin();
+      allow create, update: if owns(uid) && fileName.matches('[1-4][.]jpg') && validPrivateImage();
+      allow delete: if owns(uid);
+    }
+
     // Reels videos: Public read so customers can stream videos smoothly
     // Only authorized admins can upload (max 50MB, video/* content type) or delete
     match /reels/{reelFile} {
