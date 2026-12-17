@@ -450,15 +450,6 @@ fun CartScreen(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onContinueShopping,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, ShopPrimaryBlue),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ShopPrimaryBlue)
-                        ) {
-                            Text("Shop More", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-
                         Button(
                             onClick = onProceedToCheckout,
                             colors = ButtonDefaults.buttonColors(
@@ -468,7 +459,7 @@ fun CartScreen(
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.testTag("checkout_proceed_btn")
                         ) {
-                            Text("Checkout", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("Buy Now", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, softWrap = false)
                         }
                     }
                 }
