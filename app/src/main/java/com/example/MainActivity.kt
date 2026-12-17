@@ -187,6 +187,11 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
     }
 
     fun startTestCheckout(payload: JSONObject, expectedPaise: Long) {
+        val buyer = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+        if (buyer?.email.equals("skmobileshoppyandelectronics@gmail.com", ignoreCase = true)) {
+            testNotice("Checkout unavailable", "Admin accounts cannot place customer orders.")
+            return
+        }
         if (BuildConfig.ORDER_API.isBlank() || testPaymentBusy) return
         testPaymentBusy = true
         lifecycleScope.launch {
@@ -640,6 +645,8 @@ private fun SKMobileMainContent(
                             onCategoryRecordSelect = { shopViewModel.filterByCategoryRecord(it) },
                             onSortSelect = { shopViewModel.updateSortOption(it) },
                             onClearSearch = { shopViewModel.updateSearchQuery("") },
+                            onSearchChange = { shopViewModel.updateSearchQuery(it) },
+                            onCartClick = { shopViewModel.navigateTo(AppScreen.CART) },
                             onSelectProduct = { prod ->
                                 shopViewModel.selectProduct(prod)
                                 shopViewModel.navigateTo(AppScreen.PRODUCT_DETAIL)
