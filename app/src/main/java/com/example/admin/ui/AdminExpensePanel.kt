@@ -47,7 +47,7 @@ private fun expenseStart(filter: String): Date? {
         add(Calendar.DAY_OF_YEAR, -days)
     }.time
 }
-private data class ExpenseRow(val amount: Long, val category: String, val note: String, val date: Date)
+private data class ExpenseRow(val id: String, val amount: Long, val category: String, val note: String, val date: Date, val voided: Boolean, val voidReason: String)
 private data class ExpenseResult(val rows: List<ExpenseRow>, val truncated: Boolean)
 
 @Composable
@@ -65,6 +65,8 @@ fun AdminExpensePanel(uiState: AdminUiState) {
     var pending by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var voidTarget by remember { mutableStateOf<ExpenseRow?>(null) }
+    var voidReason by remember { mutableStateOf("") }
     var result by remember(filter) { mutableStateOf<ExpenseResult?>(null) }
     var costs by remember(filter) { mutableStateOf<Map<String, Long>?>(null) }
 
@@ -86,8 +88,9 @@ fun AdminExpensePanel(uiState: AdminUiState) {
         val parsed = rows.take(500).map { d ->
             val value = d.getLong("amountPaise") ?: error("Invalid expense")
             check(value > 0 && value <= PurchaseProfit.MAX_PAISE)
-            ExpenseRow(value, d.getString("category") ?: error("Invalid category"), d.getString("note").orEmpty(),
-                d.getTimestamp("expenseAt")?.toDate() ?: error("Invalid date"))
+            ExpenseRow(d.id, value, d.getString("category") ?: error("Invalid category"), d.getString("note").orEmpty(),
+                d.getTimestamp("expenseAt")?.toDate() ?: error("Invalid date"),
+                d.getTimestamp("voidedAt") != null, d.getString("voidReason").orEmpty())
         }
         result = ExpenseResult(parsed, rows.size > 500)
         costs = PrivateCostStore(db).load().orders
@@ -109,13 +112,56 @@ fun AdminExpensePanel(uiState: AdminUiState) {
         if (!date.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}"))) null
         else runCatching { expenseDateFormat().parse(date) }.getOrNull()?.takeIf { !it.after(Date()) }
     }
+    voidTarget?.let { row ->
+        AlertDialog(onDismissRequest = { if (!busy) voidTarget = null },
+            title = { Text("Void expense?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("The original entry stays in the audit record. Its amount will be excluded from totals.")
+                    Text(row.category + " • " + PurchaseProfit.money(row.amount))
+                    OutlinedTextField(voidReason, { voidReason = it.take(200) }, label = { Text("Reason for correction") },
+                        enabled = !busy, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && voidReason.isNotBlank(), onClick = {
+                    val reason = voidReason.trim()
+                    busy = true
+                    scope.launch {
+                        try {
+                            val uid = owner()
+                            val ref = db.collection("shopExpenses").document(row.id)
+                            withTimeout(30000) {
+                                db.runTransaction { tx ->
+                                    check(owner() == uid)
+                                    val old = tx.get(ref)
+                                    check(old.exists())
+                                    if (old.getTimestamp("voidedAt") == null) {
+                                        tx.update(ref, mapOf("voidedAt" to FieldValue.serverTimestamp(), "voidedBy" to uid, "voidReason" to reason))
+                                    }
+                                    Unit
+                                }.await()
+                            }
+                            check(owner() == uid)
+                            result = null; costs = null
+                            voidTarget = null; voidReason = ""
+                            message = "Expense void confirmed. Refresh totals."
+                        } catch (e: TimeoutCancellationException) { message = "Correction unconfirmed. Refresh ledger and retry if needed." }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { message = "Correction unconfirmed. Check access and retry." }
+                        finally { busy = false }
+                    }
+                }) { Text("Confirm void") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { voidTarget = null }) { Text("Cancel") } })
+    }
     Card(modifier = Modifier.fillMaxWidth().testTag("admin_expense_panel"),
         shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val ink = Color(0xFF0F172A)
             val muted = Color(0xFF475569)
             Text("Expense Management", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ink)
-            Text("Private operating expenses. Verify each entry; saved records are immutable.", fontSize = 12.sp, color = muted)
+            Text("Private operating expenses. Original entries are retained; corrections require a recorded reason.", fontSize = 12.sp, color = muted)
             Text("Category", color = ink)
             expenseCategories.chunked(3).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -179,7 +225,7 @@ fun AdminExpensePanel(uiState: AdminUiState) {
             Text("Expense ledger • " + filter, color = ink, fontWeight = FontWeight.Bold)
             val current = result
             if (current != null) {
-                val total = current.rows.sumOf { it.amount }
+                val total = current.rows.filterNot { it.voided }.sumOf { it.amount }
                 Text(if (current.truncated) "More than 500 records. Select a shorter period." else "Recorded expenses: " + PurchaseProfit.money(total), color = ink)
                 val gross = costs?.let { PurchaseProfit.summarize(SalesAccounting.receiptOrders(uiState.orders, filter), it) }
                 if (!current.truncated && uiState.ordersSyncError == null && gross != null && gross.missing == 0 && gross.recorded > 0) {
@@ -187,8 +233,10 @@ fun AdminExpensePanel(uiState: AdminUiState) {
                 } else Text("Profit after expenses: unavailable until complete recorded costs and expenses are loaded.", color = muted, fontSize = 12.sp)
                 Text("Not full net profit: repair income, refunds, unverified payments and other adjustments are excluded.", color = muted, fontSize = 11.sp)
                 current.rows.take(15).forEach { row ->
-                    Text(expenseDateFormat().format(row.date) + " • " + row.category + " • " + PurchaseProfit.money(row.amount), color = ink, fontSize = 12.sp)
+                    Text(expenseDateFormat().format(row.date) + " • " + row.category + " • " + PurchaseProfit.money(row.amount) + if (row.voided) " (Voided)" else "", color = ink, fontSize = 12.sp)
                     if (row.note.isNotBlank()) Text(row.note, color = muted, fontSize = 11.sp)
+                    if (row.voided) Text("Correction: " + row.voidReason, color = muted, fontSize = 11.sp)
+                    else TextButton(enabled = !busy, onClick = { voidReason = ""; voidTarget = row }) { Text("Void incorrect entry") }
                 }
                 if (current.rows.size > 15) Text("Showing latest 15 entries.", color = muted, fontSize = 11.sp)
             } else Text("Refresh to load recorded expenses.", color = muted, fontSize = 12.sp)
