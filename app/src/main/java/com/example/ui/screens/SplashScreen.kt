@@ -97,7 +97,7 @@ fun SplashScreen(modifier: Modifier = Modifier) {
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Welcome to SK Family",
+                text = "Welcome to SK Mobile",
                 color = SplashNavy,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
