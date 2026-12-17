@@ -219,6 +219,22 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Private append-only operating expenses; never exposed to customers.
+    match /shopExpenses/{expenseId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        request.resource.data.keys().hasOnly(['amountPaise','category','note','expenseAt','recordedAt','recordedBy']) &&
+        request.resource.data.keys().hasAll(['amountPaise','category','note','expenseAt','recordedAt','recordedBy']) &&
+        request.resource.data.amountPaise is int &&
+        request.resource.data.amountPaise > 0 && request.resource.data.amountPaise <= 214748364700 &&
+        request.resource.data.category in ['Rent','Salary','Electricity','Transport','Marketing','Other'] &&
+        request.resource.data.note is string && request.resource.data.note.size() <= 200 &&
+        request.resource.data.expenseAt is timestamp && request.resource.data.expenseAt <= request.time &&
+        request.resource.data.recordedAt == request.time &&
+        request.resource.data.recordedBy == request.auth.uid;
+      allow update, delete: if false;
+    }
+
     // Inactive reward planning document. No client can publish a live campaign.
     match /rewardDrafts/{draftId} {
       allow get: if isAdmin() && draftId == 'sk-new-year-2027';
