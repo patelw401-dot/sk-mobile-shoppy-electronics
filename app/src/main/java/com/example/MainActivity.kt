@@ -798,6 +798,9 @@ private fun SKMobileMainContent(
                             onSubmitBooking = { name, phone, brand, model, prob, pickup, addr, date, details ->
                                 shopViewModel.submitRepairBooking(name, phone, brand, model, prob, pickup, addr, date, details)
                             },
+                            onSubmitWithPhotos = { name, phone, brand, model, prob, pickup, addr, date, details, photos ->
+                                shopViewModel.submitRepairBooking(name, phone, brand, model, prob, pickup, addr, date, details, photos, context.applicationContext)
+                            },
                             onDismissConfirmDialog = { shopViewModel.clearConfirmedBooking() },
                             onBack = { shopViewModel.navigateBack() }
                         )
