@@ -207,6 +207,8 @@ fun AdminDashboardHome(
         }
 
         item {
+            AdminAndroidVisibilityPanel()
+            Spacer(Modifier.height(16.dp))
             PremiumOperations(uiState, onNavigateTab)
             Spacer(Modifier.height(16.dp))
         }
