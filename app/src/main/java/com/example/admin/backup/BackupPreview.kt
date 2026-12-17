@@ -11,7 +11,7 @@ data class BackupSummary(val documentCount: Int, val createdAtMillis: Long, val 
 
 object BackupPreview {
     private val allowed = setOf("products", "categories", "orders", "repairBookings", "customers",
-        "productCosts", "orderCosts", "oldPhoneRequests", "settings", "repair_services", "reviews", "reels", "notifications")
+        "productCosts", "orderCosts", "shopExpenses", "oldPhoneRequests", "settings", "repair_services", "reviews", "reels", "notifications")
 
     private fun checkOwner() {
         val user = FirebaseConfig.getAuth().currentUser
