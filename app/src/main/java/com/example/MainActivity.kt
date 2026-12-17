@@ -547,7 +547,7 @@ private fun SKMobileMainContent(
                 .background(BlackBackground),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                if (collapsibleHeader) {
+                if (currentScreen == AppScreen.HOME) {
                     Box(Modifier.statusBarsPadding()) {
                         AnimatedVisibility(visible = headerVisible, enter = expandVertically(), exit = shrinkVertically()) {
                     AppHeader(
@@ -571,6 +571,7 @@ private fun SKMobileMainContent(
                 AppBottomNavBar(
                     currentScreen = currentScreen,
                     cartCount = shopUiState.cartItemCount,
+                    onAccountClick = { shopViewModel.setLoginSheetVisible(true) },
                     onNavigate = { screen -> shopViewModel.navigateTo(screen) }
                 )
             }
@@ -700,7 +701,12 @@ private fun SKMobileMainContent(
                     }
 
                     AppScreen.CHECKOUT -> {
-                        if (shopUiState.isCustomerAuthenticated && !checkoutVerified) {
+                        if (canOpenAdmin) {
+                            Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                Text("Admin accounts cannot place customer orders.")
+                                TextButton(onClick = { shopViewModel.navigateTo(AppScreen.CART) }) { Text("Return to cart") }
+                            }
+                        } else if (shopUiState.isCustomerAuthenticated && !checkoutVerified) {
                             Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                 if (checkoutVerifyError == null) CircularProgressIndicator()
                                 Text(checkoutVerifyError ?: "Checking current prices and stock…")
