@@ -46,6 +46,7 @@ export default {
    let claims;
    try {claims=await verifyFirebaseToken(request,env);}catch{return reply({error:"Authentication failed"},401);}
    if(!orderRoute)return reply({authenticated:true});
+   if(isStoreOwner(claims) && ["/orders","/orders/offer"].includes(url.pathname))return reply({error:"Admin accounts cannot place customer orders"},403);
    if(production?!productionConfig:(!env.STAGING_FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID!==env.STAGING_FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID==="gen-lang-client-0232823199"))return reply({error:"Staging configuration required"},503);
    const statusRoute=["/orders/status","/repairs/status"].includes(url.pathname);
    if(statusRoute && !production && (env.FIREBASE_PROJECT_ID!=="sk-mobile-staging" || env.FIRESTORE_DATABASE!=="(default)"))return reply({error:"Staging configuration required"},503);

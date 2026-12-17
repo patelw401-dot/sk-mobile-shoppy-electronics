@@ -82,6 +82,7 @@ export async function paymentRoute(request,env,reply,deps={}){
   }
  }
  let claims;try{claims=await (deps.auth||verifyFirebaseToken)(request,env);if(!claims?.sub)throw new Error("Missing subject");}catch{return reply({error:"Authentication failed"},401);}
+ if(isStoreOwner(claims)&&path.endsWith("/start"))return reply({error:"Admin accounts cannot place customer orders"},403);
  if(!isTestPayment(env)&&path.endsWith("/start")&&env.ENABLE_RAZORPAY_LIVE_CHECKOUT!=="true")return reply({error:"Live checkout disabled"},503);
  if(path.includes("/refund")&&!isStoreOwner(claims))return reply({error:"Verified store owner required"},403);
  // Staging and the live pilot remain allowlisted; public live checkout still requires Firebase authentication.

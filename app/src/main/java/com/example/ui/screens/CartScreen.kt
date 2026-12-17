@@ -55,12 +55,14 @@ import com.example.ui.theme.LightBlueBg
 import com.example.ui.theme.LightBlueText
 import com.example.ui.theme.LightGreenBg
 import com.example.ui.theme.LightGreenText
-import com.example.ui.theme.LightOutline
-import com.example.ui.theme.LightTextMuted
-import com.example.ui.theme.LightTextPrimary
-import com.example.ui.theme.LightTextSecondary
-import com.example.ui.theme.ShopPrimaryBlue
+import com.example.ui.theme.BlackBorder
+import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.TextMain
+import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.ShopSuccessGreen
+import com.example.ui.theme.BlackBackground
+import com.example.ui.theme.BlackSurface
+import com.example.ui.theme.BlackSurfaceSecondary
 
 @Composable
 fun CartScreen(
@@ -81,12 +83,12 @@ fun CartScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFFF6F8FA))
+            .background(BlackBackground)
             .testTag("cart_screen")
     ) {
         // Top App Bar
         Surface(
-            color = Color.White,
+            color = BlackSurface,
             shadowElevation = 2.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -100,7 +102,7 @@ fun CartScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = LightTextPrimary
+                        tint = TextMain
                     )
                 }
                 Spacer(modifier = Modifier.width(4.dp))
@@ -108,7 +110,7 @@ fun CartScreen(
                     text = "My Shopping Cart (${cartItems.sumOf { it.quantity }})",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = LightTextPrimary
+                    color = TextMain
                 )
             }
         }
@@ -143,7 +145,7 @@ fun CartScreen(
                         text = "Your Cart is Empty",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = LightTextPrimary
+                        color = TextMain
                     )
 
                     Spacer(modifier = Modifier.height(6.dp))
@@ -151,7 +153,7 @@ fun CartScreen(
                     Text(
                         text = "Looks like you haven't added any mobiles or accessories yet.",
                         fontSize = 13.sp,
-                        color = LightTextSecondary,
+                        color = TextSecondary,
                         textAlign = TextAlign.Center
                     )
 
@@ -161,12 +163,12 @@ fun CartScreen(
                         onClick = onContinueShopping,
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ShopPrimaryBlue,
-                            contentColor = Color.White
+                            containerColor = GoldPrimary,
+                            contentColor = Color.Black
                         ),
                         modifier = Modifier.testTag("empty_cart_shop_btn")
                     ) {
-                        Text("Explore Deals & Mobiles", fontWeight = FontWeight.Bold, color = Color.White)
+                        Text("Explore Deals & Mobiles", fontWeight = FontWeight.Bold, color = Color.Black)
                     }
                 }
             }
@@ -176,7 +178,7 @@ fun CartScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(16.dp)
+                contentPadding = PaddingValues(8.dp)
             ) {
                 // Preview only. Existing customer callers omit this parameter, keeping the campaign hidden.
                 rewardPreviewThresholds?.let { thresholds ->
@@ -213,7 +215,7 @@ fun CartScreen(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(7.dp))
                 }
 
                 // Item Cards
@@ -221,13 +223,13 @@ fun CartScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 5.dp)
+                            .padding(vertical = 3.dp)
                             .testTag("cart_item_card_${item.product.id}"),
                         shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        colors = CardDefaults.cardColors(containerColor = BlackSurface),
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
+                        Column(modifier = Modifier.padding(8.dp)) {
                             Row(modifier = Modifier.fillMaxWidth()) {
                                 ProductVisualBox(
                                     product = item.product,
@@ -243,13 +245,13 @@ fun CartScreen(
                                         text = item.product.brand.uppercase(),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = ShopPrimaryBlue
+                                        color = GoldPrimary
                                     )
                                     Text(
                                         text = item.product.name,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = LightTextPrimary,
+                                        color = TextMain,
                                         maxLines = 2
                                     )
 
@@ -260,7 +262,7 @@ fun CartScreen(
                                             text = formatInr(item.product.price),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 15.sp,
-                                            color = LightTextPrimary
+                                            color = TextMain
                                         )
 
                                         if (item.product.originalPrice > item.product.price) {
@@ -268,7 +270,7 @@ fun CartScreen(
                                             Text(
                                                 text = formatInr(item.product.originalPrice),
                                                 fontSize = 11.sp,
-                                                color = LightTextMuted,
+                                                color = TextSecondary,
                                                 textDecoration = TextDecoration.LineThrough
                                             )
                                         }
@@ -277,7 +279,7 @@ fun CartScreen(
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
-                            HorizontalDivider(color = LightOutline)
+                            HorizontalDivider(color = BlackBorder)
                             Spacer(modifier = Modifier.height(8.dp))
 
                             // Controls Row: Quantity Increment/Decrement and Remove
@@ -309,7 +311,7 @@ fun CartScreen(
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
-                                        .background(Color(0xFFF1F5F9), RoundedCornerShape(8.dp))
+                                        .background(BlackSurfaceSecondary, RoundedCornerShape(8.dp))
                                         .padding(horizontal = 4.dp, vertical = 2.dp)
                                 ) {
                                     IconButton(
@@ -319,7 +321,7 @@ fun CartScreen(
                                         Icon(
                                             imageVector = Icons.Default.Remove,
                                             contentDescription = "Decrease",
-                                            tint = LightTextPrimary,
+                                            tint = TextMain,
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
@@ -328,7 +330,7 @@ fun CartScreen(
                                         text = "${item.quantity}",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = LightTextPrimary,
+                                        color = TextMain,
                                         modifier = Modifier.padding(horizontal = 8.dp)
                                     )
 
@@ -339,7 +341,7 @@ fun CartScreen(
                                         Icon(
                                             imageVector = Icons.Default.Add,
                                             contentDescription = "Increase",
-                                            tint = LightTextPrimary,
+                                            tint = TextMain,
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
@@ -351,11 +353,11 @@ fun CartScreen(
 
                 // Price Breakdown Card
                 item {
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(7.dp))
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        colors = CardDefaults.cardColors(containerColor = BlackSurface),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -363,7 +365,7 @@ fun CartScreen(
                                 text = "Price Details",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = LightTextPrimary
+                                color = TextMain
                             )
 
                             Spacer(modifier = Modifier.height(12.dp))
@@ -373,11 +375,11 @@ fun CartScreen(
                             PriceSummaryRow(
                                 label = "Delivery Fee",
                                 value = if (deliveryFee == 0) "FREE" else formatInr(deliveryFee),
-                                valueColor = if (deliveryFee == 0) LightGreenText else LightTextPrimary
+                                valueColor = if (deliveryFee == 0) LightGreenText else TextMain
                             )
 
                             Spacer(modifier = Modifier.height(10.dp))
-                            HorizontalDivider(color = LightOutline)
+                            HorizontalDivider(color = BlackBorder)
                             Spacer(modifier = Modifier.height(10.dp))
 
                             Row(
@@ -389,13 +391,13 @@ fun CartScreen(
                                     text = "Total Payable Amount",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = LightTextPrimary
+                                    color = TextMain
                                 )
                                 Text(
                                     text = formatInr(total + deliveryFee),
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = ShopPrimaryBlue
+                                    color = GoldPrimary
                                 )
                             }
 
@@ -423,7 +425,7 @@ fun CartScreen(
 
             // Bottom Sticky Checkout Bar
             Surface(
-                color = Color.White,
+                color = BlackSurface,
                 shadowElevation = 8.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -439,7 +441,7 @@ fun CartScreen(
                             text = formatInr(total + deliveryFee),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = LightTextPrimary
+                            color = TextMain
                         )
                         Text(
                             text = "Free Udgir Delivery",
@@ -450,25 +452,16 @@ fun CartScreen(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onContinueShopping,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, ShopPrimaryBlue),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ShopPrimaryBlue)
-                        ) {
-                            Text("Shop More", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-
                         Button(
                             onClick = onProceedToCheckout,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ShopPrimaryBlue,
-                                contentColor = Color.White
+                                containerColor = GoldPrimary,
+                                contentColor = Color.Black
                             ),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.testTag("checkout_proceed_btn")
                         ) {
-                            Text("Checkout", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("Buy Now", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.Black, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -481,7 +474,7 @@ fun CartScreen(
 fun PriceSummaryRow(
     label: String,
     value: String,
-    valueColor: Color = LightTextPrimary
+    valueColor: Color = TextMain
 ) {
     Row(
         modifier = Modifier
@@ -489,7 +482,7 @@ fun PriceSummaryRow(
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = label, fontSize = 13.sp, color = LightTextSecondary)
+        Text(text = label, fontSize = 13.sp, color = TextSecondary)
         Text(text = value, fontSize = 13.sp, color = valueColor, fontWeight = FontWeight.SemiBold)
     }
 }

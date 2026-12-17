@@ -645,7 +645,17 @@ class ShopViewModel(
 
     private fun phoneComingSoon(product: Product): Boolean = product.category in listOf(ProductCategory.MOBILE_PHONES, ProductCategory.OLD_PHONES)
 
+    private fun ownerShoppingBlocked(): Boolean {
+        val user = runCatching { FirebaseConfig.getAuth().currentUser }.getOrNull()
+        if (user?.email.equals("skmobileshoppyandelectronics@gmail.com", ignoreCase = true)) {
+            showToast("Admin accounts cannot place customer orders.")
+            return true
+        }
+        return false
+    }
+
     fun addToCart(product: Product, quantity: Int = 1) {
+        if (ownerShoppingBlocked()) return
         if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon"); return }
         _uiState.update { state ->
             val existingIndex = state.cartItems.indexOfFirst { it.product.id == product.id }
@@ -721,6 +731,7 @@ class ShopViewModel(
     }
 
     fun buyNow(product: Product) {
+        if (ownerShoppingBlocked()) return
         if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon"); return }
         addToCart(product, 1)
         navigateTo(AppScreen.CHECKOUT)
@@ -750,7 +761,9 @@ class ShopViewModel(
         pickupRequired: Boolean,
         address: String,
         preferredDate: String,
-        additionalDetails: String
+        additionalDetails: String,
+        photos: List<android.net.Uri> = emptyList(),
+        photoContext: android.content.Context? = null
     ): kotlinx.coroutines.Job {
         if (_uiState.value.isSubmittingRepair) {
             Log.w("ShopViewModel", "submitRepairBooking skipped: duplicate submission prevented")
@@ -779,6 +792,14 @@ class ShopViewModel(
                     null
                 } ?: _uiState.value.customerUid.orEmpty()
 
+                if (photos.isNotEmpty()) {
+                    require(photos.size <= 4)
+                    require(currentUid.isNotBlank() && FirebaseConfig.getAuth().currentUser?.uid == currentUid) { "Sign in before uploading photos" }
+                    val uploadContext = requireNotNull(photoContext)
+                    photos.forEachIndexed { index, uri ->
+                        com.example.ui.components.PrivateCustomerPhotos.save(uploadContext, currentUid, "repairPhotos/$currentUid/$bookingId/${index + 1}.jpg", uri)
+                    }
+                }
                 val trimmedProblem = problem.trim()
                 val booking = RepairBooking(
                     bookingId = bookingId,
@@ -914,6 +935,7 @@ class ShopViewModel(
         couponCode: String = "",
         offerExpectedTotal: Int? = null
     ) {
+        if (ownerShoppingBlocked()) return
         if (couponCode.isNotBlank() && dataService !is com.example.data.service.FirestoreDataService) { showToast("Coupon checkout requires the online order service."); return }
         val currentUiState = _uiState.value
         if (currentUiState.isSubmittingOrder || currentUiState.cartItems.isEmpty()) return

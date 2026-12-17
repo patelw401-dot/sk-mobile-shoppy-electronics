@@ -187,6 +187,11 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
     }
 
     fun startTestCheckout(payload: JSONObject, expectedPaise: Long) {
+        val buyer = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+        if (buyer?.email.equals("skmobileshoppyandelectronics@gmail.com", ignoreCase = true)) {
+            testNotice("Checkout unavailable", "Admin accounts cannot place customer orders.")
+            return
+        }
         if (BuildConfig.ORDER_API.isBlank() || testPaymentBusy) return
         testPaymentBusy = true
         lifecycleScope.launch {
@@ -547,7 +552,7 @@ private fun SKMobileMainContent(
                 .background(BlackBackground),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                if (collapsibleHeader) {
+                if (currentScreen == AppScreen.HOME) {
                     Box(Modifier.statusBarsPadding()) {
                         AnimatedVisibility(visible = headerVisible, enter = expandVertically(), exit = shrinkVertically()) {
                     AppHeader(
@@ -571,6 +576,8 @@ private fun SKMobileMainContent(
                 AppBottomNavBar(
                     currentScreen = currentScreen,
                     cartCount = shopUiState.cartItemCount,
+                    onAccountClick = { shopViewModel.setLoginSheetVisible(true) },
+                    accountSelected = shopUiState.isLoginSheetVisible,
                     onNavigate = { screen -> shopViewModel.navigateTo(screen) }
                 )
             }
@@ -639,6 +646,8 @@ private fun SKMobileMainContent(
                             onCategoryRecordSelect = { shopViewModel.filterByCategoryRecord(it) },
                             onSortSelect = { shopViewModel.updateSortOption(it) },
                             onClearSearch = { shopViewModel.updateSearchQuery("") },
+                            onSearchChange = { shopViewModel.updateSearchQuery(it) },
+                            onCartClick = { shopViewModel.navigateTo(AppScreen.CART) },
                             onSelectProduct = { prod ->
                                 shopViewModel.selectProduct(prod)
                                 shopViewModel.navigateTo(AppScreen.PRODUCT_DETAIL)
@@ -700,7 +709,12 @@ private fun SKMobileMainContent(
                     }
 
                     AppScreen.CHECKOUT -> {
-                        if (shopUiState.isCustomerAuthenticated && !checkoutVerified) {
+                        if (canOpenAdmin) {
+                            Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                Text("Admin accounts cannot place customer orders.")
+                                TextButton(onClick = { shopViewModel.navigateTo(AppScreen.CART) }) { Text("Return to cart") }
+                            }
+                        } else if (shopUiState.isCustomerAuthenticated && !checkoutVerified) {
                             Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                 if (checkoutVerifyError == null) CircularProgressIndicator()
                                 Text(checkoutVerifyError ?: "Checking current prices and stock…")
@@ -791,6 +805,9 @@ private fun SKMobileMainContent(
                             isSubmitting = shopUiState.isSubmittingRepair,
                             onSubmitBooking = { name, phone, brand, model, prob, pickup, addr, date, details ->
                                 shopViewModel.submitRepairBooking(name, phone, brand, model, prob, pickup, addr, date, details)
+                            },
+                            onSubmitWithPhotos = { name, phone, brand, model, prob, pickup, addr, date, details, photos ->
+                                shopViewModel.submitRepairBooking(name, phone, brand, model, prob, pickup, addr, date, details, photos, context.applicationContext)
                             },
                             onDismissConfirmDialog = { shopViewModel.clearConfirmedBooking() },
                             onBack = { shopViewModel.navigateBack() }

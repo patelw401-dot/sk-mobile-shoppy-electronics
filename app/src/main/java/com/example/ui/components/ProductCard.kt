@@ -96,17 +96,17 @@ fun ProductCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp)
+                .padding(7.dp)
         ) {
             // Top Image / Visual Representation
             ProductVisualBox(
                 product = product,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(130.dp)
+                    .height(92.dp)
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             // Brand & Highlight Pill
             Row(
@@ -144,7 +144,7 @@ fun ProductCard(
             Text(
                 text = product.name,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
+                fontSize = 12.sp,
                 color = TextMain,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -263,7 +263,7 @@ fun ProductCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             // Action Buttons: Add to Cart and Buy Now
             Row(

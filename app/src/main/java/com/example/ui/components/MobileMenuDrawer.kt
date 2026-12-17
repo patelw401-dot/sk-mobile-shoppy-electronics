@@ -76,7 +76,7 @@ fun MobileMenuDrawerSheet(
 ) {
     ModalDrawerSheet(
         modifier = modifier
-            .width(310.dp)
+            .width(270.dp)
             .fillMaxHeight(),
         drawerContainerColor = BlackSurface
     ) {
@@ -91,7 +91,7 @@ fun MobileMenuDrawerSheet(
                 modifier = Modifier.fillMaxWidth(),
                 border = androidx.compose.foundation.BorderStroke(1.dp, BlackBorder)
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
+                Column(modifier = Modifier.padding(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -146,7 +146,7 @@ fun MobileMenuDrawerSheet(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(5.dp))
 
                     // User Profile quick pill
                     Surface(
@@ -199,7 +199,7 @@ fun MobileMenuDrawerSheet(
                 shape = RoundedCornerShape(10.dp),
                 border = if (updateVersion != null) BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.5f)) else null
             ) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = GoldHighlight, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(12.dp))
                     Column {
@@ -212,21 +212,21 @@ fun MobileMenuDrawerSheet(
 
             // Navigation Menu Items
             val menuItems = listOf(
-                NavigationItem("Home", Icons.Default.Home, AppScreen.HOME),
+
                 NavigationItem("My Orders & Tracking", Icons.Default.LocalShipping, AppScreen.MY_ORDERS),
-                NavigationItem("SK Reels & Videos", Icons.Default.PlayCircle, AppScreen.REELS),
-                NavigationItem("All Products & Shop", Icons.Default.ShoppingBag, AppScreen.PRODUCTS),
-                NavigationItem("Mobile Repair Booking", Icons.Default.Build, AppScreen.REPAIR_BOOKING),
-                NavigationItem("Buy Certified Old Phones", Icons.Default.PhoneAndroid, AppScreen.OLD_PHONE_BUY),
-                NavigationItem("Sell Your Old Phone", Icons.Default.SwapHoriz, AppScreen.SELL_OLD_PHONE),
+
+
+
+
+
                 NavigationItem("Notification Center", Icons.Default.Notifications, AppScreen.NOTIFICATIONS, hasBadge = true),
-                NavigationItem("Shopping Cart", Icons.Default.ShoppingCart, AppScreen.CART, hasBadge = true),
+
                 NavigationItem("Contact & Store Info", Icons.Default.LocationOn, AppScreen.CONTACT)
             ) + if (canOpenAdmin) listOf(NavigationItem("Admin Dashboard", Icons.Default.AdminPanelSettings, AppScreen.ADMIN_DASHBOARD)) else emptyList()
 
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp)
             ) {
@@ -246,7 +246,7 @@ fun MobileMenuDrawerSheet(
                         border = if (isSelected) androidx.compose.foundation.BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.5f)) else null
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -289,21 +289,7 @@ fun MobileMenuDrawerSheet(
             HorizontalDivider(color = BlackBorder, modifier = Modifier.padding(horizontal = 16.dp))
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Footer Assistance in Drawer
-            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
-                Text(
-                    text = "Need Urgent Assistance?",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextMain
-                )
-                Text(
-                    text = "Store: ${shopInfo.fullAddressWithPincode}\nHelpline: ${shopInfo.phoneNumber}\nEmail: ${shopInfo.email}",
-                    fontSize = 11.sp,
-                    color = TextSecondary,
-                    lineHeight = 15.sp
-                )
-            }
+            Text("SK Mobile • v${com.example.BuildConfig.VERSION_NAME}", color = TextSecondary, fontSize = 11.sp, modifier = Modifier.padding(12.dp))
         }
     }
 }

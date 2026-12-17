@@ -663,6 +663,24 @@ fun AdminRepairsScreen(
                         )
                         Text(if (expanded) "Hide booking details ↑" else "View booking details ↓", color = Color(0xFFD4AF37), modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 8.dp), fontSize = 13.sp)
                         if (expanded) {
+                        if (repair.customerUid.isNotBlank()) {
+                            var photoBytes by remember(repair.bookingId, repair.customerUid) { mutableStateOf<List<ByteArray>>(emptyList()) }
+                            var photoError by remember(repair.bookingId) { mutableStateOf(false) }
+                            LaunchedEffect(repair.bookingId, repair.customerUid) {
+                                try {
+                                    val paths = com.example.ui.components.PrivateCustomerPhotos.list("repairPhotos/${repair.customerUid}/${repair.bookingId}")
+                                    photoBytes = paths.sorted().take(4).map { com.example.ui.components.PrivateCustomerPhotos.read(it) }
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (_: Exception) { photoError = true }
+                            }
+                            if (photoError) Text("Device photos unavailable", color = Color(0xFFD4AF37), fontSize = 12.sp)
+                            if (photoBytes.isNotEmpty()) {
+                                Text("Device photos", color = Color(0xFFD4AF37), fontSize = 12.sp)
+                                photoBytes.forEach { bytes ->
+                                    coil.compose.AsyncImage(model = bytes, contentDescription = "Repair device photo", modifier = Modifier.fillMaxWidth().height(160.dp))
+                                }
+                            }
+                        }
                         Text(
                             text = "Pickup Required: ${if (repair.pickupRequired) "Yes (Doorstep Udgir)" else "No (Drop at Store)"} • Date: ${repair.preferredDate}",
                             fontSize = 11.sp,
