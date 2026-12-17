@@ -177,7 +177,7 @@ fun RepairBookingScreen(
                             modifier = Modifier.size(34.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Your repair request has been submitted successfully.",
                         fontWeight = FontWeight.Bold,
@@ -315,7 +315,7 @@ fun RepairBookingScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                     border = BorderStroke(1.dp, BlackBorder)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(10.dp)) {
                         Text(
                             text = "Customer Information",
                             fontSize = 15.sp,
@@ -338,7 +338,7 @@ fun RepairBookingScreen(
                             singleLine = true
                         )
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         OutlinedTextField(
                             value = mobileNumber,
@@ -346,7 +346,7 @@ fun RepairBookingScreen(
                                 mobileNumber = it
                                 phoneError = it.isBlank()
                             },
-                            label = { Text("Mobile Number (for updates) *") },
+                            label = { Text("Mobile Number *") },
                             isError = phoneError,
                             colors = darkOutlinedTextFieldColors(),
                             modifier = Modifier.fillMaxWidth().testTag("repair_mobile_number"),
@@ -358,7 +358,7 @@ fun RepairBookingScreen(
 
             // Device Details
             item {
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
@@ -366,7 +366,7 @@ fun RepairBookingScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                     border = BorderStroke(1.dp, BlackBorder)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(10.dp)) {
                         Text(
                             text = "Device Information",
                             fontSize = 15.sp,
@@ -374,7 +374,7 @@ fun RepairBookingScreen(
                             color = TextMain
                         )
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
                             text = "Select Mobile Brand:",
@@ -408,7 +408,7 @@ fun RepairBookingScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         OutlinedTextField(
                             value = modelName,
@@ -416,7 +416,7 @@ fun RepairBookingScreen(
                                 modelName = it
                                 modelError = it.isBlank()
                             },
-                            label = { Text("Mobile Model (e.g. iPhone 13, OnePlus Nord CE, Galaxy S21) *") },
+                            label = { Text("Mobile Model *") },
                             placeholder = { Text("e.g. Redmi Note 12 Pro") },
                             isError = modelError,
                             colors = darkOutlinedTextFieldColors(),
@@ -429,7 +429,7 @@ fun RepairBookingScreen(
 
             // Repair Issue Selection
             item {
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
@@ -437,7 +437,7 @@ fun RepairBookingScreen(
                     border = BorderStroke(1.dp, BlackBorder),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(10.dp)) {
                         Text(
                             text = "Select Problem / Fault",
                             fontSize = 15.sp,
@@ -445,7 +445,7 @@ fun RepairBookingScreen(
                             color = TextMain
                         )
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         if (problemOptions.isEmpty()) {
                             Text(
@@ -502,7 +502,7 @@ fun RepairBookingScreen(
                             modifier = Modifier.padding(top = 8.dp)
                         )
                         if (matchedSelectedService != null) {
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             Surface(
                                 color = BlackSurfaceSecondary,
                                 shape = RoundedCornerShape(10.dp),
@@ -537,7 +537,7 @@ fun RepairBookingScreen(
 
             // Pickup & Address Options
             item {
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
@@ -545,7 +545,7 @@ fun RepairBookingScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, com.example.ui.theme.BlackBorder)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(10.dp)) {
                         Text(
                             text = "Pickup & Drop Service",
                             fontSize = 15.sp,
@@ -618,7 +618,7 @@ fun RepairBookingScreen(
                         }
 
                         if (pickupRequired) {
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             OutlinedTextField(
                                 value = address,
                                 onValueChange = { address = it },
@@ -630,7 +630,7 @@ fun RepairBookingScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
                             text = "Preferred Date & Time:",
@@ -664,12 +664,12 @@ fun RepairBookingScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         OutlinedTextField(
                             value = additionalDetails,
                             onValueChange = { additionalDetails = it },
-                            label = { Text("Additional Fault Details (Optional)") },
+                            label = { Text("Problem Description (Optional)") },
                             placeholder = { Text("e.g. Phone fell in water, display flickering, touch delay...") },
                             colors = darkOutlinedTextFieldColors(),
                             modifier = Modifier.fillMaxWidth().testTag("repair_notes_input"),
@@ -759,7 +759,7 @@ fun RepairBookingScreen(
                     color = TextMain
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 if (trackedBookings.isEmpty()) {
                     Card(
@@ -771,7 +771,7 @@ fun RepairBookingScreen(
                             text = "No active repairs tracked yet. Book above to get instant tracking ID!",
                             fontSize = 12.sp,
                             color = TextSecondary,
-                            modifier = Modifier.padding(16.dp)
+                            modifier = Modifier.padding(10.dp)
                         )
                     }
                 } else {
