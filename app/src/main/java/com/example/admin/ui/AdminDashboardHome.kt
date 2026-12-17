@@ -125,13 +125,16 @@ fun AdminDashboardHome(
                         Icons.Default.AttachMoney, ColorSuccess, BlackSurfaceSecondary, AdminTab.REPORTS),
                     { onNavigateTab(AdminTab.REPORTS) }, Modifier.weight(1f))
                 MetricCard(
+                    MetricItem("Total Orders", "${uiState.totalOrdersCount}", Icons.Default.ShoppingBag, GoldPrimary, BlackSurfaceSecondary, AdminTab.ORDERS),
                     { onNavigateTab(AdminTab.ORDERS) }, Modifier.weight(1f))
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard(
+                    MetricItem("Registered Customers", "${uiState.totalCustomersCount}", Icons.Default.People, GoldHighlight, BlackSurfaceSecondary, AdminTab.CUSTOMERS),
                     { onNavigateTab(AdminTab.CUSTOMERS) }, Modifier.weight(1f))
                 MetricCard(
+                    MetricItem("Pending Orders", "${uiState.pendingOrdersCount}", Icons.Default.PendingActions, GoldHighlight, BlackSurfaceSecondary, AdminTab.ORDERS),
                     { onNavigateTab(AdminTab.ORDERS) }, Modifier.weight(1f))
             }
             Spacer(Modifier.height(16.dp))
