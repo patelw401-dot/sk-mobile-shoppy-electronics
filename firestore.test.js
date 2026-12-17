@@ -537,3 +537,28 @@ test("Purchase costs are owner-only; order cost is immutable and requires paid d
   await assertFails(owner.collection("orderCosts").doc("order_alice").update({costPaise:1}));
   await assertFails(owner.collection("orderCosts").doc("order_alice").delete());
 });
+
+
+test("Shop expenses are owner-only, validated and immutable", async () => {
+  const owner = testEnv.authenticatedContext(ADMIN_UID, {email:"skmobileshoppyandelectronics@gmail.com",email_verified:true}).firestore();
+  const customer = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const unverified = testEnv.authenticatedContext(ADMIN_UID, {email:"skmobileshoppyandelectronics@gmail.com",email_verified:false}).firestore();
+  const firebase = require("firebase/compat/app");
+  require("firebase/compat/firestore");
+  const entry = {amountPaise:12500,category:"Rent",note:"Test",expenseAt:firebase.firestore.Timestamp.fromMillis(1000),recordedAt:firebase.firestore.FieldValue.serverTimestamp(),recordedBy:ADMIN_UID};
+  const ref = owner.collection("shopExpenses").doc("expense1");
+  await assertSucceeds(ref.set(entry));
+  await assertSucceeds(ref.get());
+  await assertSucceeds(owner.collection("shopExpenses").limit(10).get());
+  await assertFails(customer.collection("shopExpenses").doc("expense1").get());
+  await assertFails(customer.collection("shopExpenses").get());
+  await assertFails(unverified.collection("shopExpenses").get());
+  await assertFails(testEnv.unauthenticatedContext().firestore().collection("shopExpenses").get());
+  await assertFails(customer.collection("shopExpenses").doc("bad").set(entry));
+  await assertFails(owner.collection("shopExpenses").doc("bad").set({...entry,amountPaise:0}));
+  await assertFails(owner.collection("shopExpenses").doc("bad").set({...entry,category:"Invalid"}));
+  await assertFails(owner.collection("shopExpenses").doc("bad").set({...entry,recordedBy:ALICE_UID}));
+  await assertFails(owner.collection("shopExpenses").doc("bad").set({...entry,expenseAt:firebase.firestore.Timestamp.fromMillis(Date.now()+86400000)}));
+  await assertFails(ref.update({amountPaise:1}));
+  await assertFails(ref.delete());
+});
