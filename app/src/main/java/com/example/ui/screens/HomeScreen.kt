@@ -223,6 +223,12 @@ fun HomeScreen(
             }
         }
 
+        // Phone sales and exchange are not available yet.
+        item {
+            Spacer(Modifier.height(16.dp))
+            PremiumComingSoonServices()
+        }
+
         // SK Reels Showcase Banner
         item {
             Spacer(modifier = Modifier.height(18.dp))
@@ -345,20 +351,6 @@ fun HomeScreen(
             )
         }
 
-        // 5. Dedicated "Buy & Sell Old Mobiles" Section
-        item {
-            Spacer(modifier = Modifier.height(24.dp))
-            OldMobilesBannerSection(
-                onBuyOld = { onNavigate(AppScreen.OLD_PHONE_BUY) },
-                onSellOld = { onNavigate(AppScreen.SELL_OLD_PHONE) }
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            ExchangeComingSoonBanner(
-                onClick = { showExchangeComingSoonDialog = true },
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-        }
-
         // 7. Why Choose SK Mobile Section
         item {
             Spacer(modifier = Modifier.height(24.dp))
@@ -410,15 +402,57 @@ fun HomeScreen(
 }
 
 @Composable
+private fun PremiumComingSoonServices() {
+    val services = listOf(
+        Triple(Icons.Default.Smartphone, "New Mobile", GoldPrimary),
+        Triple(Icons.Default.SwapHoriz, "Old Mobile Exchange", ShopSuccessGreen),
+        Triple(Icons.Default.PhoneAndroid, "Old Mobile Selling", LightBlueAccentOnDark)
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            .testTag("home_phone_coming_soon"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        services.forEach { (icon, label, accent) ->
+            Surface(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(16.dp),
+                color = BlackSurface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.55f))
+            ) {
+                Column(
+                    modifier = Modifier.background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.12f), BlackSurface)))
+                        .padding(horizontal = 5.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text(label, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                        textAlign = TextAlign.Center, modifier = Modifier.height(34.dp))
+                    Surface(color = BlackSurfaceSecondary, shape = RoundedCornerShape(10.dp)) {
+                        Text("Coming Soon", color = GoldHighlight, fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HomeCompactProductCard(product: Product, onOpen: () -> Unit, onCart: () -> Unit, onBuy: () -> Unit) {
     Card(
-        modifier = Modifier.width(156.dp).clickable(onClick = onOpen),
-        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.width(164.dp).clickable(onClick = onOpen),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = BlackSurface),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BlackBorder)
+        border = androidx.compose.foundation.BorderStroke(1.dp, GoldBorder.copy(alpha = 0.55f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
     ) {
-        Column(Modifier.padding(8.dp)) {
-            ProductVisualBox(product, Modifier.fillMaxWidth().height(112.dp))
+        Column(Modifier.padding(9.dp)) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(BlackSurfaceSecondary, GoldPrimary.copy(alpha = 0.10f))))) {
+                ProductVisualBox(product, Modifier.fillMaxWidth().height(124.dp))
+            }
             Spacer(Modifier.height(6.dp))
             Text(product.name, fontSize = 12.sp, color = TextMain, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp, modifier = Modifier.height(32.dp))
