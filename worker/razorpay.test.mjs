@@ -58,3 +58,13 @@ test("Workers-compatible redirect handling never follows redirect or retries ord
  }),/redirect rejected/);
  assert.equal(calls,1);
 });
+
+import {listOrderPayments} from "./razorpay.js";
+test("payment lookup distinguishes no attempts from incomplete responses and uncaptured payments",async()=>{
+ const list=data=>listOrderPayments(env,session.gatewayOrderId,mock(data));
+ assert.deepEqual(await list({count:0,items:[]}),[]);
+ const attempt={...payment,status:"authorized",captured:false};
+ assert.deepEqual(await list({count:1,items:[attempt]}),[attempt]);
+ for(const bad of [{count:1,items:[]},{items:[]},{count:1,items:[{...attempt,order_id:"order_Other"}]}])
+  await assert.rejects(list(bad),/Invalid gateway payments response/);
+});

@@ -120,7 +120,7 @@ if(!globalThis.crypto)Object.defineProperty(globalThis,"crypto",{value:webcrypto
 const webhookEnv={...env,RAZORPAY_WEBHOOK_SECRET:"separate-dummy-webhook-secret"};
 const raw=new TextEncoder().encode(JSON.stringify({event:"payment.captured",payload:{payment:{entity:{id:"pay_Test123",order_id:"order_Test123"}}}}));
 const sign=bytes=>createHmac("sha256",webhookEnv.RAZORPAY_WEBHOOK_SECRET).update(bytes).digest("hex");
-const deps={lookup:async()=>({id:"order_Test123",receipt:input.sessionId,amount:20000,currency:"INR"}),verify:verified,list:async()=>["pay_Test123"]};
+const deps={lookup:async()=>({id:"order_Test123",receipt:input.sessionId,amount:20000,currency:"INR"}),verify:verified,list:async()=>[{id:"pay_Test123",status:"captured",captured:true}]};
 test("webhook rejects forged or modified raw body before lookup",async()=>{
  const db=fakeDb();await startPaymentSession(db,env,"u",input,gateway);
  await assert.rejects(handleTestWebhook(db,webhookEnv,raw,"0".repeat(64),{lookup:never}),/Invalid webhook signature/);
@@ -291,4 +291,105 @@ test('public live checkout removes pilot cap for updated clients without trustin
  await recordCapturedPayment(db,publicEnv,'u',{sessionId:input.sessionId,paymentId:'pay_Test123'},verified);
  const result=await fulfillCapturedTestOrder(db,publicEnv,'u',input);
  assert.equal(db.data.get('orders/'+result.orderId).paidAmountPaise,20000);
+});
+
+const changedId="92345678-1234-4234-8234-123456789abc";
+const oldCart={...input,items:[{id:"p",quantity:1}],expectedAmountPaise:79900};
+const newCart={...input,sessionId:changedId,expectedAmountPaise:239800,
+ items:[{id:"melbon",quantity:1},{id:"oswal",quantity:1}]};
+const unused={id:"order_Test123",receipt:input.sessionId,amount:79900,amount_due:79900,
+ amount_paid:0,attempts:0,currency:"INR",status:"created"};
+const noAttempts={list:async()=>[],lookup:async()=>unused};
+async function oldCheckout(){
+ const db=fakeDb();
+ const product=db.data.get("products/p");
+ product.price=799;
+ db.data.set("products/melbon",{...product,price:1399});
+ db.data.set("products/oswal",{...product,price:999});
+ db.data.set("products/other",{...product});
+ await startPaymentSession(db,env,"u",oldCart,gateway);
+ return db;
+}
+const review=(db,cart,checks=noAttempts)=>recoverTestPayment(db,env,"u",input.sessionId,checks,cart);
+test("₹799 unused checkout is replaced by ₹1399 + ₹999 with a fresh receipt and no stale credentials",async()=>{
+ const db=await oldCheckout();
+ const result=await review(db,newCart);
+ assert.deepEqual(result,{sessionId:input.sessionId,status:"superseded",testMode:true,canStartNew:true});
+ assert.equal((await pendingPaymentSession(db,env,"u")).status,"none");
+ assert.equal(db.data.get("paymentSessions/"+input.sessionId).amountPaise,79900);
+ await assert.rejects(startPaymentSession(db,env,"u",oldCart,never),/reconciliation/);
+ const next=await startPaymentSession(db,env,"u",newCart,async(e,amountPaise,receipt)=>{
+  assert.equal(amountPaise,239800);assert.equal(receipt,changedId);
+  return {gatewayOrderId:"order_New",amountPaise,currency:"INR"};
+ });
+ assert.equal(next.amountPaise,239800);assert.equal(next.gatewayOrderId,"order_New");
+ assert.deepEqual((await review(db,oldCart)),{sessionId:input.sessionId,status:"superseded",testMode:true});
+ assert.equal((await pendingPaymentSession(db,env,"u")).sessionId,changedId);
+ assert.equal(db.data.get("products/p").stock,5);
+});
+test("only a matching fresh quote can resume the original payment, including after a device change",async()=>{
+ const db=await oldCheckout();
+ const result=await review(db,oldCart);
+ assert.equal(result.checkoutMatched,true);assert.equal(result.status,"ready");
+ assert.equal(result.gatewayOrderId,unused.id);assert.equal(result.amountPaise,79900);
+ assert.equal((await pendingPaymentSession(db,env,"u")).sessionId,input.sessionId);
+ for(const diff of [{items:[{id:"other",quantity:1}]},{address:"Different address"},
+  {items:[{id:"p",quantity:1,color:"red"}]},{deliveryMethod:"Pickup"}]){
+  const other=await oldCheckout(),change={...oldCart,...diff};
+  await assert.rejects(startPaymentSession(other,env,"u",change,never),/changed/);
+  const outcome=await review(other,change);
+  assert.equal(outcome.status,"superseded");assert.equal(outcome.gatewayOrderId,undefined);
+ }
+});
+test("stale total, invalid coupon, unavailable item or ownership change retains the old lock",async()=>{
+ const db=await oldCheckout();
+ await assert.rejects(review(db,{...newCart,expectedAmountPaise:79900}),/total changed/);
+ await assert.rejects(review(db,{...oldCart,couponCode:"EXPIRED"}),/Coupon/);
+ await assert.rejects(review(db,{...newCart,items:[{id:"unknown",quantity:1}]}),/unavailable/);
+ await assert.rejects(recoverTestPayment(db,env,"other",input.sessionId,{list:never},newCart),/unavailable/);
+ assert.equal((await pendingPaymentSession(db,env,"u")).sessionId,input.sessionId);
+ await assert.rejects(startPaymentSession(db,env,"u",newCart,never),/reconciliation/);
+});
+test("uncertain, authorized, failed or partially paid attempts never release or reopen checkout",async()=>{
+ const db=await oldCheckout();
+ for(const status of ["created","authorized","failed","refunded","unknown"]){
+  const result=await review(db,newCart,{list:async()=>[{status,captured:false}],lookup:never});
+  assert.equal(result.status,"payment_pending");assert.equal(result.clientKeyId,undefined);
+ }
+ for(const change of [{status:"attempted"},{status:"paid"},{attempts:1},{attempts:undefined},{amount_paid:1},{amount_due:0}]){
+  const result=await review(db,newCart,{...noAttempts,lookup:async()=>({...unused,...change})});
+  assert.equal(result.status,"payment_pending");assert.equal(result.canStartNew,undefined);
+ }
+ for(const change of [{id:"order_other"},{receipt:changedId},{amount:99900},{currency:"USD"}])
+  await assert.rejects(review(db,newCart,{...noAttempts,lookup:async()=>({...unused,...change})}),/mismatch/);
+ await assert.rejects(review(db,newCart,{...noAttempts,lookup:async()=>{throw new Error("timeout")}}),/timeout/);
+ assert.equal((await pendingPaymentSession(db,env,"u")).sessionId,input.sessionId);
+});
+test("capture before or during checkout review stops replacement",async()=>{
+ const db=await oldCheckout();
+ const checked=await review(db,newCart,{...deps,lookup:never});
+ assert.equal(checked.status,"fulfilled");assert.equal(checked.canStartNew,undefined);
+ assert.equal(db.data.get("orders/"+checked.orderId).total,799);
+ const racing=await oldCheckout();
+ await assert.rejects(review(racing,newCart,{...noAttempts,lookup:async()=>{
+  await recordCapturedPayment(racing,env,"u",{sessionId:input.sessionId,paymentId:"pay_original"},verified);
+  return unused;
+ }}),/Session changed/);
+ assert.equal((await pendingPaymentSession(racing,env,"u")).status,"captured_pending_fulfillment");
+ await assert.rejects(startPaymentSession(racing,env,"u",newCart,never),/reconciliation/);
+});
+test("simultaneous cart changes cannot retire the same checkout twice",async()=>{
+ const db=await oldCheckout();
+ const results=await Promise.allSettled([review(db,newCart),review(db,newCart)]);
+ assert.equal(results.filter(r=>r.value?.canStartNew).length,1);
+});
+test("late signed capture stays attached to the original ₹799 receipt exactly once",async()=>{
+ const db=await oldCheckout();
+ await review(db,newCart);
+ await startPaymentSession(db,env,"u",newCart,async(e,amountPaise)=>({gatewayOrderId:"order_New",amountPaise,currency:"INR"}));
+ const send=()=>handleTestWebhook(db,webhookEnv,raw,sign(raw),{lookup:async()=>({...unused,status:"paid"}),verify:verified});
+ const result=await send();assert.equal(result.status,"fulfilled");assert.deepEqual(await send(),result);
+ assert.equal(db.data.get("orders/"+result.orderId).total,799);
+ assert.equal(db.data.get("products/p").stock,4);assert.equal(db.data.get("products/melbon").stock,5);
+ assert.equal((await pendingPaymentSession(db,env,"u")).sessionId,changedId);
 });

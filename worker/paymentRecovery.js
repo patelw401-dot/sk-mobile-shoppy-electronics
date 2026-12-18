@@ -1,6 +1,6 @@
 import {unpack,fields} from "./firestore.js";
-import {isTestPayment,assertRazorpayTestConfig,fetchCapturedTestPayment,fetchTestOrderForRecovery,listCapturedTestPayments,findGatewayOrderByReceipt} from "./razorpay.js";
-import {recordCapturedPayment,fulfillCapturedTestOrder} from "./paymentSessions.js";
+import {isTestPayment,assertRazorpayTestConfig,fetchCapturedTestPayment,fetchTestOrderForRecovery,listOrderPayments,findGatewayOrderByReceipt} from "./razorpay.js";
+import {recordCapturedPayment,fulfillCapturedTestOrder,reviewUnusedCheckout} from "./paymentSessions.js";
 
 const validSession=id=>typeof id==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id);
 async function readSession(db,id){
@@ -14,7 +14,7 @@ export async function verifyWebhookSignature(env,raw,signature){
  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.RAZORPAY_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
  return crypto.subtle.verify("HMAC",key,Uint8Array.from(signature.match(/../g),v=>parseInt(v,16)),raw);
 }
-export async function recoverTestPayment(db,env,uid,id,deps={}){
+export async function recoverTestPayment(db,env,uid,id,deps={},checkout){
  assertRazorpayTestConfig(env);
  if(!validSession(id)||typeof uid!=="string"||! /^[\w-]{1,128}$/.test(uid))throw new Error("Invalid checkout ID");
  let s=await db.transaction(async get=>{
@@ -61,11 +61,20 @@ export async function recoverTestPayment(db,env,uid,id,deps={}){
   });
   if(s.status==="fulfilled"||s.status==="captured_pending_fulfillment")return fulfillCapturedTestOrder(db,env,uid,{sessionId:id});
  }
- if(s.status!=="ready")throw new Error("Payment session not ready");
- const list=deps.list||listCapturedTestPayments,verify=deps.verify||fetchCapturedTestPayment;
- const ids=await list(env,s.gatewayOrderId);
+ if(!["ready","superseded"].includes(s.status))throw new Error("Payment session not ready");
+ const list=deps.list||listOrderPayments,verify=deps.verify||fetchCapturedTestPayment;
+ const attempts=await list(env,s.gatewayOrderId);
+ const ids=attempts.filter(p=>p.status==="captured"&&p.captured===true).map(p=>p.id);
  if(!ids.length){
+  const state={sessionId:id,testMode:isTestPayment(env)};
+  if(attempts.length)return {...state,status:"payment_pending"};
+  if(s.status==="superseded")return {...state,status:"superseded"};
   const canResume=isTestPayment(env)||env.ENABLE_RAZORPAY_LIVE_CHECKOUT==="true";
+  if(checkout!==undefined){
+   if(!canResume||s.id!==id||!checkout||!Array.isArray(checkout.items))throw new Error("Invalid checkout");
+   const order=await (deps.lookup||fetchTestOrderForRecovery)(env,s.gatewayOrderId);
+   return reviewUnusedCheckout(db,env,uid,s,checkout,order);
+  }
   return {sessionId:id,status:"ready",testMode:isTestPayment(env),amountPaise:s.amountPaise,currency:"INR",items:(s.order?.items||[]).map(i=>({name:i.name,quantity:i.quantity})),...(canResume?{gatewayOrderId:s.gatewayOrderId,clientKeyId:env.RAZORPAY_KEY_ID}:{})};
  }
  if(ids.length!==1)throw new Error("Multiple captured payments require reconciliation");
