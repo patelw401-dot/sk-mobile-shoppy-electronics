@@ -84,7 +84,7 @@ fun CheckoutScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onPlaceOfferOrder: ((String, String, String, String, String, String, String, String, String, Int) -> Unit)? = null,
-    onTestPayment: ((org.json.JSONObject, Long) -> Unit)? = null,
+    onTestPayment: ((org.json.JSONObject, Long, () -> Boolean) -> Unit)? = null,
     customerUid: String? = null
 ) {
     val onlinePaymentLabel = if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Razorpay Online (TEST)" else "Razorpay Online"
@@ -132,6 +132,14 @@ fun CheckoutScreen(
 
     var selectedDeliveryOption by remember { mutableStateOf("Standard Free Delivery in Udgir") }
     var selectedPaymentMethod by remember { mutableStateOf("Cash on Delivery") }
+
+    // Invalidate an in-flight Pay Order if the customer edits or leaves this checkout.
+    val activeQuote = remember(owner, cartItems, payable, coupon, details(), selectedDeliveryOption, selectedPaymentMethod) {
+        mutableStateOf(true)
+    }
+    androidx.compose.runtime.DisposableEffect(activeQuote) {
+        onDispose { activeQuote.value = false }
+    }
 
     var nameError by remember { mutableStateOf(false) }
     var phoneError by remember { mutableStateOf(false) }
@@ -620,7 +628,7 @@ fun CheckoutScreen(
                                 cartItems.forEach { item -> items.put(org.json.JSONObject().put("id", item.product.id).put("quantity", item.quantity).put("color", item.selectedColor)) }
                                 val payload = org.json.JSONObject().put("customerName", name.trim()).put("phone", phone.trim()).put("address", address.trim()).put("city", city.trim()).put("state", state.trim()).put("pinCode", pinCode.trim()).put("deliveryMethod", selectedDeliveryOption).put("items", items).put("expectedAmountPaise", payable.toLong() * 100L)
                                 if (coupon.isNotBlank()) payload.put("couponCode", coupon.trim()).put("offerExpectedTotal", payable)
-                                onTestPayment?.invoke(payload, payable.toLong() * 100L)
+                                onTestPayment?.invoke(payload, payable.toLong() * 100L) { activeQuote.value }
                             } else if (coupon.isNotBlank() && couponDiscount > 0 && onPlaceOfferOrder != null) {
                                 onPlaceOfferOrder(name, phone, address, city, state, pinCode, selectedDeliveryOption, selectedPaymentMethod, coupon.trim(), payable)
                             } else if (coupon.isBlank()) onPlaceOrder(

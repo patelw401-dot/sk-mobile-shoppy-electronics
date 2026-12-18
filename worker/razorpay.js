@@ -86,11 +86,14 @@ export async function fetchTestOrderForRecovery(env,orderId,transport=fetch){
   if(order.id!==orderId||order.currency!=="INR"||!validAmount(order.amount)||typeof order.receipt!=="string")throw new Error("Invalid gateway order response");
   return order;
 }
-export async function listCapturedTestPayments(env,orderId,transport=fetch){
+export async function listOrderPayments(env,orderId,transport=fetch){
   if(!validId(orderId,"order"))throw new Error("Invalid gateway order");
   const result=await api(env,"orders/"+orderId+"/payments",undefined,transport);
-  if(!Array.isArray(result.items))throw new Error("Invalid gateway payments response");
-  return result.items.filter(p=>p.status==="captured"&&p.captured===true&&p.order_id===orderId&&validId(p.id,"pay")).map(p=>p.id);
+  if(!Array.isArray(result.items)||result.count!==result.items.length||
+     result.items.some(p=>p?.order_id!==orderId||!validId(p.id,"pay")))
+    throw new Error("Invalid gateway payments response");
+  // An uncaptured attempt can still be in flight. It is not an unused order.
+  return result.items;
 }
 
 function validateRefund(r,paymentId,amount,receipt){

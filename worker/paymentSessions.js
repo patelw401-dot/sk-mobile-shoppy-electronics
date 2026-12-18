@@ -35,13 +35,52 @@ async function quote(get,input,now){
  // Match current COD Worker delivery pricing (zero). Review before enabling online checkout.
  return {customerName,phone,address,pinCode:text(input.pinCode,12),city:text(input.city,100),state:text(input.state,100),deliveryMethod:text(input.deliveryMethod,140),notes:text(input.notes,800),items,subtotal,...offer,deliveryCharge:0};
 }
+function sameQuote(a,b){
+ const keys=["customerName","phone","address","pinCode","city","state","deliveryMethod","notes",
+  "subtotal","discount","deliveryCharge","total","couponCode","offerCampaignId"];
+ if(!a||keys.some(k=>a[k]!==b[k])||!Array.isArray(a.items)||a.items.length!==b.items.length)return false;
+ // Product display names and image URLs can change without changing the purchase.
+ const lines=q=>q.items.map(i=>JSON.stringify([i.id,i.quantity,i.color,i.price,i.subtotal])).sort();
+ const previous=lines(a);
+ return lines(b).every((line,index)=>line===previous[index]);
+}
+const closed=s=>["fulfilled","abandoned","superseded"].includes(s.status)||s.refundState==="processed";
+
+// Called only after recovery has checked for captures and found zero payment attempts.
+// The gateway lookup happens outside Firestore. Re-check ownership and state under the lock.
+export async function reviewUnusedCheckout(db,env,uid,session,input,gatewayOrder){
+ const id=sessionId(session.id);
+ const order=gatewayOrder;
+ if(session.receipt!==id||session.currency!=="INR"||order.id!==session.gatewayOrderId||
+    order.receipt!==id||order.currency!=="INR"||order.amount!==session.amountPaise)
+  throw new Error("Gateway session mismatch");
+ if(order.status!=="created"||order.attempts!==0||order.amount_paid!==0||order.amount_due!==session.amountPaise)
+  return {sessionId:id,status:"payment_pending",testMode:isTestPayment(env)};
+ return db.transaction(async get=>{
+  const lock=unpack(await get(lockCollection,lockId(uid,env)));
+  const s=owned(await get(collection,id),uid,env);
+  if(lock.sessionId!==id||lock.customerId!==uid||lock.testMode!==isTestPayment(env)||
+     s.id!==id||s.receipt!==id||s.status!=="ready"||s.gatewayOrderId!==order.id||
+     s.amountPaise!==order.amount||s.currency!==order.currency||s.order?.total*100!==s.amountPaise||
+     s.paymentId||s.capturedAt||s.refundState||await get("orders",(isTestPayment(env)?"TEST-RZP-":"RZP-")+id))
+   throw new Error("Session changed");
+  const now=Date.now(),current=await quote(get,input,now);
+  if(input.expectedAmountPaise!==current.total*100)throw new Error("Checkout total changed");
+  if(sameQuote(s.order,current))
+   return {writes:[],result:{...clientSession(s,env),checkoutMatched:true}};
+  // Retire only the app checkout. Keep the original receipt, quote and gateway ID
+  // for any late verified capture. Never hand its payment options to the new cart.
+  return {writes:[patch(db,id,{status:"superseded",updatedAt:now})],
+   result:{sessionId:id,status:"superseded",canStartNew:true,testMode:isTestPayment(env)}};
+ });
+}
 export async function pendingPaymentSession(db,env,uid){
  assertRazorpayTestConfig(env);requireId(uid);
  return db.transaction(async get=>{
   const lock=unpack(await get(lockCollection,lockId(uid,env)));
   if(!lock.sessionId)return {writes:[],result:{sessionId:"",status:"none",testMode:isTestPayment(env)}};
   const s=owned(await get(collection,sessionId(lock.sessionId)),uid,env);
-  const terminal=s.status==="fulfilled"||s.status==="abandoned"||s.refundState==="processed";
+  const terminal=closed(s);
   return {writes:[],result:{sessionId:terminal?"":s.id,status:terminal?"none":s.status,testMode:isTestPayment(env)}};
  });
 }
@@ -50,9 +89,18 @@ export async function startPaymentSession(db,env,uid,input,gateway=createTestGat
  const id=sessionId(input.sessionId);
  const claimed=await db.transaction(async get=>{
   const existing=await get(collection,id);
-  if(existing){const s=owned(existing,uid,env);return {writes:[],result:{fresh:false,s}}}
+  if(existing){
+   const s=owned(existing,uid,env);
+   if(s.status==="ready"){
+    const current=await quote(get,input,Date.now());
+    if(!sameQuote(s.order,current)||current.total*100!==s.amountPaise||
+       (input.expectedAmountPaise!==undefined&&input.expectedAmountPaise!==s.amountPaise))
+     throw new Error("Checkout total changed");
+   }
+   return {writes:[],result:{fresh:false,s}};
+  }
   const lock=unpack(await get(lockCollection,lockId(uid,env)));
-  if(lock.sessionId){const prior=owned(await get(collection,sessionId(lock.sessionId)),uid,env);if(prior.status!=="fulfilled"&&prior.status!=="abandoned"&&prior.refundState!=="processed")throw new Error("Existing payment requires reconciliation");}
+  if(lock.sessionId){const prior=owned(await get(collection,sessionId(lock.sessionId)),uid,env);if(!closed(prior))throw new Error("Existing payment requires reconciliation");}
   const now=Date.now(),order=await quote(get,input,now);
   if(input.expectedAmountPaise!==undefined&&(!Number.isSafeInteger(input.expectedAmountPaise)||input.expectedAmountPaise!==order.total*100))throw new Error("Checkout total changed");
   if(!isTestPayment(env) && env.ENABLE_RAZORPAY_LIVE_CHECKOUT!=="true")throw new Error("Live checkout disabled");
@@ -83,14 +131,14 @@ export async function recordCapturedPayment(db,env,uid,input,verify=verifyTestGa
   if(s.paymentId!==input.paymentId)throw new Error("Payment already recorded");
   return {sessionId:id,status:s.status,testMode:isTestPayment(env)};
  }
- if(s.status!=="ready")throw new Error("Payment session not ready");
+ if(!["ready","superseded"].includes(s.status))throw new Error("Payment session not ready");
  const confirmed=await verify(env,s,input.paymentId,input.signature);
  if(confirmed.status!=="captured"||confirmed.gatewayOrderId!==s.gatewayOrderId||confirmed.amountPaise!==s.amountPaise||confirmed.currency!=="INR"||confirmed.paymentId!==input.paymentId||!/^pay_[A-Za-z0-9]+$/.test(confirmed.paymentId))throw new Error("Unexpected verified payment");
  return db.transaction(async get=>{
   const current=owned(await get(collection,id),uid,env);
   const payment=await get("paymentReceipts",confirmed.paymentId);
   if(["captured_pending_fulfillment","fulfilled"].includes(current.status)&&current.paymentId===confirmed.paymentId&&payment&&unpack(payment).sessionId===id)return {writes:[],result:{sessionId:id,status:current.status,testMode:isTestPayment(env)}};
-  if(current.status!=="ready"||current.gatewayOrderId!==confirmed.gatewayOrderId||current.amountPaise!==confirmed.amountPaise||payment)throw new Error("Payment state conflict");
+  if(!["ready","superseded"].includes(current.status)||current.gatewayOrderId!==confirmed.gatewayOrderId||current.amountPaise!==confirmed.amountPaise||payment)throw new Error("Payment state conflict");
   const now=Date.now(),status="captured_pending_fulfillment";
   return {writes:[patch(db,id,{status,paymentId:confirmed.paymentId,capturedAt:now,updatedAt:now}),{update:{name:db.name("paymentReceipts",confirmed.paymentId),fields:fields({sessionId:id,customerId:uid,gatewayOrderId:current.gatewayOrderId,amountPaise:current.amountPaise,currency:"INR",testMode:isTestPayment(env),capturedAt:now})},currentDocument:{exists:false}}],result:{sessionId:id,status,testMode:isTestPayment(env)}};
  });

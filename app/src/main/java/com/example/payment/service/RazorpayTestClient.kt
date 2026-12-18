@@ -38,9 +38,12 @@ class RazorpayTestClient(context: Context) {
     }
     fun pendingId(): String? = prefs.getString(uid(), null)
     private fun quoteFingerprint(payload: JSONObject): String = java.security.MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
-    fun matchesPendingQuote(id: String, payload: JSONObject): Boolean {
+    // Bind a server-matched checkout even after app data was cleared or the device changed.
+    fun rememberMatchedQuote(id: String, payload: JSONObject) {
         val user = uid()
-        return prefs.getString(user, null) == id && prefs.getString(user + "_quote", null) == quoteFingerprint(payload)
+        check(prefs.getString(user, null) == id)
+        check(prefs.edit().putString(user + "_quote", quoteFingerprint(payload))
+            .putString(user + "_items", payload.getJSONArray("items").toString()).commit())
     }
     fun sessionFor(payload: JSONObject): String {
         val user = uid()
@@ -99,10 +102,11 @@ class RazorpayTestClient(context: Context) {
         return saved == current.toString()
     }
 
-    fun clearFulfilled(id: String, result: JSONObject) {
-        check(result.has("testMode") && result.optBoolean("testMode") == testMode && result.optString("sessionId") == id && result.optString("status") in listOf("fulfilled", "refund_processed", "abandoned"))
+    fun clearClosedSession(id: String, result: JSONObject) {
+        check(result.get("testMode") == testMode && result.optString("sessionId") == id &&
+            result.optString("status") in listOf("fulfilled", "refund_processed", "abandoned", "superseded"))
         val user = uid()
         check(prefs.getString(user, null) == id)
-        check(prefs.edit().remove(user).remove(user + "_quote").commit())
+        check(prefs.edit().remove(user).remove(user + "_quote").remove(user + "_items").commit())
     }
 }

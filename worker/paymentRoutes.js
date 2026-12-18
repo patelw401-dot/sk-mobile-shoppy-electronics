@@ -101,7 +101,10 @@ export async function paymentRoute(request,env,reply,deps={}){
   else if(path.endsWith("/pending"))data=await pendingPaymentSession(db,env,claims.sub);
   else if(path.endsWith("/start"))data=await startPaymentSession(db,env,claims.sub,input);
   else if(path.endsWith("/verify")){await recordCapturedPayment(db,env,claims.sub,input);data=await fulfillCapturedTestOrder(db,env,claims.sub,input);}
-  else if(path.endsWith("/recover"))data=await recoverTestPayment(db,env,claims.sub,input.sessionId);
+  else if(path.endsWith("/recover")){
+   if(input.checkout!==undefined&&isStoreOwner(claims))return reply({error:"Admin accounts cannot place customer orders"},403);
+   data=await recoverTestPayment(db,env,claims.sub,input.sessionId,{},input.checkout);
+  }
   else if(path.endsWith("/refund"))data=await requestTestRefund(db,env,claims,input.sessionId);
   else if(path.endsWith("/refund-status"))data=await recoverTestRefund(db,env,claims,input.sessionId);
   else return reply({error:"Not found"},404);

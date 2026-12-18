@@ -17,6 +17,8 @@ import com.razorpay.Checkout
 import com.razorpay.PaymentData
 import com.razorpay.PaymentResultWithDataListener
 import com.example.payment.service.RazorpayTestClient
+import com.example.payment.service.CheckoutAction
+import com.example.payment.service.recoveredCheckoutAction
 import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import androidx.activity.ComponentActivity
@@ -120,20 +122,21 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                 val state = paymentShopViewModel.uiState.value
                 check(state.customerUid == owner)
                 val matches = testClient.matchesPaidCart(id, state.cartItems)
-                testClient.clearFulfilled(id, result)
+                testClient.clearClosedSession(id, result)
                 paymentShopViewModel.completeVerifiedOnlineOrder(owner, matches)
                 testNotice("Payment verified", "Order " + orderId + " created. " +
                     if (matches || state.cartItems.isEmpty()) "View My Orders." else "View My Orders. Your changed or unrecognized cart was retained; review it before ordering again.")
             }
-            "abandoned" -> {
-                testClient.clearFulfilled(id, result)
+            "abandoned", "superseded" -> {
+                testClient.clearClosedSession(id, result)
                 testNotice("Unused checkout closed", "You can start a new order safely.")
             }
             "refund_processed" -> {
-                testClient.clearFulfilled(id, result)
+                testClient.clearClosedSession(id, result)
                 testNotice("Refund processed", "Verify actual credit to the original payment method.")
             }
-            "ready" -> testNotice("No captured payment yet", "You can resume the same checkout with the original cart and details.")
+            "ready" -> testNotice("Payment not confirmed", "Return to your cart to review the current total. If money was deducted, do not pay again.")
+            "payment_pending" -> testNotice("Payment under review", "A payment attempt was found. Check My Orders and contact the shop before paying again.")
             "creating" -> testNotice("Payment session pending", "Do not start a new payment. Existing gateway session needs reconciliation.")
             else -> testNotice("Payment status: " + result.optString("status"), "Do not pay again. Recover the existing payment or contact the store owner.")
         }
@@ -157,36 +160,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
             .put("retry", JSONObject().put("enabled", false)))
     }
 
-    private fun handleRecoveredCheckout(id: String, result: JSONObject, expectedPaise: Long? = null, sameQuote: Boolean = false) {
-        check(result.has("testMode") && result.optBoolean("testMode") == testClient.testMode && result.optString("sessionId") == id)
-        if (result.optString("status") == "ready" && result.optString("clientKeyId").isNotBlank()) {
-            val owner = checkNotNull(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser).uid
-            val amount = result.getLong("amountPaise")
-            if (sameQuote && expectedPaise == amount) {
-                openExistingCheckout(owner, id, result, amount)
-                return
-            }
-            val items = result.optJSONArray("items")
-            val summary = (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it) }.joinToString(", ") { it.optString("name") + " × " + it.optInt("quantity") }
-            if (!isFinishing && !isDestroyed) {
-                AlertDialog.Builder(this@MainActivity).setTitle("Previous order payment")
-                    .setMessage("This is your previous order, not a new order.\n" + summary + "\nAmount: ₹" + String.format(java.util.Locale.US, "%.2f", amount / 100.0))
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Pay Order") { _, _ ->
-                        if (!testPaymentBusy) {
-                            testPaymentBusy = true
-                            try { openExistingCheckout(owner, id, result, amount) }
-                            catch (e: Exception) {
-                                checkoutOwner = null; checkoutSession = null; testPaymentBusy = false
-                                testNotice("Checkout unavailable", "Recover the original session; do not create another payment.")
-                            }
-                        }
-                    }.show()
-            }
-        } else showTestResult(id, result)
-    }
-
-    fun startTestCheckout(payload: JSONObject, expectedPaise: Long) {
+    fun startTestCheckout(payload: JSONObject, expectedPaise: Long, isCurrent: () -> Boolean) {
         val buyer = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
         if (buyer?.email.equals("skmobileshoppyandelectronics@gmail.com", ignoreCase = true)) {
             testNotice("Checkout unavailable", "Admin accounts cannot place customer orders.")
@@ -198,21 +172,48 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
             try {
                 // Reconcile before starting any new order; never create a second gateway order.
                 val originalUser = checkNotNull(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser).uid
+                val submittedCart = paymentShopViewModel.uiState.value.cartItems
+                fun currentCheckout(): Boolean {
+                    val state = paymentShopViewModel.uiState.value
+                    return isCurrent() && state.currentScreen == AppScreen.CHECKOUT &&
+                        state.customerUid == originalUser && state.cartItems == submittedCart &&
+                        com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == originalUser
+                }
+                check(currentCheckout() && submittedCart.isNotEmpty() && payload.getLong("expectedAmountPaise") == expectedPaise)
                 val existing = testClient.discoverPending()
-                check(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == originalUser)
+                if (!currentCheckout()) return@launch
                 if (existing != null) {
                     check(testClient.pendingId() == existing)
-                    val recovered = testClient.call("recover", JSONObject().put("sessionId", existing))
+                    val recovered = testClient.call("recover", JSONObject().put("sessionId", existing).put("checkout", payload))
                     check(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == originalUser)
-                    handleRecoveredCheckout(existing, recovered, expectedPaise, testClient.matchesPendingQuote(existing, payload))
-                    return@launch
+                    check(recovered.get("testMode") == testClient.testMode && recovered.getString("sessionId") == existing)
+                    when (recoveredCheckoutAction(
+                        recovered.getString("status"), expectedPaise, recovered.optLong("amountPaise", -1L),
+                        recovered.optString("currency"), recovered.opt("checkoutMatched") == true,
+                        recovered.opt("canStartNew") == true, currentCheckout()
+                    )) {
+                        CheckoutAction.RESUME -> {
+                            testClient.rememberMatchedQuote(existing, payload)
+                            openExistingCheckout(originalUser, existing, recovered, expectedPaise)
+                            return@launch
+                        }
+                        CheckoutAction.BLOCK -> {
+                            testNotice("Checkout changed", "The previous payment does not match this checkout. No payment opened. Review your cart or contact the shop.")
+                            return@launch
+                        }
+                        CheckoutAction.SHOW_STATUS -> {
+                            showTestResult(existing, recovered)
+                            return@launch
+                        }
+                        CheckoutAction.START_NEW -> testClient.clearClosedSession(existing, recovered)
+                    }
                 }
                 val available = testClient.call("availability", JSONObject())
-                check(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == originalUser)
+                if (!currentCheckout()) return@launch
                 check(available.has("testMode") && available.optBoolean("testMode") == testClient.testMode && available.optBoolean("checkoutEnabled")) { "Online checkout is not enabled." }
                 check(testClient.testMode || available.optBoolean("publicCheckout") || expectedPaise <= 1000L) { "Live pilot limit ₹10." }
                 val id = testClient.sessionFor(payload)
-                val user = checkNotNull(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser).uid
+                val user = originalUser
                 val result = testClient.call("start", JSONObject(payload.toString()).put("sessionId", id).put("publicCheckoutVersion", 1))
                 check(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == user)
                 check(result.has("testMode") && result.optBoolean("testMode") == testClient.testMode && result.optString("sessionId") == id)
@@ -220,7 +221,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                     showTestResult(id, testClient.call("recover", JSONObject().put("sessionId", id)))
                     return@launch
                 }
-                openExistingCheckout(user, id, result, expectedPaise)
+                if (currentCheckout()) openExistingCheckout(user, id, result, expectedPaise)
                 return@launch
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -238,11 +239,13 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         testPaymentBusy = true
         lifecycleScope.launch {
             try {
+                val user = checkNotNull(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser).uid
                 val id = testClient.discoverPending()
                 if (id == null) testNotice("Payment recovery", "No pending checkout on this account.")
                 else {
                     val result = testClient.call("recover", JSONObject().put("sessionId", id))
-                    handleRecoveredCheckout(id, result)
+                    check(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == user)
+                    showTestResult(id, result)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { testNotice("Recovery incomplete", "Check connection and configuration. Do not create a second payment.") }
@@ -737,7 +740,7 @@ private fun SKMobileMainContent(
                             onSignInRequired = { shopViewModel.setLoginSheetVisible(true) },
                             isSubmitting = shopUiState.isSubmittingOrder || (context as? MainActivity)?.testPaymentBusy == true,
                             onTestPayment = if (BuildConfig.ORDER_API.isNotBlank() && context is MainActivity) {
-                                { payload, amount -> context.startTestCheckout(payload, amount) }
+                                { payload, amount, isCurrent -> context.startTestCheckout(payload, amount, isCurrent) }
                             } else null,
                             onPlaceOrder = { name, phone, address, city, state, pin, delivery, payment ->
                                 shopViewModel.placeOrder(name, phone, address, city, state, pin, delivery, payment)
