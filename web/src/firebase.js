@@ -822,6 +822,23 @@ async function callCustomerOrder(name, payload) {
     const result=await res.json();if(auth.currentUser?.uid!==user.uid||result.data?.cancelled!==true||result.data?.testMode!==test)throw new Error('Cancellation confirmation unavailable.');return result;
   }
   if (staging) return sendStagingOrder(name, payload, auth);
+  // Use the same server-side switch checks as Android. Never retry order creation
+  // through a second backend on a blocked or ambiguous response.
+  if (name === 'createStoreOrder' || name === 'createOfferOrder') {
+    const user = auth.currentUser;
+    if (!user || auth.app.options.projectId !== 'gen-lang-client-0232823199') throw new Error('Sign in to the store first.');
+    const path = name === 'createOfferOrder' ? '/orders/offer' : '/orders';
+    const res = await fetch('https://sk-mobile-production.patelw401.workers.dev' + path, {
+      method: 'POST', redirect: 'error',
+      headers: {Authorization: 'Bearer ' + await user.getIdToken(), 'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const body = await res.json();
+    if (!res.ok || !body?.data || auth.currentUser?.uid !== user.uid) {
+      throw new Error(body?.error || 'Order not confirmed. Check My Orders before retrying.');
+    }
+    return body;
+  }
   return httpsCallable(orderFunctions, name)(payload);
 }
 

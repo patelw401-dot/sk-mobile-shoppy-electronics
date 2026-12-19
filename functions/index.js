@@ -56,6 +56,13 @@ async function createOrder(request) {
       return existing.data();
     }
 
+    let settings = await transaction.get(db.collection('settings').doc('shop_info'));
+    if (!settings.exists) settings = await transaction.get(db.collection('settings').doc('store_config'));
+    const enabled = value => value === undefined || value === true || value === 'true' || value === 1;
+    if (!enabled(settings.get('codEnabled')) ||
+        (input.paymentMethod === 'UPI / QR Code on Delivery' && !enabled(settings.get('upiEnabled')))) {
+      throw new HttpsError('failed-precondition', 'This delivery payment method is turned off.');
+    }
     const products = new Map();
     for (const [id, quantity] of quantities) {
       const product = await transaction.get(db.collection('products').doc(id));

@@ -1,6 +1,7 @@
 import {orderNotification} from "./orders.js";
 import {fields,unpack} from "./firestore.js";
 import {priceOffer} from "./offerPricing.js";
+import {paymentMethods,onlineDisabled} from "./paymentMethods.js";
 import {isTestPayment,assertRazorpayTestConfig,createTestGatewayOrder,verifyTestGatewayPayment} from "./razorpay.js";
 
 // Internal staging-only functions. No public checkout until fulfillment/reconciliation is implemented.
@@ -48,7 +49,7 @@ const closed=s=>["fulfilled","abandoned","superseded"].includes(s.status)||s.ref
 
 // Called only after recovery has checked for captures and found zero payment attempts.
 // The gateway lookup happens outside Firestore. Re-check ownership and state under the lock.
-export async function reviewUnusedCheckout(db,env,uid,session,input,gatewayOrder){
+export async function reviewUnusedCheckout(db,env,uid,session,input,gatewayOrder,releaseForCod=false){
  const id=sessionId(session.id);
  const order=gatewayOrder;
  if(session.receipt!==id||session.currency!=="INR"||order.id!==session.gatewayOrderId||
@@ -57,6 +58,9 @@ export async function reviewUnusedCheckout(db,env,uid,session,input,gatewayOrder
  if(order.status!=="created"||order.attempts!==0||order.amount_paid!==0||order.amount_due!==session.amountPaise)
   return {sessionId:id,status:"payment_pending",testMode:isTestPayment(env)};
  return db.transaction(async get=>{
+  const methods=await paymentMethods(get);
+  if(releaseForCod && (methods.online || !methods.cod))throw new Error("Session changed");
+  if(!releaseForCod && !methods.online)return {writes:[],result:onlineDisabled(id,isTestPayment(env))};
   const lock=unpack(await get(lockCollection,lockId(uid,env)));
   const s=owned(await get(collection,id),uid,env);
   if(lock.sessionId!==id||lock.customerId!==uid||lock.testMode!==isTestPayment(env)||
@@ -64,6 +68,11 @@ export async function reviewUnusedCheckout(db,env,uid,session,input,gatewayOrder
      s.amountPaise!==order.amount||s.currency!==order.currency||s.order?.total*100!==s.amountPaise||
      s.paymentId||s.capturedAt||s.refundState||await get("orders",(isTestPayment(env)?"TEST-RZP-":"RZP-")+id))
    throw new Error("Session changed");
+  if(releaseForCod){
+   // A customer can close an unused checkout to pay on delivery while online payments are paused.
+   return {writes:[patch(db,id,{status:"superseded",updatedAt:Date.now()})],
+    result:{sessionId:id,status:"superseded",testMode:isTestPayment(env)}};
+  }
   const now=Date.now(),current=await quote(get,input,now);
   if(input.expectedAmountPaise!==current.total*100)throw new Error("Checkout total changed");
   if(sameQuote(s.order,current))
@@ -88,6 +97,7 @@ export async function startPaymentSession(db,env,uid,input,gateway=createTestGat
  assertRazorpayTestConfig(env);requireId(uid);
  const id=sessionId(input.sessionId);
  const claimed=await db.transaction(async get=>{
+  if(!(await paymentMethods(get)).online)throw new Error("Online payment disabled");
   const existing=await get(collection,id);
   if(existing){
    const s=owned(existing,uid,env);
@@ -120,7 +130,10 @@ export async function startPaymentSession(db,env,uid,input,gateway=createTestGat
   const s=owned(await get(collection,id),uid,env);
   if(s.status!=="creating")throw new Error("Payment session state changed");
   const changes={gatewayOrderId:order.gatewayOrderId,status:"ready",updatedAt:Date.now()};
-  return {writes:[patch(db,id,changes)],result:clientSession({...s,...changes},env)};
+  // If the store paused payments while the gateway was responding, retain the
+  // receipt for reconciliation but withhold the SDK credentials.
+  const enabled=(await paymentMethods(get)).online;
+  return {writes:[patch(db,id,changes)],result:enabled?clientSession({...s,...changes},env):onlineDisabled(id,isTestPayment(env))};
  });
 }
 export async function recordCapturedPayment(db,env,uid,input,verify=verifyTestGatewayPayment){

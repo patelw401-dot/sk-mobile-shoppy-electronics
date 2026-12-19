@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                 testNotice("Refund processed", "Verify actual credit to the original payment method.")
             }
             "ready" -> testNotice("Payment not confirmed", "Return to your cart to review the current total. If money was deducted, do not pay again.")
+            "online_disabled" -> testNotice("Online payment paused", "Check My Orders if you already paid. Do not pay twice.")
             "payment_pending" -> testNotice("Payment under review", "A payment attempt was found. Check My Orders and contact the shop before paying again.")
             "creating" -> testNotice("Payment session pending", "Do not start a new payment. Existing gateway session needs reconciliation.")
             else -> testNotice("Payment status: " + result.optString("status"), "Do not pay again. Recover the existing payment or contact the store owner.")
@@ -175,7 +176,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                 val submittedCart = paymentShopViewModel.uiState.value.cartItems
                 fun currentCheckout(): Boolean {
                     val state = paymentShopViewModel.uiState.value
-                    return isCurrent() && state.currentScreen == AppScreen.CHECKOUT &&
+                    return isCurrent() && state.shopInfo.onlinePaymentEnabled && state.currentScreen == AppScreen.CHECKOUT &&
                         state.customerUid == originalUser && state.cartItems == submittedCart &&
                         com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == originalUser
                 }

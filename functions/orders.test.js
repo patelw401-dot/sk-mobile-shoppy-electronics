@@ -71,3 +71,24 @@ test('coupon calculation uses eligible catalog subtotal and rejects expired or c
   assert.throws(()=>priceOffer([b,b],input,items,500,150));
   assert.throws(()=>priceOffer([b],input,[{id:'q',subtotal:500}],500,150));
 });
+
+test('admin disabling COD also disables QR without changing stock', async () => {
+  const settings = db.collection('settings').doc('shop_info');
+  const product = db.collection('products').doc(randomUUID());
+  const before = await settings.get();
+  await product.set({ name: 'Test cable', price: 99, stock: 2, inStock: true });
+  try {
+    await settings.set({ codEnabled: false, upiEnabled: true, onlinePaymentEnabled: true });
+    for (const paymentMethod of ['Cash on Delivery', 'UPI / QR Code on Delivery']) {
+      await assert.rejects(createStoreOrder.run({ auth: { uid: randomUUID(), token: {} }, data: {
+        orderId: randomUUID(), customerName: 'Test', phone: '9999999999', address: 'Udgir',
+        paymentMethod, items: [{ id: product.id, quantity: 1 }]
+      }}), /turned off/);
+    }
+    assert.equal((await product.get()).get('stock'), 2);
+  } finally {
+    if (before.exists) await settings.set(before.data());
+    else await settings.delete();
+    await product.delete();
+  }
+});

@@ -941,6 +941,10 @@ class ShopViewModel(
         if (currentUiState.isSubmittingOrder || currentUiState.cartItems.isEmpty()) return
         if (currentUiState.cartItems.any { phoneComingSoon(it.product) }) { showToast("Phone sales — Coming Soon. Remove phones from cart."); return }
         if (paymentMethod != "Cash on Delivery") return
+        if (!currentUiState.shopInfo.codEnabled) {
+            showToast("Cash on Delivery is currently unavailable.")
+            return
+        }
 
         _uiState.update { it.copy(isSubmittingOrder = true) }
         val proposedId = "SKM-ORD-${java.util.UUID.randomUUID()}"
