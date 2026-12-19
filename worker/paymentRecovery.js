@@ -1,4 +1,5 @@
 import {unpack,fields} from "./firestore.js";
+import {onlineEnabled,onlineDisabled} from "./paymentMethods.js";
 import {isTestPayment,assertRazorpayTestConfig,fetchCapturedTestPayment,fetchTestOrderForRecovery,listOrderPayments,findGatewayOrderByReceipt} from "./razorpay.js";
 import {recordCapturedPayment,fulfillCapturedTestOrder,reviewUnusedCheckout} from "./paymentSessions.js";
 
@@ -14,7 +15,7 @@ export async function verifyWebhookSignature(env,raw,signature){
  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.RAZORPAY_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
  return crypto.subtle.verify("HMAC",key,Uint8Array.from(signature.match(/../g),v=>parseInt(v,16)),raw);
 }
-export async function recoverTestPayment(db,env,uid,id,deps={},checkout){
+export async function recoverTestPayment(db,env,uid,id,deps={},checkout,releaseForCod=false){
  assertRazorpayTestConfig(env);
  if(!validSession(id)||typeof uid!=="string"||! /^[\w-]{1,128}$/.test(uid))throw new Error("Invalid checkout ID");
  let s=await db.transaction(async get=>{
@@ -70,11 +71,17 @@ export async function recoverTestPayment(db,env,uid,id,deps={},checkout){
   if(attempts.length)return {...state,status:"payment_pending"};
   if(s.status==="superseded")return {...state,status:"superseded"};
   const canResume=isTestPayment(env)||env.ENABLE_RAZORPAY_LIVE_CHECKOUT==="true";
+  if(releaseForCod){
+   if(s.id!==id||checkout!==undefined)throw new Error("Invalid checkout");
+   const order=await (deps.lookup||fetchTestOrderForRecovery)(env,s.gatewayOrderId);
+   return reviewUnusedCheckout(db,env,uid,s,undefined,order,true);
+  }
   if(checkout!==undefined){
    if(!canResume||s.id!==id||!checkout||!Array.isArray(checkout.items))throw new Error("Invalid checkout");
    const order=await (deps.lookup||fetchTestOrderForRecovery)(env,s.gatewayOrderId);
    return reviewUnusedCheckout(db,env,uid,s,checkout,order);
   }
+  if(!await onlineEnabled(db))return onlineDisabled(id,isTestPayment(env));
   return {sessionId:id,status:"ready",testMode:isTestPayment(env),amountPaise:s.amountPaise,currency:"INR",items:(s.order?.items||[]).map(i=>({name:i.name,quantity:i.quantity})),...(canResume?{gatewayOrderId:s.gatewayOrderId,clientKeyId:env.RAZORPAY_KEY_ID}:{})};
  }
  if(ids.length!==1)throw new Error("Multiple captured payments require reconciliation");

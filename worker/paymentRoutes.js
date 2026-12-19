@@ -4,6 +4,7 @@ import {recoverTestPayment,handleTestWebhook,verifyWebhookSignature} from "./pay
 import {requestTestRefund,recoverTestRefund} from "./paymentRefunds.js";
 import {verifyFirebaseToken} from "./auth.js";
 import {firestore} from "./firestore.js";
+import {onlineEnabled} from "./paymentMethods.js";
 import {isStoreOwner,cancelOrder} from "./orders.js";
 export const paymentPaths=["/payments/test/start","/payments/test/verify","/payments/test/recover","/payments/test/refund","/payments/test/refund-status","/payments/test/webhook","/payments/live/start","/payments/live/verify","/payments/live/recover","/payments/live/refund","/payments/live/refund-status","/payments/live/webhook","/payments/test/availability","/payments/live/availability","/payments/live/pending","/payments/test/pending","/payments/live/cancel","/payments/test/cancel"];
 async function readLimited(request){
@@ -87,13 +88,16 @@ export async function paymentRoute(request,env,reply,deps={}){
  if(path.includes("/refund")&&!isStoreOwner(claims))return reply({error:"Verified store owner required"},403);
  // Staging and the live pilot remain allowlisted; public live checkout still requires Firebase authentication.
  if((isTestPayment(env)||env.ENABLE_RAZORPAY_PUBLIC_CHECKOUT!=="true")&&!path.includes("/refund")&&!(path.endsWith("/cancel")&&isStoreOwner(claims))&&!String((isTestPayment(env)?env.RAZORPAY_TEST_UIDS:env.RAZORPAY_LIVE_UIDS)||"").split(",").map(x=>x.trim()).filter(Boolean).includes(claims.sub))return reply({error:"Test customer not approved"},403);
- if(path.endsWith("/availability"))return reply({data:{testMode:isTestPayment(env),checkoutEnabled:isTestPayment(env)||env.ENABLE_RAZORPAY_LIVE_CHECKOUT==="true",publicCheckout:!isTestPayment(env)&&env.ENABLE_RAZORPAY_PUBLIC_CHECKOUT==="true"}});
  let input;try{input=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await readLimited(request)));if(!input||typeof input!=="object"||Array.isArray(input))throw new Error("Invalid input");}catch{return reply({error:"Invalid request body"},400);}
  let stage="open_db";
  try{
   const db=await openDb(env);let data;
   stage="operation";
-  if(path.endsWith("/cancel")){
+  if(path.endsWith("/availability")){
+   const checkoutEnabled=(isTestPayment(env)||env.ENABLE_RAZORPAY_LIVE_CHECKOUT==="true")&&await onlineEnabled(db);
+   data={testMode:isTestPayment(env),checkoutEnabled,publicCheckout:!isTestPayment(env)&&env.ENABLE_RAZORPAY_PUBLIC_CHECKOUT==="true"};
+  }
+  else if(path.endsWith("/cancel")){
    const prefix=isTestPayment(env)?"TEST-RZP-":"RZP-";
    if(typeof input.orderId!=="string"||!input.orderId.startsWith(prefix)||! /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(input.orderId.slice(prefix.length)))throw new Error("Invalid online order");
    data={...await cancelOrder(db,claims.sub,input,claims),testMode:isTestPayment(env)};
@@ -103,13 +107,14 @@ export async function paymentRoute(request,env,reply,deps={}){
   else if(path.endsWith("/verify")){await recordCapturedPayment(db,env,claims.sub,input);data=await fulfillCapturedTestOrder(db,env,claims.sub,input);}
   else if(path.endsWith("/recover")){
    if(input.checkout!==undefined&&isStoreOwner(claims))return reply({error:"Admin accounts cannot place customer orders"},403);
-   data=await recoverTestPayment(db,env,claims.sub,input.sessionId,{},input.checkout);
+   data=await recoverTestPayment(db,env,claims.sub,input.sessionId,{},input.checkout,input.releaseUnusedForCod===true);
   }
   else if(path.endsWith("/refund"))data=await requestTestRefund(db,env,claims,input.sessionId);
   else if(path.endsWith("/refund-status"))data=await recoverTestRefund(db,env,claims,input.sessionId);
   else return reply({error:"Not found"},404);
   return reply({data});
  }catch(error){
+  if(error.message==="Online payment disabled")return reply({error:"Online payment is turned off",code:"ONLINE_DISABLED"},403);
   const diagnostic=paymentDiagnostic(error);
   console.warn(JSON.stringify({event:"payment_operation_failed",operation:path.split("/").pop(),stage,...diagnostic,testMode:isTestPayment(env)}));
   if(diagnostic.category==="firestore_http" && diagnostic.upstreamStatus===429)

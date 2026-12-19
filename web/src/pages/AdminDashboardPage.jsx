@@ -1375,17 +1375,30 @@ export default function AdminDashboardPage({
                 onChange={(e) => setShopInfoForm((p) => ({ ...p, codEnabled: e.target.checked }))}
                 className="accent-[#D4AF37]"
               />
-              <span>Cash on Delivery</span>
+              <span>Cash on Delivery (COD)</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
-                checked={Boolean(shopInfoForm.upiEnabled)}
+                checked={Boolean(shopInfoForm.onlinePaymentEnabled)}
+                onChange={(e) => setShopInfoForm((p) => ({ ...p, onlinePaymentEnabled: e.target.checked }))}
+                className="accent-[#D4AF37]"
+              />
+              <span>Online Payment (Razorpay)</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(shopInfoForm.codEnabled && shopInfoForm.upiEnabled)}
+                disabled={!shopInfoForm.codEnabled}
                 onChange={(e) => setShopInfoForm((p) => ({ ...p, upiEnabled: e.target.checked }))}
                 className="accent-[#D4AF37]"
               />
-              <span>UPI Payments</span>
+              <span>UPI / QR at delivery</span>
             </label>
+            {!shopInfoForm.codEnabled && !shopInfoForm.onlinePaymentEnabled && (
+              <p role="status" className="w-full text-amber-300">Saving will pause all new orders in the app and on the website.</p>
+            )}
           </div>
         </form>
       )}

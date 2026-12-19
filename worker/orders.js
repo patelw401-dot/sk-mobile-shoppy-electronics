@@ -1,5 +1,6 @@
 import {fields,unpack,encode} from "./firestore.js";
 import {priceOffer} from "./offerPricing.js";
+import {paymentMethods} from "./paymentMethods.js";
 const id=v=>{if(typeof v!=="string"||! /^[\w.-]{1,128}$/.test(v)||v==="."||v==="..")throw new Error("Invalid identifier");return v};
 const text=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
 const patch=(name,data)=>({update:{name,fields:fields(data)},updateMask:{fieldPaths:Object.keys(data)},currentDocument:{exists:true}});
@@ -22,6 +23,9 @@ export async function createOrder(db,uid,input){
  return db.transaction(async get=>{
   const existing=await get("orders",orderId);
   if(existing){const o=unpack(existing);if(o.customerId!==uid)throw new Error("Order unavailable");return {writes:[],result:o}}
+  const methods=await paymentMethods(get);
+  if(!methods.cod||(input.paymentMethod==="UPI / QR Code on Delivery"&&!methods.deliveryQr))
+   throw new StatusError("This delivery payment method is turned off. Review the available options.");
   const products=new Map(),writes=[];
   for(const [key,q] of quantities){
    const doc=await get("products",key),p=unpack(doc);

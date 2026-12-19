@@ -301,7 +301,8 @@ fun AdminSettingsScreen(
                 colors = CardDefaults.cardColors(containerColor = Color.White)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(text = "Payment Gateways & Modes", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = LightTextPrimary)
+                    Text(text = "Payment Methods", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = LightTextPrimary)
+                    Text("Save to update checkout in the app and on the website.", fontSize = 12.sp, color = LightTextPrimary)
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
@@ -309,8 +310,8 @@ fun AdminSettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("UPI & QR Payments Enabled", fontSize = 13.sp, color = LightTextPrimary, modifier = Modifier.weight(1f))
-                        Switch(checked = upiEnabled, onCheckedChange = { upiEnabled = it })
+                        Text("Cash on Delivery (COD)", fontSize = 14.sp, color = LightTextPrimary, modifier = Modifier.weight(1f))
+                        Switch(checked = codEnabled, onCheckedChange = { codEnabled = it }, modifier = Modifier.testTag("cod_enabled"))
                     }
 
                     Row(
@@ -318,8 +319,8 @@ fun AdminSettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Cash on Delivery (COD) Enabled", fontSize = 13.sp, color = LightTextPrimary, modifier = Modifier.weight(1f))
-                        Switch(checked = codEnabled, onCheckedChange = { codEnabled = it })
+                        Text("Online Payment (Razorpay)", fontSize = 14.sp, color = LightTextPrimary, modifier = Modifier.weight(1f))
+                        Switch(checked = onlinePaymentEnabled, onCheckedChange = { onlinePaymentEnabled = it }, modifier = Modifier.testTag("online_enabled"))
                     }
 
                     Row(
@@ -327,8 +328,11 @@ fun AdminSettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Cards & Net Banking Enabled", fontSize = 13.sp, color = LightTextPrimary, modifier = Modifier.weight(1f))
-                        Switch(checked = onlinePaymentEnabled, onCheckedChange = { onlinePaymentEnabled = it })
+                        Text("Allow UPI / QR at delivery", fontSize = 13.sp, color = LightTextPrimary, modifier = Modifier.weight(1f))
+                        Switch(checked = codEnabled && upiEnabled, enabled = codEnabled, onCheckedChange = { upiEnabled = it })
+                    }
+                    if (!codEnabled && !onlinePaymentEnabled) {
+                        Text("Saving will pause all new orders. Existing orders are unaffected.", fontSize = 12.sp, color = ColorError)
                     }
                 }
             }

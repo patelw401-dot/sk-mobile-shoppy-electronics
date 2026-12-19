@@ -15,7 +15,9 @@ export default {
   // Production remains closed to browser traffic until the exact reviewed HTTPS origin is configured.
   let liveOrigin;
   try {const parsed=new URL(env.PRODUCTION_PAYMENT_WEB_ORIGIN||'');if(parsed.protocol==='https:'&&parsed.origin===env.PRODUCTION_PAYMENT_WEB_ORIGIN)liveOrigin=parsed.origin;}catch{}
-  const allowed=production?(browserPayment?liveOrigin:undefined):env.STAGING_WEB_ORIGIN;
+  const browserOrder=productionConfig&&env.ENABLE_PRODUCTION_ORDERS==="true"&&
+    (url.pathname==="/orders"||url.pathname==="/orders/offer");
+  const allowed=production?(browserPayment||browserOrder?liveOrigin:undefined):env.STAGING_WEB_ORIGIN;
   if(origin && origin!==allowed)return new Response(null,{status:403});
   if(origin){headers["Access-Control-Allow-Origin"]=origin;headers["Vary"]="Origin";}
   if(request.method==="OPTIONS"){
@@ -61,6 +63,7 @@ export default {
     const result=await operation(db,claims.sub,input,claims);
     return reply({data:result});
    }catch(error){
+    if(orderRoute && error instanceof StatusError)return reply({error:error.message},400);
     if(statusRoute){
      if(error instanceof StatusError || error.message==="Invalid identifier")return reply({error:error.message},400);
      if(error instanceof SyntaxError)return reply({error:"Invalid request body."},400);

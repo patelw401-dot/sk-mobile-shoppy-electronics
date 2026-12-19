@@ -131,7 +131,16 @@ fun CheckoutScreen(
     }
 
     var selectedDeliveryOption by remember { mutableStateOf("Standard Free Delivery in Udgir") }
-    var selectedPaymentMethod by remember { mutableStateOf("Cash on Delivery") }
+    val paymentMethods = buildList {
+        if (shopInfo.codEnabled) add(Triple("Cash on Delivery",
+            if (shopInfo.upiEnabled) "Pay cash or scan UPI QR at delivery" else "Pay cash at delivery",
+            Icons.Default.Money))
+        if (shopInfo.onlinePaymentEnabled && onTestPayment != null) add(Triple(onlinePaymentLabel,
+            if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Test checkout - no real money" else "Secure online payment",
+            Icons.Default.CreditCard))
+    }
+    var preferredPayment by remember(owner) { mutableStateOf("Cash on Delivery") }
+    val selectedPaymentMethod = selectedCheckoutMethod(paymentMethods.map { it.first }, preferredPayment)
 
     // Invalidate an in-flight Pay Order if the customer edits or leaves this checkout.
     val activeQuote = remember(owner, cartItems, payable, coupon, details(), selectedDeliveryOption, selectedPaymentMethod) {
@@ -429,28 +438,28 @@ fun CheckoutScreen(
                         )
 
                         Text(
-                            text = if (onTestPayment != null && com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "TEST payment only; no real money" else "Select payment method",
+                            text = when {
+                                paymentMethods.isEmpty() -> "Orders are paused. Please try again later."
+                                paymentMethods.size == 1 -> "Available payment method"
+                                else -> "Select payment method"
+                            },
                             fontSize = 11.sp,
                             color = TextSecondary
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        val paymentMethods = listOf(
-                            Triple("Cash on Delivery", "Pay cash or scan UPI QR upon doorstep delivery in Udgir", Icons.Default.Money)
-                        ) + if (onTestPayment != null) listOf(Triple(onlinePaymentLabel, if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Test checkout - no real money" else "Secure online payment", Icons.Default.CreditCard)) else emptyList()
-
                         paymentMethods.forEach { (name, note, icon) ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { selectedPaymentMethod = name }
+                                    .clickable { preferredPayment = name }
                                     .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 RadioButton(
                                     selected = selectedPaymentMethod == name,
-                                    onClick = { selectedPaymentMethod = name },
+                                    onClick = { preferredPayment = name },
                                     colors = RadioButtonDefaults.colors(
                                         selectedColor = LightBlueAccentOnDark,
                                         unselectedColor = TextSecondary
@@ -601,7 +610,7 @@ fun CheckoutScreen(
                             color = TextMain
                         )
                         Text(
-                            text = selectedPaymentMethod,
+                            text = selectedPaymentMethod.ifEmpty { "No payment methods available" },
                             fontSize = 11.sp,
                             color = TextSecondary
                         )
@@ -609,7 +618,7 @@ fun CheckoutScreen(
 
                     Button(
                         onClick = {
-                            if (isSubmitting) return@Button
+                            if (isSubmitting || selectedPaymentMethod.isEmpty()) return@Button
                             if (!isCustomerAuthenticated) {
                                 onSignInRequired()
                                 return@Button
@@ -643,7 +652,7 @@ fun CheckoutScreen(
                             )
                         }
                     },
-                    enabled = !isSubmitting && (coupon.isBlank() || couponDiscount > 0),
+                    enabled = selectedPaymentMethod.isNotEmpty() && !isSubmitting && (coupon.isBlank() || couponDiscount > 0),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ShopPrimaryBlue,
                         contentColor = Color.White
@@ -660,7 +669,11 @@ fun CheckoutScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Placing Order...", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
                     } else {
-                        Text(if (selectedPaymentMethod == onlinePaymentLabel) "Pay Order" else "Place Order", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+                        Text(when (selectedPaymentMethod) {
+                            "" -> "Orders paused"
+                            onlinePaymentLabel -> "Pay Order"
+                            else -> "Place Order"
+                        }, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
                     }
                 }
             }
@@ -668,3 +681,6 @@ fun CheckoutScreen(
     }
 }
 }
+
+internal fun selectedCheckoutMethod(available: List<String>, preferred: String): String =
+    available.firstOrNull { it == preferred } ?: available.firstOrNull().orEmpty()

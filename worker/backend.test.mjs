@@ -279,7 +279,7 @@ test('public live checkout allows any authenticated customer, keeps auth and own
  const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
  const noDb=async()=>assert.fail('DB must not be opened');
  const auth=async()=>({sub:'ordinary-customer'});
- const r=await paymentRoute(paymentReq('/payments/live/availability'),live,reply,{auth,firestore:noDb});
+ const r=await paymentRoute(paymentReq('/payments/live/availability'),live,reply,{auth,firestore:async()=>fakeDb()});
  assert.equal(r.status,200);assert.deepEqual((await r.json()).data,{testMode:false,checkoutEnabled:true,publicCheckout:true});
  assert.equal((await paymentRoute(paymentReq('/payments/live/availability'),live,reply,{auth:async()=>{throw Error('unauthenticated')},firestore:noDb})).status,401);
  assert.equal((await paymentRoute(paymentReq('/payments/live/refund'),live,reply,{auth,firestore:noDb})).status,403);
@@ -315,4 +315,46 @@ test('webhook invalid signature remains rejected before DB and valid signature r
  assert.equal(dbCalls,1);
  assert.equal(paymentDiagnostic(Error('Payment session state changed')).category,'payment_session_state_changed');
  assert.equal(paymentDiagnostic(Error('Checkout exceeds ₹10; update your app for public checkout')).category,'old_checkout_version');
+});
+
+test('admin switches govern all pay-at-delivery orders, including QR and legacy settings',async()=>{
+ const db=fakeDb();
+ db.data.set('settings/store_config',{codEnabled:false});
+ const qr={...input,paymentMethod:'UPI / QR Code on Delivery'};
+ for(const payload of [input,qr,{...input,paymentMethod:'Online',codEnabled:true},{...input,couponCode:'SAVE10'}])
+  await assert.rejects(createOrder(db,'u',payload),/turned off/);
+ assert.equal(db.data.get('products/p').stock,5);
+ assert.equal(db.data.has('orders/o'),false);
+ db.data.set('settings/shop_info',{codEnabled:true,upiEnabled:false,onlinePaymentEnabled:false});
+ await assert.rejects(createOrder(db,'u',qr),/turned off/);
+ const order=await createOrder(db,'u',input);
+ assert.equal(order.paymentMethod,'Cash on Delivery');
+ db.data.set('settings/shop_info',{codEnabled:false,upiEnabled:true});
+ assert.equal((await createOrder(db,'u',input)).id,order.id);
+ await assert.rejects(createOrder(db,'u',{...qr,orderId:'different'}),/turned off/);
+ await cancelOrder(db,'u',input);
+ assert.equal(db.data.get('products/p').stock,5);
+});
+test('only the configured production storefront may POST new delivery orders',async()=>{
+ const origin='https://shop.example';
+ const prod={BACKEND_ENV:'production',FIREBASE_PROJECT_ID:'gen-lang-client-0232823199',FIRESTORE_DATABASE:'ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87',ENABLE_PRODUCTION_ORDERS:'true',PRODUCTION_PAYMENT_WEB_ORIGIN:origin};
+ const req=(path,host=origin,method='OPTIONS')=>worker.fetch(new Request('https://api.example'+path,{method,headers:{Origin:host}}),prod);
+ for(const path of ['/orders','/orders/offer']){
+  assert.equal((await req(path)).status,204);
+  assert.equal((await req(path,'https://other.example')).status,403);
+  assert.equal((await req(path,origin,'POST')).status,401);
+ }
+ for(const path of ['/orders/status','/orders/cancel','/repairs'])assert.equal((await req(path)).status,403);
+});
+test('availability and start obey online switch even with a forged client override',async()=>{
+ const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
+ const db=fakeDb();
+ const deps={auth:async()=>({sub:'approved'}),firestore:async()=>db};
+ db.data.set('settings/shop_info',{onlinePaymentEnabled:false,codEnabled:true});
+ const availability=async()=> (await (await paymentRoute(paymentReq('/payments/test/availability'),paymentEnv,reply,deps)).json()).data;
+ assert.equal((await availability()).checkoutEnabled,false);
+ const start=await paymentRoute(paymentReq('/payments/test/start',JSON.stringify({sessionId:'12345678-1234-4234-8234-123456789abc',onlinePaymentEnabled:true})),paymentEnv,reply,deps);
+ assert.equal(start.status,403);assert.equal((await start.json()).code,'ONLINE_DISABLED');
+ db.data.set('settings/shop_info',{onlinePaymentEnabled:true,codEnabled:false});
+ assert.equal((await availability()).checkoutEnabled,true);
 });

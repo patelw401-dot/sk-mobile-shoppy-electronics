@@ -393,3 +393,48 @@ test("late signed capture stays attached to the original ₹799 receipt exactly 
  assert.equal(db.data.get("products/p").stock,4);assert.equal(db.data.get("products/melbon").stock,5);
  assert.equal((await pendingPaymentSession(db,env,"u")).sessionId,changedId);
 });
+
+test('turning off Razorpay prevents new starts, replays and reopening a pending session',async()=>{
+ const db=await oldCheckout();
+ db.data.set("settings/shop_info",{onlinePaymentEnabled:false,codEnabled:false});
+ await assert.rejects(startPaymentSession(db,env,"u",newCart,never),/Online payment disabled/);
+ await assert.rejects(startPaymentSession(db,env,"u",oldCart,never),/Online payment disabled/);
+ for(const cart of [undefined,oldCart,newCart]){
+  const blocked=await review(db,cart);
+  assert.deepEqual(blocked,{sessionId:input.sessionId,status:"online_disabled",testMode:true});
+ }
+ assert.equal((await pendingPaymentSession(db,env,'u')).sessionId,input.sessionId);
+ db.data.set("settings/shop_info",{onlinePaymentEnabled:true,codEnabled:false});
+ assert.equal((await review(db,oldCart)).checkoutMatched,true);
+});
+test('turning off online payment mid-start retains receipt but withholds gateway credentials',async()=>{
+ const db=fakeDb();
+ const result=await startPaymentSession(db,env,'u',input,async(...args)=>{
+  db.data.set('settings/shop_info',{onlinePaymentEnabled:false});
+  return gateway(...args);
+ });
+ assert.equal(result.status,'online_disabled');assert.equal(result.clientKeyId,undefined);
+ assert.equal(db.data.get('paymentSessions/'+input.sessionId).gatewayOrderId,'order_Test123');
+ assert.equal((await recoverTestPayment(db,env,'u',input.sessionId,deps)).status,'fulfilled');
+});
+test('both switches off still allow verified captures and prevent duplicate fulfillment',async()=>{
+ const db=await oldCheckout();
+ db.data.set("settings/shop_info",{onlinePaymentEnabled:false,codEnabled:false});
+ const paid=await review(db,newCart,deps);
+ assert.equal(paid.status,"fulfilled");
+ assert.deepEqual(await review(db,newCart,deps),paid);
+ assert.equal(db.data.get('products/p').stock,4);
+});
+test('a customer can close only a verified unused session when switching to COD while online is off',async()=>{
+ const db=await oldCheckout();
+ const close=(checks=noAttempts)=>recoverTestPayment(db,env,'u',input.sessionId,checks,undefined,true);
+ await assert.rejects(close(),/Session changed/);
+ db.data.set('settings/shop_info',{onlinePaymentEnabled:false,codEnabled:false});
+ await assert.rejects(close(),/Session changed/);
+ db.data.set('settings/shop_info',{onlinePaymentEnabled:false,codEnabled:true});
+ assert.equal((await close({...noAttempts,lookup:async()=>({...unused,attempts:1})})).status,'payment_pending');
+ assert.equal((await pendingPaymentSession(db,env,'u')).sessionId,input.sessionId);
+ const outcome=await close();
+ assert.deepEqual(outcome,{sessionId:input.sessionId,status:'superseded',testMode:true});
+ assert.equal((await pendingPaymentSession(db,env,'u')).status,'none');
+});

@@ -46,6 +46,10 @@ export default function CheckoutPage({
     notes: ''
   });
 
+  const codEnabled = info.codEnabled === true;
+  const onlineEnabled = info.onlinePaymentEnabled === true;
+  const deliveryQr = codEnabled && info.upiEnabled === true;
+  const deliveryPayment = deliveryQr ? formData.paymentMethod : 'Cash on Delivery (COD)';
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
   const [coupon,setCoupon]=useState('');
   const [paymentPending,setPaymentPending]=useState(()=>!!pendingPayment(currentUser?.uid));
@@ -143,7 +147,7 @@ export default function CheckoutPage({
         state: formData.state.trim(),
         pincode: formData.pincode.trim(),
         deliveryType: formData.deliveryType,
-        paymentMethod: formData.paymentMethod,
+        paymentMethod: deliveryPayment,
         notes: formData.notes.trim(),
         items: cart,
         total: Math.round(totalAmount),
@@ -152,7 +156,7 @@ export default function CheckoutPage({
   };
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
-    if (isPlacingOrder) return;
+    if (isPlacingOrder || !codEnabled) return;
     if (paymentPending || pendingPayment(currentUser?.uid)) {onShowToast?.('Recover your existing payment before placing another order.','error');return;}
     if (invalidCoupon) {onShowToast?.('Coupon unavailable or expired. Remove it or enter a valid code.','error');return;}
 
@@ -521,10 +525,14 @@ export default function CheckoutPage({
                 <span>Payment Method</span>
               </h2>
 
+              {!codEnabled && <p role="status" className="text-sm text-gray-300">
+                {onlineEnabled ? 'Online payment only. Pay with Razorpay below.' : 'Orders are paused. Please try again later.'}
+              </p>}
+              {codEnabled && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label 
                   className={`p-4 rounded-xl border cursor-pointer transition flex items-start gap-3 ${
-                    formData.paymentMethod === 'Cash on Delivery (COD)' 
+                    deliveryPayment === 'Cash on Delivery (COD)'
                       ? 'border-[#D4AF37] bg-[#D4AF37]/10' 
                       : 'border-[#2E2E2E] bg-[#0E0E0E] hover:border-gray-500'
                   }`}
@@ -533,7 +541,7 @@ export default function CheckoutPage({
                     type="radio"
                     name="paymentMethod"
                     value="Cash on Delivery (COD)"
-                    checked={formData.paymentMethod === 'Cash on Delivery (COD)'}
+                    checked={deliveryPayment === 'Cash on Delivery (COD)'}
                     onChange={handleInputChange}
                     className="mt-0.5 accent-[#D4AF37]"
                   />
@@ -545,9 +553,9 @@ export default function CheckoutPage({
                   </div>
                 </label>
 
-                <label 
+                {deliveryQr && <label
                   className={`p-4 rounded-xl border cursor-pointer transition flex items-start gap-3 ${
-                    formData.paymentMethod === 'UPI / QR Code on Delivery' 
+                    deliveryPayment === 'UPI / QR Code on Delivery'
                       ? 'border-[#D4AF37] bg-[#D4AF37]/10' 
                       : 'border-[#2E2E2E] bg-[#0E0E0E] hover:border-gray-500'
                   }`}
@@ -556,7 +564,7 @@ export default function CheckoutPage({
                     type="radio"
                     name="paymentMethod"
                     value="UPI / QR Code on Delivery"
-                    checked={formData.paymentMethod === 'UPI / QR Code on Delivery'}
+                    checked={deliveryPayment === 'UPI / QR Code on Delivery'}
                     onChange={handleInputChange}
                     className="mt-0.5 accent-[#D4AF37]"
                   />
@@ -566,8 +574,9 @@ export default function CheckoutPage({
                       Google Pay, PhonePe, Paytm, or BHIM QR code when you receive your order.
                     </p>
                   </div>
-                </label>
+                </label>}
               </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-gray-300 mb-1.5">
@@ -585,16 +594,16 @@ export default function CheckoutPage({
             </div>
 
             <section className="border border-[#333] rounded-xl p-4 space-y-2"><label className="block text-sm font-bold">Offer coupon<input className="mt-2 block w-full bg-[#222] border border-[#444] p-2 rounded" value={coupon} maxLength={40} disabled={isPlacingOrder} onChange={e=>setCoupon(e.target.value)} placeholder="Enter coupon code"/></label>{couponCode&&<p role="status" className="text-xs">{invalidCoupon?(offersReady?'Coupon unavailable, expired or not eligible.':'Checking offers…'):'Estimated coupon discount ₹'+discount.toLocaleString('en-IN')+'; confirmed by server.'}</p>}</section>
-            <RazorpayPilot key={currentUser?.uid} uid={currentUser?.uid} prepare={preparePayload} onPending={setPaymentPending} onComplete={(id,fresh)=>{if(fresh)onClearCart?.();onShowToast?.('Verified paid order '+id,'success');setActivePage('my-orders');}} />
-            {/* Submit Button */}
-            <button
+            <RazorpayPilot key={currentUser?.uid} uid={currentUser?.uid} onlineEnabled={onlineEnabled} codEnabled={codEnabled} prepare={onlineEnabled ? preparePayload : null} onPending={setPaymentPending} onComplete={(id,fresh)=>{if(fresh)onClearCart?.();onShowToast?.('Verified paid order '+id,'success');setActivePage('my-orders');}} />
+            {/* Delivery orders only. Online checkout has its own button. */}
+            {codEnabled && <button
               type="submit"
               disabled={isPlacingOrder || invalidCoupon || paymentPending}
               className="gold-btn w-full !py-4 !text-sm flex items-center justify-center gap-2 shadow-xl shadow-[#D4AF37]/20 font-black cursor-pointer disabled:opacity-50"
             >
               <Lock size={16} />
               <span>{isPlacingOrder ? 'Confirming & Placing Order...' : `Confirm & Place Order (₹${totalAmount.toLocaleString('en-IN')})`}</span>
-            </button>
+            </button>}
           </form>
         </div>
 
