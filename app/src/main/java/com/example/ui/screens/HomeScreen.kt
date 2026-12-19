@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -82,8 +81,6 @@ import com.example.ui.theme.*
 import com.example.ui.components.CategoryData
 import com.example.ui.components.ExchangeComingSoonBanner
 import com.example.ui.components.ExchangeComingSoonDialog
-import com.example.ui.components.ProductCard
-import com.example.ui.components.formatInr
 import com.example.ui.theme.ShopAccentAmber
 import com.example.ui.theme.ShopPrimaryBlue
 import com.example.ui.theme.ShopSuccessGreen
@@ -93,8 +90,6 @@ import kotlinx.coroutines.delay
 import com.example.model.HomeSectionConfig
 import com.example.data.firebase.HomeSectionStore
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.material3.TextButton
-import com.example.ui.components.ProductVisualBox
 
 @Composable
 fun HomeScreen(
@@ -144,6 +139,7 @@ fun HomeScreen(
         val confirmed = sectionConfig
         confirmed?.sections.orEmpty().map { setting ->
             setting to setting.select(featuredProducts, recentProductIds, confirmed?.bestSellerIds.orEmpty(), sectionNow)
+                .filter { it.inStock && it.stock > 0 && it.price > 0 }
         }.filter { it.second.isNotEmpty() }
     }
     var showExchangeComingSoonDialog by remember { mutableStateOf(false) }
@@ -154,13 +150,28 @@ fun HomeScreen(
         )
     }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(com.example.ui.theme.BlackBackground)
-            .testTag("home_screen_list"),
-        contentPadding = PaddingValues(bottom = 24.dp)
+    HomeFeed(
+        modifier = modifier,
+        sections = sectionProducts,
+        onOpen = onSelectProduct,
+        onCart = onAddToCart,
+        onBuy = onBuyNow,
+        onSeeAll = { section ->
+            if (section != null && onViewSection != null) {
+                onViewSection(section.first.title, section.second.map { it.id })
+            } else {
+                onNavigate(AppScreen.PRODUCTS)
+            }
+        }
     ) {
+        // Never substitute automatic defaults while awaiting published settings.
+        if (sectionConfig == null || sectionError != null) {
+            item(key = "home_section_sync") {
+                Text(sectionError ?: "Loading shopping sections…", color = TextSecondary,
+                    fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+            }
+        }
+
         // Admin-managed offer banners remain visible.
         item {
             com.example.ui.components.OfferBannerCarousel(featuredProducts, categories, onSelectProduct, onCategoryClick, onCategoryRecordClick) { onNavigate(AppScreen.REPAIR_BOOKING) }
@@ -303,36 +314,6 @@ fun HomeScreen(
             }
         }
 
-        // Never substitute automatic defaults while awaiting published settings.
-        if (sectionConfig == null || sectionError != null) {
-            item(key = "home_section_sync") {
-                Text(sectionError ?: "Loading shopping sections…", color = TextSecondary,
-                    fontSize = 12.sp, modifier = Modifier.padding(16.dp))
-            }
-        }
-        // Compact, admin-configurable shopping shelves.
-        sectionProducts.forEach { (setting, matches) ->
-            item(key = "home_section_" + setting.id) {
-                Spacer(Modifier.height(20.dp))
-                SectionHeader(
-                    title = setting.title,
-                    subtitle = setting.subtitle,
-                    onSeeAll = {
-                        if (onViewSection != null) onViewSection(setting.title, matches.map { it.id })
-                        else onNavigate(AppScreen.PRODUCTS)
-                    }
-                )
-                Spacer(Modifier.height(10.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(matches.take(setting.limit), key = { it.id }) { product ->
-                        HomeCompactProductCard(product, { onSelectProduct(product) }, { onAddToCart(product) }, { onBuyNow(product) })
-                    }
-                }
-            }
-        }
         item {
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 OutlinedButton(onClick = { onNavigate(AppScreen.PRODUCTS) }, modifier = Modifier.fillMaxWidth()) {
@@ -388,39 +369,6 @@ private fun PremiumComingSoonServices(visibility: com.example.data.firebase.Andr
                             fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp))
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeCompactProductCard(product: Product, onOpen: () -> Unit, onCart: () -> Unit, onBuy: () -> Unit) {
-    Card(
-        modifier = Modifier.width(164.dp).clickable(onClick = onOpen),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = BlackSurface),
-        border = androidx.compose.foundation.BorderStroke(1.dp, GoldBorder.copy(alpha = 0.55f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
-    ) {
-        Column(Modifier.padding(9.dp)) {
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(BlackSurfaceSecondary, GoldPrimary.copy(alpha = 0.10f))))) {
-                ProductVisualBox(product, Modifier.fillMaxWidth().height(124.dp))
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(product.name, fontSize = 12.sp, color = TextMain, fontWeight = FontWeight.SemiBold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp, modifier = Modifier.height(32.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(formatInr(product.price), color = GoldPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                if (product.discountPercent > 0) Text("  -${product.discountPercent}%", color = ShopSuccessGreen, fontSize = 10.sp)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onCart, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                    Text("+ Cart", fontSize = 11.sp, color = LightBlueAccentOnDark)
-                }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onBuy, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                    Text("Buy", fontSize = 11.sp, color = GoldPrimary)
                 }
             }
         }

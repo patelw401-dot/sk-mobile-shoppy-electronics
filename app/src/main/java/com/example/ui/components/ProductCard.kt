@@ -322,7 +322,8 @@ fun ProductCard(
 @Composable
 fun ProductVisualBox(
     product: Product,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val (gradientColors, iconVector) = getCategoryStyling(product.category)
     val hasValidImage = product.primaryImage.isNotBlank()
@@ -341,8 +342,11 @@ fun ProductVisualBox(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(6.dp)
+                    .padding(if (compact) 2.dp else 6.dp)
             )
+        } else if (compact) {
+            Icon(iconVector, contentDescription = product.name, tint = ShopPrimaryBlue,
+                modifier = Modifier.size(32.dp))
         } else {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
