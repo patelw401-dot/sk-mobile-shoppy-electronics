@@ -891,7 +891,8 @@ fun ProfileSheet(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "${uiState.userAddress}, ${uiState.userCity} ${uiState.userPin}",
+                                text = if (uiState.userAddress.isBlank()) "No delivery address added"
+                                    else "${uiState.userAddress}, ${uiState.userCity} ${uiState.userPin}",
                                 fontSize = 12.sp,
                                 color = TextSecondary
                             )

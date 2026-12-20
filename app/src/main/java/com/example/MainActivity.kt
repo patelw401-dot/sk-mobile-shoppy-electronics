@@ -54,6 +54,7 @@ import com.example.admin.auth.AdminAuthService
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -366,6 +367,7 @@ private fun SKMobileMainContent(
     adminViewModel: AdminViewModel?
 ) {
     val shopUiState by shopViewModel.uiState.collectAsState()
+    val formSession = shopUiState.customerSession
     val currentScreen = shopUiState.currentScreen
     val collapsibleHeader = currentScreen == AppScreen.HOME || currentScreen == AppScreen.PRODUCTS
     var headerVisible by remember(currentScreen, shopUiState.selectedCategorySlug) { mutableStateOf(true) }
@@ -712,7 +714,7 @@ private fun SKMobileMainContent(
                         )
                     }
 
-                    AppScreen.CHECKOUT -> {
+                    AppScreen.CHECKOUT -> key(formSession) {
                         if (canOpenAdmin) {
                             Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                 Text("Admin accounts cannot place customer orders.")
@@ -744,13 +746,17 @@ private fun SKMobileMainContent(
                             onSignInRequired = { shopViewModel.setLoginSheetVisible(true) },
                             isSubmitting = shopUiState.isSubmittingOrder || (context as? MainActivity)?.testPaymentBusy == true,
                             onTestPayment = if (BuildConfig.ORDER_API.isNotBlank() && context is MainActivity) {
-                                { payload, amount, isCurrent -> context.startTestCheckout(payload, amount, isCurrent) }
+                                { payload, amount, isCurrent ->
+                                    context.startTestCheckout(payload, amount) {
+                                        shopViewModel.uiState.value.customerSession == formSession && isCurrent()
+                                    }
+                                }
                             } else null,
                             onPlaceOrder = { name, phone, address, city, state, pin, delivery, payment, expected ->
-                                shopViewModel.placeOrder(name, phone, address, city, state, pin, delivery, payment, expected)
+                                shopViewModel.placeOrder(formSession, name, phone, address, city, state, pin, delivery, payment, expected)
                             },
                             onPlaceOfferOrder = { name, phone, address, city, state, pin, delivery, payment, code, expected ->
-                                shopViewModel.placeOrder(name, phone, address, city, state, pin, delivery, payment, expected, code)
+                                shopViewModel.placeOrder(formSession, name, phone, address, city, state, pin, delivery, payment, expected, code)
                             },
                             onBack = { shopViewModel.navigateBack() }
                         )
@@ -769,7 +775,7 @@ private fun SKMobileMainContent(
                         )
                     }
 
-                    AppScreen.MY_ORDERS -> {
+                    AppScreen.MY_ORDERS -> key(formSession) {
                         MyOrdersScreen(
                             orders = if (shopUiState.customerOrders.isNotEmpty()) shopUiState.customerOrders else shopUiState.pastOrders,
                             isLoading = shopUiState.isOrdersLoading,
@@ -785,7 +791,7 @@ private fun SKMobileMainContent(
                         )
                     }
 
-                    AppScreen.ORDER_DETAIL -> {
+                    AppScreen.ORDER_DETAIL -> key(formSession) {
                         OrderDetailScreen(
                             order = shopUiState.selectedOrder ?: shopUiState.lastConfirmedOrder,
                             shopInfo = shopUiState.shopInfo,
@@ -797,7 +803,7 @@ private fun SKMobileMainContent(
                         )
                     }
 
-                    AppScreen.REPAIR_BOOKING -> {
+                    AppScreen.REPAIR_BOOKING -> key(formSession) {
                         RepairBookingScreen(
                             initialProblem = shopUiState.preselectedRepairProblem,
                             initialBrand = shopUiState.preselectedRepairBrand,
@@ -811,10 +817,10 @@ private fun SKMobileMainContent(
                             isCustomerAuthenticated = shopUiState.isCustomerAuthenticated,
                             isSubmitting = shopUiState.isSubmittingRepair,
                             onSubmitBooking = { name, phone, brand, model, prob, pickup, addr, date, details ->
-                                shopViewModel.submitRepairBooking(name, phone, brand, model, prob, pickup, addr, date, details)
+                                shopViewModel.submitRepairBooking(formSession, name, phone, brand, model, prob, pickup, addr, date, details)
                             },
                             onSubmitWithPhotos = { name, phone, brand, model, prob, pickup, addr, date, details, photos ->
-                                shopViewModel.submitRepairBooking(name, phone, brand, model, prob, pickup, addr, date, details, photos, context.applicationContext)
+                                shopViewModel.submitRepairBooking(formSession, name, phone, brand, model, prob, pickup, addr, date, details, photos, context.applicationContext)
                             },
                             onDismissConfirmDialog = { shopViewModel.clearConfirmedBooking() },
                             onBack = { shopViewModel.navigateBack() }
@@ -894,7 +900,7 @@ private fun SKMobileMainContent(
         }
     }
 
-    if (shopUiState.isLoginSheetVisible) {
+    if (shopUiState.isLoginSheetVisible) key(formSession) {
         ProfileSheet(
             uiState = shopUiState,
             canOpenAdmin = canOpenAdmin,
@@ -939,7 +945,7 @@ private fun SKMobileMainContent(
             onLogout = { shopViewModel.logoutCustomer() },
             onClearAuthError = { shopViewModel.setCustomerAuthError(null) },
             onUpdateProfile = { name, phone, addr ->
-                shopViewModel.updateUserProfile(name, phone, addr)
+                shopViewModel.updateUserProfile(name, phone, addr, formSession)
             },
             onViewOrders = {
                 shopViewModel.setLoginSheetVisible(false)

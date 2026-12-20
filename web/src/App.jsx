@@ -1,5 +1,6 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import Navbar from './components/Navbar';
+import { customerSession } from './customerSession.js';
 import NotificationCenter, {useCustomerNotifications} from './components/NotificationCenter';
 import Footer from './components/Footer';
 import PolicyPage,{policyPages} from './pages/PolicyPage';
@@ -39,7 +40,7 @@ function Storefront() {
   useEffect(()=>{if(!activePage.startsWith('policy-')&&policyFromHash())window.history.replaceState(null,'',window.location.pathname+window.location.search);},[activePage]);
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [toast, setToast] = useState({ message: '', type: 'info' });
-  const [currentUser, setCurrentUser] = useState(null);
+  const [{user: currentUser, revision: formSession}, setCustomer] = useState(() => customerSession(null, null));
   const notifications = useCustomerNotifications(currentUser?.uid);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const canOpenAdmin = !isAuthLoading && isUserAdmin(currentUser);
@@ -74,7 +75,7 @@ function Storefront() {
 
   useEffect(() => {
     const unsubscribe = subscribeToAuthChanges((user) => {
-      setCurrentUser(user);
+      setCustomer(previous => customerSession(previous, user));
       setIsAuthLoading(false);
     });
     return () => unsubscribe();
@@ -308,7 +309,7 @@ function Storefront() {
         if (invalidCart) return <section className="p-8 text-center">Some cart items are unavailable or exceed current stock. Review your cart. <button className="outline-gold-btn" onClick={()=>setActivePage('cart')}>Return to cart</button><button className="outline-gold-btn" onClick={()=>setActivePage('my-orders')}>Recover existing payment</button></section>;
         if (cart.some(phoneComingSoon)) return <section className="p-8 text-center">Phone sales — Coming Soon. Remove phones from your cart. <button onClick={() => setActivePage('cart')}>Return to cart</button></section>;
         return (
-          <CheckoutPage 
+          <CheckoutPage key={formSession}
             cart={currentCart}
             currentUser={currentUser}
             onClearCart={handleClearCart}
@@ -325,7 +326,7 @@ function Storefront() {
       case 'my-orders':
         return (
           <MyOrdersPage 
-            key={currentUser?.uid + ':' + activePage}
+            key={formSession + ':' + activePage}
             initialTab={activePage==='my-repairs'?'repairs':'orders'}
             currentUser={currentUser} 
             setActivePage={setActivePage} 
@@ -344,7 +345,7 @@ function Storefront() {
         );
       case 'repairs':
         return (
-          <RepairBookingPage 
+          <RepairBookingPage key={formSession}
             currentUser={currentUser} 
             setActivePage={setActivePage} 
             onShowToast={showToast}
@@ -356,7 +357,7 @@ function Storefront() {
         return <section className="py-24 px-6 text-center"><h2 className="text-2xl font-bold text-[#D4AF37]">Old Phone Sales &amp; Exchange</h2><p className="mt-4">Coming Soon</p></section>;
       case 'login':
         return (
-          <LoginPage 
+          <LoginPage key={formSession}
             currentUser={currentUser} 
             setActivePage={setActivePage} 
             onShowToast={showToast} 
@@ -364,7 +365,7 @@ function Storefront() {
         );
       case 'contact':
         return (
-          <ContactPage 
+          <ContactPage key={formSession}
             currentUser={currentUser} 
             onShowToast={showToast} 
             shopInfo={shopInfo}

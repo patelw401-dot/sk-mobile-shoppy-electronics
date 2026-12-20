@@ -5,6 +5,24 @@ import { stagingConfig, sendStagingOrder } from './src/stagingOrders.js';
 import { canPayAtDelivery, isPayOnDelivery } from './src/codEligibility.js';
 import { deliveryItems, deliveryQuote, priceReviewRequired, deliveryAttemptKey } from './src/deliveryQuote.js';
 
+import { customerSession } from './src/customerSession.js';
+
+test('form keys change on logout, direct switch and re-login, not on token refresh', () => {
+  const alice = {uid: 'A', displayName: 'First customer'};
+  const guest = customerSession(null, null);
+  const first = customerSession(guest, alice);
+  const refresh = customerSession(first, {...alice});
+  assert.equal(refresh.revision, first.revision);
+  const second = customerSession(refresh, {uid: 'B'});
+  assert.notEqual(second.revision, first.revision);
+  assert.deepEqual(second.user, {uid: 'B'});
+  const logout = customerSession(first, null);
+  assert.equal(logout.user, null);
+  assert.notEqual(logout.revision, first.revision);
+  assert.notEqual(customerSession(logout, alice).revision, first.revision);
+  assert.notEqual(customerSession(logout, null).revision, guest.revision);
+});
+
 test('COD tracks the exact displayed line prices and requires a new review on a live price change', () => {
   const cart = [{id:'a',quantity:1,price:1399},{id:'b',quantity:1,price:999}];
   const before = deliveryQuote(cart,2398,'');

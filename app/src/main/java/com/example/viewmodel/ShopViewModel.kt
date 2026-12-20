@@ -104,6 +104,7 @@ data class ShopUiState(
     val isLoading: Boolean = false,
     val isCustomerAuthenticated: Boolean = false,
     val customerUid: String? = null,
+    val customerSession: Long = 0,
     val customerEmail: String? = null,
     val customerPhone: String? = null,
     val customerPhotoUrl: String? = null,
@@ -122,7 +123,7 @@ data class ShopUiState(
     val isSubmittingSell: Boolean = false,
     val userName: String = "Guest Customer",
     val userPhone: String = "",
-    val userAddress: String = "Near Nagar Parishad Office, Station Road",
+    val userAddress: String = "",
     val userCity: String = "Udgir",
     val userState: String = "Maharashtra",
     val userPin: String = "413517",
@@ -188,6 +189,31 @@ data class ShopUiState(
             }
         }
 }
+
+// Reset personal data atomically, including on a direct account switch. Cart and
+// catalogue are device state. SavedCheckoutDetails remains private to its UID.
+internal fun ShopUiState.forCustomer(uid: String?): ShopUiState {
+    if (uid == customerUid && isCustomerAuthenticated == (uid != null)) return this
+    return copy(
+        customerSession = customerSession + 1, customerUid = uid, isCustomerAuthenticated = uid != null,
+        customerEmail = null, customerPhone = null, customerPhotoUrl = null,
+        isGoogleLinked = false, isPhoneLinked = false, isEmailLinked = false,
+        phoneVerificationId = null, resendToken = null, otpSentPhoneNumber = null,
+        isSendingOtp = false, isVerifyingOtp = false, customerAuthError = null,
+        userName = "Guest Customer", userPhone = "", userAddress = "",
+        userCity = "Udgir", userState = "Maharashtra", userPin = "413517",
+        codPreviousTotal = null, isSubmittingOrder = false, isSubmittingRepair = false, isSubmittingSell = false,
+        pastOrders = emptyList(), customerOrders = emptyList(), selectedOrder = null,
+        isOrdersLoading = false, ordersErrorMessage = null, lastConfirmedOrder = null,
+        activeRepairBookings = emptyList(), lastConfirmedBooking = null,
+        activeSellRequests = emptyList(), lastConfirmedSellRequest = null,
+        notifications = emptyList(), notificationsBusy = false, notificationsError = null, notificationsLoading = false,
+        recentProductIds = emptyList(), homeSectionTitle = null, homeSectionProductIds = null, toastMessage = null
+    )
+}
+
+internal fun ShopUiState.ownsOrder(order: ShopOrder): Boolean =
+    isCustomerAuthenticated && !customerUid.isNullOrBlank() && order.customerUid == customerUid
 
 class ShopViewModel(
     private val dataService: DataService = DataServiceLocator.getDataService()
@@ -294,9 +320,11 @@ class ShopViewModel(
                         }
                     }
                     _uiState.update { current ->
+                        if (current.customerUid != uid) return@update current
+                        val owned = orders.filter(current::ownsOrder)
                         current.copy(
-                            customerOrders = orders,
-                            pastOrders = orders,
+                            customerOrders = owned,
+                            pastOrders = owned,
                             isOrdersLoading = false,
                             ordersErrorMessage = null
                         )
@@ -363,7 +391,7 @@ class ShopViewModel(
         // Collect orders & detect customer order status updates
         viewModelScope.launch {
             dataService.observeOrders().collect { orders ->
-                _uiState.update { it.copy(pastOrders = orders) }
+                _uiState.update { state -> state.copy(pastOrders = orders.filter(state::ownsOrder)) }
 
                 val currentUid = _uiState.value.customerUid
                 if (!currentUid.isNullOrBlank()) {
@@ -391,7 +419,7 @@ class ShopViewModel(
         // Collect repair bookings & detect customer repair status updates
         viewModelScope.launch {
             dataService.observeRepairBookings().collect { repairs ->
-                _uiState.update { it.copy(activeRepairBookings = repairs) }
+                _uiState.update { state -> state.copy(activeRepairBookings = repairs.filter { it.customerUid == state.customerUid }) }
 
                 val currentUid = _uiState.value.customerUid
                 if (!currentUid.isNullOrBlank()) {
@@ -421,7 +449,7 @@ class ShopViewModel(
         // Collect sell requests
         viewModelScope.launch {
             dataService.observeOldPhoneRequests().collect { sellRequests ->
-                _uiState.update { it.copy(activeSellRequests = sellRequests) }
+                _uiState.update { state -> state.copy(activeSellRequests = sellRequests.filter { it.customerUid == state.customerUid }) }
             }
         }
 
@@ -447,12 +475,11 @@ class ShopViewModel(
                     val isPhone = user.providerData.any { it.providerId == PhoneAuthProvider.PROVIDER_ID }
                     val isEmail = user.providerData.any { it.providerId == EmailAuthProvider.PROVIDER_ID }
                     val name = user.displayName ?: if (!user.phoneNumber.isNullOrBlank()) "Customer (${user.phoneNumber})" else if (!user.email.isNullOrBlank()) user.email!!.substringBefore("@") else "Customer"
-                    val phone = user.phoneNumber?.replace("+91", "")?.trim() ?: _uiState.value.userPhone
+                    val phone = user.phoneNumber?.removePrefix("+91")?.trim().orEmpty()
 
-                    _uiState.update { current ->
+                    _uiState.update { previous ->
+                        val current = previous.forCustomer(user.uid)
                         current.copy(
-                            isCustomerAuthenticated = true,
-                            customerUid = user.uid,
                             customerEmail = user.email,
                             customerPhone = user.phoneNumber,
                             customerPhotoUrl = user.photoUrl?.toString(),
@@ -467,22 +494,7 @@ class ShopViewModel(
                     observeCustomerNotifications(user.uid)
                     observeCustomerOrders(user.uid)
                 } else {
-                    _uiState.update { current ->
-                        current.copy(
-                            isCustomerAuthenticated = false,
-                            customerUid = null,
-                            customerEmail = null,
-                            customerPhone = null,
-                            customerPhotoUrl = null,
-                            isGoogleLinked = false,
-                            isPhoneLinked = false,
-                            isEmailLinked = false,
-                            notifications = emptyList(),
-                            customerOrders = emptyList(),
-                            selectedOrder = null,
-                            customerAuthError = null
-                        )
-                    }
+                    _uiState.update { it.forCustomer(null) }
                     observeCustomerNotifications(null)
                     observeCustomerOrders(null)
                 }
@@ -757,6 +769,7 @@ class ShopViewModel(
     private val sellCounter = java.util.concurrent.atomic.AtomicInteger(1001)
 
     fun submitRepairBooking(
+        session: Long,
         customerName: String,
         mobileNumber: String,
         brand: String,
@@ -769,7 +782,10 @@ class ShopViewModel(
         photos: List<android.net.Uri> = emptyList(),
         photoContext: android.content.Context? = null
     ): kotlinx.coroutines.Job {
-        if (_uiState.value.isSubmittingRepair) {
+        val start = _uiState.value
+        if (start.customerSession != session) return kotlinx.coroutines.Job().apply { complete() }
+        val currentUid = start.customerUid.orEmpty()
+        if (start.isSubmittingRepair) {
             Log.w("ShopViewModel", "submitRepairBooking skipped: duplicate submission prevented")
             return kotlinx.coroutines.Job().apply { complete() }
         }
@@ -790,12 +806,7 @@ class ShopViewModel(
             try {
                 val nextNumber = 1000 + _uiState.value.activeRepairBookings.size + repairCounter.getAndIncrement()
                 val bookingId = if (com.example.BuildConfig.ORDER_API.isNotBlank()) "SKM-REP-${java.util.UUID.randomUUID()}" else "SKM-REP-$nextNumber"
-                val currentUid = try {
-                    FirebaseConfig.getAuth().currentUser?.uid
-                } catch (e: Exception) {
-                    null
-                } ?: _uiState.value.customerUid.orEmpty()
-
+                if (_uiState.value.customerSession != session) return@launch
                 if (photos.isNotEmpty()) {
                     require(photos.size <= 4)
                     require(currentUid.isNotBlank() && FirebaseConfig.getAuth().currentUser?.uid == currentUid) { "Sign in before uploading photos" }
@@ -821,7 +832,9 @@ class ShopViewModel(
                     customerUid = currentUid
                 )
 
+                if (_uiState.value.customerSession != session) return@launch
                 val result = dataService.createRepairBooking(booking)
+                if (_uiState.value.customerSession != session) return@launch
                 result.fold(
                     onSuccess = { createdBooking ->
                         _uiState.update { state ->
@@ -842,13 +855,14 @@ class ShopViewModel(
                     }
                 )
             } catch (e: Exception) {
+                if (_uiState.value.customerSession != session) return@launch
                 val errMsg = e.message ?: "An unexpected error occurred while booking repair."
                 Log.e("ShopViewModel", "submitRepairBooking error", e)
                 _uiState.update { state ->
                     state.copy(toastMessage = errMsg)
                 }
             } finally {
-                _uiState.update { it.copy(isSubmittingRepair = false) }
+                _uiState.update { if (it.customerSession == session) it.copy(isSubmittingRepair = false) else it }
             }
         }
     }
@@ -929,11 +943,12 @@ class ShopViewModel(
 
     fun dismissCodReview() = _uiState.update { it.copy(codPreviousTotal = null) }
 
-    private suspend fun reviewChangedCheckout(attempt: ShopOrder) {
+    private suspend fun reviewChangedCheckout(attempt: ShopOrder, session: Long) {
         // Only a definite rejection can discard the retry key. Never submit on refresh.
         pendingOrderAttempt = null
         fun isCurrent(state: ShopUiState) = state.currentScreen == AppScreen.CHECKOUT &&
             state.customerUid == attempt.customerUid && state.cartItems == attempt.items
+        if (_uiState.value.customerSession != session) return
         if (!isCurrent(_uiState.value)) {
             _uiState.update { it.copy(isSubmittingOrder = false) }
             return
@@ -943,6 +958,7 @@ class ShopViewModel(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) { null }
+        if (_uiState.value.customerSession != session) return
         if (!isCurrent(_uiState.value)) {
             _uiState.update { it.copy(isSubmittingOrder = false) }
             return
@@ -958,6 +974,7 @@ class ShopViewModel(
     }
 
     fun placeOrder(
+        session: Long,
         customerName: String,
         mobileNumber: String,
         address: String,
@@ -972,6 +989,8 @@ class ShopViewModel(
         if (ownerShoppingBlocked()) return
         if (couponCode.isNotBlank() && dataService !is com.example.data.service.FirestoreDataService) { showToast("Coupon checkout requires the online order service."); return }
         val currentUiState = _uiState.value
+        val currentUid = currentUiState.customerUid ?: return
+        if (currentUiState.customerSession != session || !currentUiState.isCustomerAuthenticated) return
         if (currentUiState.isSubmittingOrder || currentUiState.cartItems.isEmpty()) return
         if (currentUiState.codPreviousTotal != null || expectedTotal < 1) return
         if (currentUiState.cartItems.any { phoneComingSoon(it.product) }) { showToast("Phone sales — Coming Soon. Remove phones from cart."); return }
@@ -985,11 +1004,6 @@ class ShopViewModel(
         val proposedId = "SKM-ORD-${java.util.UUID.randomUUID()}"
         val sdf = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
         val currentDate = sdf.format(Date())
-        val currentUid = try {
-            FirebaseConfig.getAuth().currentUser?.uid
-        } catch (e: Exception) {
-            null
-        } ?: currentUiState.customerUid.orEmpty()
 
         val candidate = ShopOrder(
             orderId = proposedId,
@@ -1033,12 +1047,13 @@ class ShopViewModel(
 
         viewModelScope.launch {
             val result = dataService.createOrder(order)
+            if (_uiState.value.customerSession != session) return@launch
             if (result.exceptionOrNull() is CheckoutChangedException) {
-                reviewChangedCheckout(order)
+                reviewChangedCheckout(order, session)
                 return@launch
             }
             val confirmed = result.getOrNull()
-            if (confirmed == null) {
+            if (confirmed == null || !currentUiState.ownsOrder(confirmed)) {
                 val message = (result.exceptionOrNull() as? OrderConfirmationException)?.message
                     ?: "Could not place order. Please try again."
                 _uiState.update {
@@ -1214,7 +1229,7 @@ class ShopViewModel(
                 onSuccess = { user ->
                     _uiState.update {
                         it.copy(
-                            userName = user.displayName?.takeIf { n -> n.isNotBlank() } ?: trimmedName,
+                            userName = if (it.customerUid == user.uid) user.displayName?.takeIf { n -> n.isNotBlank() } ?: trimmedName else it.userName,
                             toastMessage = "Account created! Welcome, ${trimmedName}!"
                         )
                     }
@@ -1439,36 +1454,7 @@ class ShopViewModel(
         observeCustomerNotifications(null)
         observeCustomerOrders(null)
         notifiedTransitions.clear()
-        _uiState.update {
-            it.copy(
-                isCustomerAuthenticated = false,
-                customerUid = null,
-                customerEmail = null,
-                customerPhone = null,
-                customerPhotoUrl = null,
-                isGoogleLinked = false,
-                isPhoneLinked = false,
-                isEmailLinked = false,
-                phoneVerificationId = null,
-                customerAuthError = null,
-                userName = "Guest Customer",
-                codPreviousTotal = null,
-                recentProductIds = emptyList(),
-                homeSectionTitle = null,
-                homeSectionProductIds = null,
-                userPhone = "",
-                pastOrders = emptyList(),
-                customerOrders = emptyList(),
-                selectedOrder = null,
-                activeRepairBookings = emptyList(),
-                activeSellRequests = emptyList(),
-                notifications = emptyList(),
-                lastConfirmedOrder = null,
-                lastConfirmedBooking = null,
-                lastConfirmedSellRequest = null,
-                toastMessage = "Signed out of customer account."
-            )
-        }
+        _uiState.update { it.forCustomer(null).copy(toastMessage = "Signed out of customer account.") }
     }
 
     private fun changeNotifications(action: suspend (String) -> Result<Boolean>) {
@@ -1503,7 +1489,9 @@ class ShopViewModel(
         dataService.clearNotifications(uid)
     }
 
-    fun updateUserProfile(name: String, phone: String, address: String) {
+    fun updateUserProfile(name: String, phone: String, address: String, session: Long) {
+        val currentUser = CustomerAuthService.getFirebaseAuth()?.currentUser
+        if (_uiState.value.customerSession != session || _uiState.value.customerUid != currentUser?.uid) return
         _uiState.update {
             it.copy(
                 userName = name,
@@ -1513,7 +1501,6 @@ class ShopViewModel(
                 toastMessage = "Profile updated!"
             )
         }
-        val currentUser = CustomerAuthService.getFirebaseAuth()?.currentUser
         if (currentUser != null) {
             viewModelScope.launch {
                 CustomerAuthService.syncCustomerProfileToFirestore(
@@ -1579,11 +1566,13 @@ class ShopViewModel(
     // --- CUSTOMER ORDER TRACKING ---
 
     fun selectOrderForDetail(order: ShopOrder) {
+        if (!_uiState.value.ownsOrder(order)) return
         _uiState.update { it.copy(selectedOrder = order) }
         navigateTo(AppScreen.ORDER_DETAIL)
     }
 
     fun navigateToOrderTracking(orderId: String) {
+        val session = _uiState.value.customerSession
         val found = _uiState.value.customerOrders.find { it.orderId == orderId }
             ?: _uiState.value.pastOrders.find { it.orderId == orderId }
         if (found != null) {
@@ -1591,6 +1580,7 @@ class ShopViewModel(
         } else {
             viewModelScope.launch {
                 val order = dataService.getOrderById(orderId)
+                if (_uiState.value.customerSession != session) return@launch
                 if (order != null) {
                     selectOrderForDetail(order)
                 } else {
@@ -1601,21 +1591,14 @@ class ShopViewModel(
     }
 
     fun refreshCustomerOrders() {
-        val uid = _uiState.value.customerUid
+        val start = _uiState.value
+        val uid = start.customerUid ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(isOrdersLoading = true, ordersErrorMessage = null) }
             try {
-                val orders = if (!uid.isNullOrBlank()) {
-                    dataService.getCustomerOrders(uid)
-                } else {
-                    val currentPhone = _uiState.value.userPhone
-                    val currentName = _uiState.value.userName
-                    dataService.getOrders().filter {
-                        (currentPhone.isNotBlank() && it.mobileNumber == currentPhone) ||
-                        (currentName.isNotBlank() && it.customerName.equals(currentName, ignoreCase = true))
-                    }
-                }
+                val orders = dataService.getCustomerOrders(uid).filter(start::ownsOrder)
                 _uiState.update {
+                    if (it.customerSession != start.customerSession) return@update it
                     it.copy(
                         customerOrders = orders,
                         pastOrders = orders,
@@ -1624,6 +1607,7 @@ class ShopViewModel(
                     )
                 }
             } catch (e: Exception) {
+                if (_uiState.value.customerSession != start.customerSession) return@launch
                 Log.w("ShopViewModel", "refreshCustomerOrders error", e)
                 _uiState.update {
                     it.copy(
@@ -1636,10 +1620,12 @@ class ShopViewModel(
     }
 
     fun cancelCustomerOrder(orderId: String, reason: String) {
-        val uid = _uiState.value.customerUid ?: "CUSTOMER"
+        val start = _uiState.value
+        val uid = start.customerUid ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(isOrdersLoading = true) }
             val result = dataService.cancelOrder(orderId, reason, uid)
+            if (_uiState.value.customerSession != start.customerSession) return@launch
             result.fold(
                 onSuccess = { cancelledOrder ->
                     showToast("Order #${cancelledOrder.orderId} cancelled.")
