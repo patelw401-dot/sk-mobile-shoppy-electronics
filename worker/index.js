@@ -3,7 +3,7 @@ import {verifyFirebaseToken} from "./auth.js";
 import {createRepair,updateRepairStatus} from "./repairs.js";
 import {firestore} from "./firestore.js";
 import {rewardIntegrationRoute} from "./rewardIntegrationRoute.js";
-import {createOrder,cancelOrder,codStatus,isStoreOwner,updateOrderStatus,StatusError} from "./orders.js";
+import {createOrder,cancelOrder,codStatus,isStoreOwner,updateOrderStatus,StatusError,CheckoutChanged} from "./orders.js";
 const checkoutRoutes=["/orders","/orders/offer","/orders/cancel","/orders/cod-status"];
 const orderRoutes=[...checkoutRoutes,"/orders/status","/repairs","/repairs/status"];
 export default {
@@ -66,6 +66,7 @@ export default {
     const result=await operation(db,claims.sub,input,claims);
     return reply({data:result});
    }catch(error){
+    if(error instanceof CheckoutChanged)return reply({code:"CHECKOUT_CHANGED",error:error.message},409);
     if(orderRoute && error instanceof StatusError)return reply({error:error.message},400);
     if(statusRoute){
      if(error instanceof StatusError || error.message==="Invalid identifier")return reply({error:error.message},400);

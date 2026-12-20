@@ -1,3 +1,4 @@
+import { checkDeliveryConflict } from './deliveryQuote.js';
 const stagingWorker = 'https://sk-mobile-shoppy-electronics.patelw401.workers.dev';
 
 export function stagingConfig(env) {
@@ -32,6 +33,7 @@ export async function sendStagingOrder(name, payload, auth, send = fetch) {
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await user.getIdToken() },
     body: JSON.stringify(payload)
   });
+  if (response.status === 409) checkDeliveryConflict(409, await response.json().catch(() => null));
   if (!response.ok && name === 'updateStoreOrderStatus') {
     const detail = await response.json().catch(() => null);
     throw new Error(detail?.error || `Status update failed (HTTP ${response.status}).`);

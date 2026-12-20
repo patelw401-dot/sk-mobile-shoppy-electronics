@@ -728,6 +728,8 @@ private fun SKMobileMainContent(
                             }
                         } else CheckoutScreen(
                             checkCod = shopViewModel::customerCodAllowed,
+                            codPreviousTotal = shopUiState.codPreviousTotal,
+                            onReviewPrices = shopViewModel::dismissCodReview,
                             cartItems = shopUiState.cartItems,
                             subtotal = shopUiState.cartSubtotal,
                             total = shopUiState.cartTotal,
@@ -744,11 +746,11 @@ private fun SKMobileMainContent(
                             onTestPayment = if (BuildConfig.ORDER_API.isNotBlank() && context is MainActivity) {
                                 { payload, amount, isCurrent -> context.startTestCheckout(payload, amount, isCurrent) }
                             } else null,
-                            onPlaceOrder = { name, phone, address, city, state, pin, delivery, payment ->
-                                shopViewModel.placeOrder(name, phone, address, city, state, pin, delivery, payment)
+                            onPlaceOrder = { name, phone, address, city, state, pin, delivery, payment, expected ->
+                                shopViewModel.placeOrder(name, phone, address, city, state, pin, delivery, payment, expected)
                             },
                             onPlaceOfferOrder = { name, phone, address, city, state, pin, delivery, payment, code, expected ->
-                                shopViewModel.placeOrder(name, phone, address, city, state, pin, delivery, payment, code, expected)
+                                shopViewModel.placeOrder(name, phone, address, city, state, pin, delivery, payment, expected, code)
                             },
                             onBack = { shopViewModel.navigateBack() }
                         )
