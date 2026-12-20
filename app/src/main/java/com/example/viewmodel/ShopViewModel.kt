@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
@@ -680,8 +681,14 @@ class ShopViewModel(
     fun addToCart(product: Product, quantity: Int = 1) {
         if (ownerShoppingBlocked()) return
         if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon"); return }
-        _uiState.update { state ->
+        putInCart(product, quantity, incrementExisting = true)
+    }
+
+    private fun putInCart(product: Product, quantity: Int, incrementExisting: Boolean) {
+        val updated = _uiState.updateAndGet { state ->
             val existingIndex = state.cartItems.indexOfFirst { it.product.id == product.id }
+            // Buy checks out the customer's selection. Only + Cart adds more units.
+            if (existingIndex != -1 && !incrementExisting) return
             val newItems = if (existingIndex != -1) {
                 state.cartItems.mapIndexed { index, item ->
                     if (index == existingIndex) item.copy(quantity = item.quantity + quantity) else item
@@ -689,14 +696,12 @@ class ShopViewModel(
             } else {
                 state.cartItems + CartItem(product = product, quantity = quantity)
             }
-            viewModelScope.launch {
-                dataService.saveCart(newItems)
-            }
             state.copy(
                 cartItems = newItems,
                 toastMessage = "Added ${product.name.take(24)}... to cart"
             )
         }
+        viewModelScope.launch { dataService.saveCart(updated.cartItems) }
     }
 
     fun updateCartQuantity(productId: String, delta: Int) {
@@ -756,7 +761,7 @@ class ShopViewModel(
     fun buyNow(product: Product) {
         if (ownerShoppingBlocked()) return
         if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon"); return }
-        addToCart(product, 1)
+        putInCart(product, quantity = 1, incrementExisting = false)
         navigateTo(AppScreen.CHECKOUT)
     }
 
