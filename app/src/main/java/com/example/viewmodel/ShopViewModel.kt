@@ -215,6 +215,13 @@ internal fun ShopUiState.forCustomer(uid: String?): ShopUiState {
 internal fun ShopUiState.ownsOrder(order: ShopOrder): Boolean =
     isCustomerAuthenticated && !customerUid.isNullOrBlank() && order.customerUid == customerUid
 
+internal fun ShopUiState.withRepairHistory(repairs: List<RepairBooking>): ShopUiState {
+    // A guest may have just received a local confirmation. Never restore
+    // anonymous bookings from device history or overwrite this session's result.
+    val owner = customerUid?.takeIf { isCustomerAuthenticated && it.isNotBlank() } ?: return this
+    return copy(activeRepairBookings = repairs.filter { it.customerUid == owner })
+}
+
 class ShopViewModel(
     private val dataService: DataService = DataServiceLocator.getDataService()
 ) : ViewModel() {
@@ -419,7 +426,7 @@ class ShopViewModel(
         // Collect repair bookings & detect customer repair status updates
         viewModelScope.launch {
             dataService.observeRepairBookings().collect { repairs ->
-                _uiState.update { state -> state.copy(activeRepairBookings = repairs.filter { it.customerUid == state.customerUid }) }
+                _uiState.update { it.withRepairHistory(repairs) }
 
                 val currentUid = _uiState.value.customerUid
                 if (!currentUid.isNullOrBlank()) {

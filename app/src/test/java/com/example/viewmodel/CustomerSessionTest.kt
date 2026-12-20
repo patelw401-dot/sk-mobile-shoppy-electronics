@@ -66,6 +66,14 @@ class CustomerSessionTest {
             assertFalse(next.ownsOrder(order))
             assertFalse(next.ownsOrder(order.copy(customerUid = "")))
         }
+        val anonymous = repair.copy(bookingId = "guest", customerUid = "")
+        val stale = listOf(anonymous, repair)
+        assertTrue(guest.withRepairHistory(stale).activeRepairBookings.isEmpty())
+        val second = first.forCustomer("account-B")
+        assertTrue(second.withRepairHistory(stale).activeRepairBookings.isEmpty())
+        assertEquals(listOf(repair), first.withRepairHistory(stale).activeRepairBookings)
+        val local = guest.copy(activeRepairBookings = listOf(anonymous))
+        assertSame(local, local.withRepairHistory(stale))
         assertNotEquals(first.customerSession, guest.forCustomer("account-A").customerSession)
     }
 
