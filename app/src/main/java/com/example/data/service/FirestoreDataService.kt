@@ -976,7 +976,14 @@ class FirestoreDataService(
 
     private suspend fun callCustomerOrder(name: String, payload: Map<String, Any?>): Any? {
         val endpoint = com.example.BuildConfig.ORDER_API
-        if (endpoint.isBlank()) return orderFunctions.getHttpsCallable(name).call(payload).await().data
+        if (endpoint.isBlank()) {
+            try {
+                return orderFunctions.getHttpsCallable(name).call(payload).await().data
+            } catch (e: com.google.firebase.functions.FirebaseFunctionsException) {
+                if ((e.details as? Map<*, *>)?.get("code") == "CHECKOUT_CHANGED") throw CheckoutChangedException()
+                throw e
+            }
+        }
         val uri = java.net.URI(endpoint)
         require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null)
         val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: error("Sign in first.")
@@ -998,6 +1005,10 @@ class FirestoreDataService(
             val body = adapter.toJson(payload).toRequestBody("application/json".toMediaType())
             val request = okhttp3.Request.Builder().url(url).header("Authorization", "Bearer " + token).post(body).build()
             stagingHttp.newCall(request).execute().use { response ->
+                if (response.code == 409) {
+                    val detail = adapter.fromJson(response.body?.string().orEmpty()) as? Map<*, *>
+                    if (detail?.get("code") == "CHECKOUT_CHANGED") throw CheckoutChangedException()
+                }
                 if (!response.isSuccessful) error("Order service unavailable or request rejected.")
                 val parsed = adapter.fromJson(response.body?.string() ?: error("Missing response")) as? Map<*, *>
                 parsed?.get("data") ?: error("Missing confirmation")
@@ -1006,7 +1017,8 @@ class FirestoreDataService(
     }
 
     private fun checkoutDetails(order: ShopOrder) = listOf(
-        order.items.map { Triple(it.product.id, it.quantity, it.selectedColor) },
+        order.items.map { listOf(it.product.id, it.quantity, it.selectedColor, it.product.price) },
+        order.totalAmount,
         order.customerName, order.mobileNumber, order.address, order.city, order.state,
         order.pinCode, order.deliveryOption, order.paymentMethod, order.couponCode
     )
@@ -1051,13 +1063,14 @@ class FirestoreDataService(
             }
 
             val items = order.items.map { item ->
-                mapOf("id" to item.product.id, "quantity" to item.quantity, "color" to item.selectedColor)
+                mapOf("id" to item.product.id, "quantity" to item.quantity, "color" to item.selectedColor,
+                    "expectedPrice" to item.product.price)
             }
             val payload = mapOf(
                 "orderId" to order.orderId, "customerName" to order.customerName,
                 "phone" to order.mobileNumber, "address" to order.address, "city" to order.city,
                 "state" to order.state, "pinCode" to order.pinCode, "deliveryMethod" to order.deliveryOption,
-                "paymentMethod" to order.paymentMethod, "items" to items,
+                "paymentMethod" to order.paymentMethod, "items" to items, "total" to order.totalAmount,
                 "couponCode" to order.couponCode, "offerExpectedTotal" to order.offerExpectedTotal
             )
             val response = callCustomerOrder(if (order.couponCode.isBlank()) "createStoreOrder" else "createOfferOrder", payload) as? Map<*, *>

@@ -1,4 +1,5 @@
 import { createSuccessfulReadCache } from './successfulReadCache.js';
+import { checkDeliveryConflict, deliveryItems } from './deliveryQuote.js';
 import { canOpenAdmin, STORE_OWNER_EMAIL } from './adminAccess.js';
 import { stagingConfig, sendStagingOrder } from './stagingOrders';
 import { getFunctions, httpsCallable } from 'firebase/functions';
@@ -836,6 +837,7 @@ async function callCustomerOrder(name, payload) {
       body: JSON.stringify(payload)
     });
     const body = await res.json();
+    if (auth.currentUser?.uid === user.uid) checkDeliveryConflict(res.status, body);
     if (!res.ok || !body?.data || auth.currentUser?.uid !== user.uid) {
       throw new Error(body?.error || 'Order not confirmed. Check My Orders before retrying.');
     }
@@ -857,7 +859,7 @@ export async function createCustomerOrderInFirestore(orderData, currentUser) {
     ...orderData,
     deliveryMethod: orderData.deliveryType,
     pinCode: orderData.pincode,
-    items: orderData.items.map(({ id, quantity, selectedColor }) => ({ id, quantity, color: selectedColor || '' }))
+    items: deliveryItems(orderData.items)
   });
   if (!order || order.id !== orderData.orderId || order.customerId !== currentUser.uid) throw new Error('Order confirmation unavailable. Check My Orders before retrying.');
   return { success: true, orderId: order.id, order };

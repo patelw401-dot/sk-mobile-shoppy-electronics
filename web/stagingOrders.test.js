@@ -3,6 +3,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stagingConfig, sendStagingOrder } from './src/stagingOrders.js';
 import { canPayAtDelivery, isPayOnDelivery } from './src/codEligibility.js';
+import { deliveryItems, deliveryQuote, priceReviewRequired, deliveryAttemptKey } from './src/deliveryQuote.js';
+
+test('COD tracks the exact displayed line prices and requires a new review on a live price change', () => {
+  const cart = [{id:'a',quantity:1,price:1399},{id:'b',quantity:1,price:999}];
+  const before = deliveryQuote(cart,2398,'');
+  const adjusted = [{...cart[0],price:1499},{...cart[1],price:899}];
+  assert.deepEqual(deliveryItems(cart).map(i => i.expectedPrice),[1399,999]);
+  assert.ok(priceReviewRequired(before, deliveryQuote(adjusted,2398,'')));
+  assert.ok(priceReviewRequired(before, deliveryQuote(cart,2400,'')));
+  assert.equal(priceReviewRequired(before, before),false);
+  assert.equal(priceReviewRequired(before, deliveryQuote(cart,2200,'SAVE')),false);
+  const retry = items => deliveryAttemptKey('u',{items,total:items[0].price});
+  assert.equal(retry(cart),retry(adjusted));
+  assert.notEqual(retry(cart),retry([{...cart[0],quantity:2},cart[1]]));
+});
+
+test('checkout conflicts reach the review prompt without retrying automatically', async () => {
+  const auth = {app:{options:{projectId:'sk-mobile-staging'}},currentUser:{getIdToken:async ()=>'test'}};
+  let calls = 0;
+  await assert.rejects(sendStagingOrder('createStoreOrder',{},auth,async () => {
+    calls++;
+    return Response.json({code:'CHECKOUT_CHANGED'},{status:409});
+  }),{code:'CHECKOUT_CHANGED'});
+  assert.equal(calls,1);
+});
 
 test('delivery payment requires current customer permission and the global switch', () => {
   const result = {uid:'a', allowed:true};

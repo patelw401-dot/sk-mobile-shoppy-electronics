@@ -79,13 +79,16 @@ fun CheckoutScreen(
         state: String,
         pinCode: String,
         deliveryOption: String,
-        paymentMethod: String
+        paymentMethod: String,
+        expectedTotal: Int
     ) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onPlaceOfferOrder: ((String, String, String, String, String, String, String, String, String, Int) -> Unit)? = null,
     onTestPayment: ((org.json.JSONObject, Long, () -> Boolean) -> Unit)? = null,
     customerUid: String? = null,
+    codPreviousTotal: Int? = null,
+    onReviewPrices: () -> Unit = {},
     checkCod: suspend (String) -> Boolean = { error("COD eligibility unavailable.") }
 ) {
     val onlinePaymentLabel = if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Razorpay Online (TEST)" else "Razorpay Online"
@@ -102,6 +105,9 @@ fun CheckoutScreen(
     val matchedOffer = offers.singleOrNull { it.isVisible(offerNow) && it.couponPercent > 0 && it.couponCode.equals(coupon.trim(), true) }
     val couponDiscount = matchedOffer?.let { offer -> (cartItems.filter { it.product.id in offer.productIds }.sumOf { it.product.price.toLong() * it.quantity } * offer.couponPercent / 100).coerceIn(0L, total.toLong()).toInt() } ?: 0
     val payable = total + deliveryFee - couponDiscount
+    if (codPreviousTotal != null) {
+        CodPriceReview(codPreviousTotal, payable, coupon.isNotBlank() && couponDiscount == 0, onReviewPrices)
+    }
     val savedStore = remember(context) { SavedCheckoutDetails(context.applicationContext) }
     val owner = customerUid.takeIf { isCustomerAuthenticated }
     var saved by remember(owner) { mutableStateOf(savedStore.load(owner)) }
@@ -643,7 +649,7 @@ fun CheckoutScreen(
 
                     Button(
                         onClick = {
-                            if (isSubmitting || selectedPaymentMethod.isEmpty()) return@Button
+                            if (isSubmitting || codPreviousTotal != null || selectedPaymentMethod.isEmpty()) return@Button
                             if (!isCustomerAuthenticated) {
                                 onSignInRequired()
                                 return@Button
@@ -673,11 +679,12 @@ fun CheckoutScreen(
                                 state,
                                 pinCode,
                                 selectedDeliveryOption,
-                                selectedPaymentMethod
+                                selectedPaymentMethod,
+                                payable
                             )
                         }
                     },
-                    enabled = selectedPaymentMethod.isNotEmpty() && !isSubmitting && (coupon.isBlank() || couponDiscount > 0),
+                    enabled = codPreviousTotal == null && selectedPaymentMethod.isNotEmpty() && !isSubmitting && (coupon.isBlank() || couponDiscount > 0),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ShopPrimaryBlue,
                         contentColor = Color.White
@@ -705,6 +712,25 @@ fun CheckoutScreen(
         }
     }
 }
+}
+
+@Composable
+internal fun CodPriceReview(previous: Int, updated: Int, invalidCoupon: Boolean, onReview: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onReview,
+        containerColor = BlackSurface,
+        title = { Text("Review updated prices", color = TextMain) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("No order was placed.", color = TextMain)
+                Text("Previous total  " + formatInr(previous), color = TextSecondary)
+                Text("Updated total  " + formatInr(updated), color = GoldPrimary, fontWeight = FontWeight.Bold)
+                Text(if (invalidCoupon) "Check your coupon or remove it to continue."
+                    else "Check the item prices and tap Place Order again to confirm.", color = TextMain)
+            }
+        },
+        confirmButton = { TextButton(onClick = onReview) { Text("Review order", color = GoldPrimary) } }
+    )
 }
 
 internal fun showCashOnDelivery(storeEnabled: Boolean, uid: String?, allowed: Boolean?): Boolean =

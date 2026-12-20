@@ -100,7 +100,17 @@ async function createOrder(request) {
     if (input.couponCode) {
       const campaigns = await transaction.get(db.collection('settings').doc('offer_banners'));
       try { offer = priceOffer(campaigns.get('banners'), input, items, subtotal, now); }
-      catch (error) { throw new HttpsError('failed-precondition', error.message); }
+      catch (error) { throw new HttpsError('failed-precondition', error.message, {code:'CHECKOUT_CHANGED'}); }
+    }
+    const expected = input.total === undefined && text(input.couponCode, 40) ? input.offerExpectedTotal : input.total;
+    if (!Number.isSafeInteger(expected) || expected < 1) {
+      throw new HttpsError('failed-precondition', 'Update the app and review the checkout total before ordering.');
+    }
+    if (expected !== offer.total || items.some((item, index) => {
+      const shown = input.items[index].expectedPrice;
+      return shown !== undefined && shown !== item.price;
+    })) {
+      throw new HttpsError('failed-precondition', 'Prices changed. Review the new total and confirm again.', {code:'CHECKOUT_CHANGED'});
     }
     const order = {
       id: orderId, orderId, customerId: uid, customerName, phone, address, pinCode,

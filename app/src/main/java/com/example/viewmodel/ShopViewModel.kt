@@ -12,6 +12,7 @@ import com.example.data.service.DataService
 import com.example.data.service.DataServiceLocator
 import com.example.data.service.LocalDataService
 import com.example.data.service.OrderConfirmationException
+import com.example.data.service.CheckoutChangedException
 import com.example.model.AppNotification
 import com.example.model.CartItem
 import com.example.model.CustomerReview
@@ -116,6 +117,7 @@ data class ShopUiState(
     val otpSentPhoneNumber: String? = null,
     val customerAuthError: String? = null,
     val isSubmittingOrder: Boolean = false,
+    val codPreviousTotal: Int? = null,
     val isSubmittingRepair: Boolean = false,
     val isSubmittingSell: Boolean = false,
     val userName: String = "Guest Customer",
@@ -925,6 +927,36 @@ class ShopViewModel(
 
     private var pendingOrderAttempt: ShopOrder? = null
 
+    fun dismissCodReview() = _uiState.update { it.copy(codPreviousTotal = null) }
+
+    private suspend fun reviewChangedCheckout(attempt: ShopOrder) {
+        // Only a definite rejection can discard the retry key. Never submit on refresh.
+        pendingOrderAttempt = null
+        fun isCurrent(state: ShopUiState) = state.currentScreen == AppScreen.CHECKOUT &&
+            state.customerUid == attempt.customerUid && state.cartItems == attempt.items
+        if (!isCurrent(_uiState.value)) {
+            _uiState.update { it.copy(isSubmittingOrder = false) }
+            return
+        }
+        val updated = try {
+            kotlinx.coroutines.withTimeoutOrNull(20_000L) { dataService.verifyCheckoutCart(attempt.items) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) { null }
+        if (!isCurrent(_uiState.value)) {
+            _uiState.update { it.copy(isSubmittingOrder = false) }
+            return
+        }
+        if (updated == null) {
+            _uiState.update { it.copy(isSubmittingOrder = false,
+                toastMessage = "No order placed. Could not refresh prices. Review the cart and retry.") }
+            navigateTo(AppScreen.CART)
+            return
+        }
+        _uiState.update { it.copy(isSubmittingOrder = false, cartItems = updated, codPreviousTotal = attempt.totalAmount) }
+        dataService.saveCart(updated)
+    }
+
     fun placeOrder(
         customerName: String,
         mobileNumber: String,
@@ -934,13 +966,14 @@ class ShopViewModel(
         pinCode: String,
         deliveryOption: String,
         paymentMethod: String,
-        couponCode: String = "",
-        offerExpectedTotal: Int? = null
+        expectedTotal: Int,
+        couponCode: String = ""
     ) {
         if (ownerShoppingBlocked()) return
         if (couponCode.isNotBlank() && dataService !is com.example.data.service.FirestoreDataService) { showToast("Coupon checkout requires the online order service."); return }
         val currentUiState = _uiState.value
         if (currentUiState.isSubmittingOrder || currentUiState.cartItems.isEmpty()) return
+        if (currentUiState.codPreviousTotal != null || expectedTotal < 1) return
         if (currentUiState.cartItems.any { phoneComingSoon(it.product) }) { showToast("Phone sales — Coming Soon. Remove phones from cart."); return }
         if (paymentMethod != "Cash on Delivery") return
         if (!currentUiState.shopInfo.codEnabled) {
@@ -964,7 +997,7 @@ class ShopViewModel(
             subtotal = currentUiState.cartSubtotal,
             discount = currentUiState.cartTotalSavings,
             deliveryFee = currentUiState.deliveryFee,
-            totalAmount = currentUiState.cartTotal + currentUiState.deliveryFee,
+            totalAmount = expectedTotal,
             customerName = customerName,
             mobileNumber = mobileNumber,
             address = address,
@@ -981,7 +1014,7 @@ class ShopViewModel(
             bankSettlementStatus = "Unsettled",
             idempotencyKey = proposedId,
             couponCode = couponCode,
-            offerExpectedTotal = offerExpectedTotal
+            offerExpectedTotal = expectedTotal.takeIf { couponCode.isNotBlank() }
         )
 
         val previous = pendingOrderAttempt
@@ -992,13 +1025,18 @@ class ShopViewModel(
             previous.customerName == candidate.customerName && previous.mobileNumber == candidate.mobileNumber &&
             previous.address == candidate.address && previous.city == candidate.city &&
             previous.state == candidate.state && previous.pinCode == candidate.pinCode &&
-            previous.deliveryOption == candidate.deliveryOption && previous.couponCode == candidate.couponCode && previous.offerExpectedTotal == candidate.offerExpectedTotal
-        ) previous else candidate
+            previous.deliveryOption == candidate.deliveryOption && previous.couponCode == candidate.couponCode
+        ) candidate.copy(orderId = previous.orderId, idempotencyKey = previous.idempotencyKey,
+            paymentGatewayRef = previous.paymentGatewayRef) else candidate
         pendingOrderAttempt = order
         val orderId = order.orderId
 
         viewModelScope.launch {
             val result = dataService.createOrder(order)
+            if (result.exceptionOrNull() is CheckoutChangedException) {
+                reviewChangedCheckout(order)
+                return@launch
+            }
             val confirmed = result.getOrNull()
             if (confirmed == null) {
                 val message = (result.exceptionOrNull() as? OrderConfirmationException)?.message
@@ -1414,6 +1452,7 @@ class ShopViewModel(
                 phoneVerificationId = null,
                 customerAuthError = null,
                 userName = "Guest Customer",
+                codPreviousTotal = null,
                 recentProductIds = emptyList(),
                 homeSectionTitle = null,
                 homeSectionProductIds = null,

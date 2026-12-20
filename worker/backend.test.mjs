@@ -21,7 +21,7 @@ function fakeDb(){
   return result;
  }};
 }
-const input={orderId:'o',customerName:'Test',phone:'1234567890',address:'Test address',items:[{id:'p',quantity:2,price:1}]};
+const input={orderId:'o',customerName:'Test',phone:'1234567890',address:'Test address',total:200,items:[{id:'p',quantity:2,price:1}]};
 test('server price and stock, idempotent order and cancellation',async()=>{
  const db=fakeDb();const o=await createOrder(db,'u',input);assert.equal(o.total,200);assert.equal(db.data.get('products/p').stock,3);
  await createOrder(db,'u',input);assert.equal(db.data.get('products/p').stock,3);
@@ -111,7 +111,8 @@ test('invalid quantities and duplicate item stock overflow leave data unchanged'
 });
 test('forged order fields ignored and another customer cannot reuse order ID',async()=>{
  const db=fakeDb();
- const order=await createOrder(db,'u',{...input,customerId:'victim',total:1,paymentStatus:'Paid',status:'Delivered',stockDeducted:false});
+ await assert.rejects(createOrder(db,'u',{...input,total:1}),{name:'Error',message:/Prices or offers changed/});
+ const order=await createOrder(db,'u',{...input,customerId:'victim',paymentStatus:'Paid',status:'Delivered',stockDeducted:false});
  assert.equal(order.customerId,'u');assert.equal(order.total,200);assert.equal(order.paymentStatus,'Pending');assert.equal(order.status,'Order Placed');assert.equal(order.stockDeducted,true);
  await assert.rejects(createOrder(db,'other',input),/unavailable/);
  assert.equal(db.data.get('products/p').stock,3);
@@ -208,7 +209,7 @@ test('coupon order uses catalog price and records campaign, rejects changed tota
  db.data.set('settings/offer_banners',{banners:[{id:'offer1',active:true,startsAt:0,endsAt:0,action:'PRODUCT',couponCode:'SAVE10',couponPercent:10,productIds:['p']}]});
  await assert.rejects(createOrder(db,'u',{...input,couponCode:'SAVE10',offerExpectedTotal:1}));
  assert.equal(db.data.get('products/p').stock,5);
- const order=await createOrder(db,'u',{...input,couponCode:'save10',offerExpectedTotal:180});
+ const order=await createOrder(db,'u',{...input,total:180,couponCode:'save10',offerExpectedTotal:180});
  assert.equal(order.discount,20);assert.equal(order.total,180);assert.equal(order.offerCampaignId,'offer1');
  assert.equal(db.data.get('products/p').stock,3);
  await createOrder(db,'u',{...input,couponCode:'save10',offerExpectedTotal:180});
@@ -410,4 +411,54 @@ test('failed cancellation leaves COD available and order unchanged',async()=>{
  await assert.rejects(cancelOrder(db,'u',input),/Missing product/);
  assert.equal(db.data.get('orders/o').orderStatus,'Order Placed');
  assert.equal((await codStatus(db,'u')).allowed,true);
+});
+
+test('COD and doorstep QR stop changed prices before any write and allow a reviewed retry',async()=>{
+ for(const paymentMethod of ['Cash on Delivery','UPI / QR Code on Delivery']){
+  for(const next of [999,699]){
+   const db=fakeDb();
+   const product=db.data.get('products/p');
+   product.price=next;
+   const quote={...input,paymentMethod,total:799,items:[{id:'p',quantity:1,expectedPrice:799}]};
+   await assert.rejects(createOrder(db,'u',quote),/No order was placed/);
+   assert.deepEqual([...db.data.keys()],['products/p']);
+   assert.equal(db.data.get('products/p').stock,5);
+   const reviewed={...quote,total:next,items:[{id:'p',quantity:1,expectedPrice:next}]};
+   assert.equal((await createOrder(db,'u',reviewed)).total,next);
+   assert.equal(db.data.get('products/p').stock,4);
+   db.data.get('products/p').price=next+111;
+   assert.equal((await createOrder(db,'u',reviewed)).total,next);
+   assert.equal(db.data.get('products/p').stock,4);
+  }
+ }
+});
+test('multiple items are checked even when opposite price changes leave total unchanged',async()=>{
+ const db=fakeDb();
+ db.data.get('products/p').price=1499;
+ db.data.set('products/q',{stock:3,price:899,inStock:true,category:'Chargers'});
+ const items=[{id:'p',quantity:1,expectedPrice:1399},{id:'q',quantity:1,expectedPrice:999}];
+ await assert.rejects(createOrder(db,'u',{...input,total:2398,items}),/No order was placed/);
+ assert.equal(db.data.size,2);
+ assert.equal(db.data.get('products/p').stock,5);
+ assert.equal(db.data.get('products/q').stock,3);
+ const updated=[{...items[0],expectedPrice:1499},{...items[1],expectedPrice:899}];
+ assert.equal((await createOrder(db,'u',{...input,total:2398,items:updated})).total,2398);
+});
+test('missing or malformed COD quotes never silently use the current price',async()=>{
+ const db=fakeDb();
+ for(const total of [undefined,null,0,200.1,-200,'200',NaN,Infinity]){
+  await assert.rejects(createOrder(db,'u',{...input,total,offerExpectedTotal:200}),/Update the app/);
+ }
+ assert.equal(db.data.size,1);
+ assert.equal(db.data.get('products/p').stock,5);
+});
+test('discounted total is checked independently from subtotal and legacy coupon quotes still work',async()=>{
+ const db=fakeDb();
+ db.data.set('settings/offer_banners',{banners:[{id:'b',active:true,startsAt:0,endsAt:0,action:'PRODUCT',couponCode:'SAVE',couponPercent:10,productIds:['p']}]});
+ const discounted={...input,couponCode:'SAVE',offerExpectedTotal:180};
+ await assert.rejects(createOrder(db,'u',discounted),/No order was placed/);
+ await assert.rejects(createOrder(db,'u',{...discounted,total:170,offerExpectedTotal:170}),/No order was placed/);
+ assert.equal(db.data.get('products/p').stock,5);
+ assert.equal(db.data.has('orders/o'),false);
+ assert.equal((await createOrder(db,'u',{...discounted,total:undefined})).total,180);
 });

@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db, customerCodAllowed } from '../firebase';
 import { canPayAtDelivery } from '../codEligibility';
+import { deliveryAttemptKey, deliveryQuote, priceReviewRequired } from '../deliveryQuote';
 import RazorpayPilot, {pendingPayment} from '../components/RazorpayPilot';
 import { 
   createCustomerOrderInFirestore, 
@@ -103,6 +104,14 @@ export default function CheckoutPage({
   const discount=offer?Math.floor(eligible*offer.couponPercent/100):0;
   const totalAmount = subtotal + deliveryFee - discount;
   const invalidCoupon=!!couponCode&&(!offer||discount<1||!Number.isSafeInteger(totalAmount)||totalAmount<1);
+  const quote = deliveryQuote(cart, totalAmount, couponCode);
+  const [reviewed, setReviewed] = useState(quote);
+  const [rejectedQuote, setRejectedQuote] = useState(null);
+  const changed = priceReviewRequired(reviewed, quote);
+  const reviewRequired = !!rejectedQuote || changed;
+  useEffect(() => {
+    if (!reviewRequired && reviewed.coupon !== couponCode) setReviewed(quote);
+  }, [reviewRequired, reviewed.coupon, couponCode, quote.lines, totalAmount]);
 
 
   const handleInputChange = (e) => {
@@ -176,7 +185,7 @@ export default function CheckoutPage({
   };
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
-    if (isPlacingOrder || !codEnabled) return;
+    if (isPlacingOrder || !codEnabled || reviewRequired) return;
     if (paymentPending || pendingPayment(currentUser?.uid)) {onShowToast?.('Recover your existing payment before placing another order.','error');return;}
     if (invalidCoupon) {onShowToast?.('Coupon unavailable or expired. Remove it or enter a valid code.','error');return;}
 
@@ -200,7 +209,7 @@ export default function CheckoutPage({
       const orderPayload = preparePayload();
       if (!orderPayload) return;
 
-      const attemptKey = JSON.stringify([currentUser.uid, orderPayload]);
+      const attemptKey = deliveryAttemptKey(currentUser.uid, orderPayload);
       if (orderAttempt.current?.key !== attemptKey) {
         orderAttempt.current = { key: attemptKey, id: `SKM-ORD-${crypto.randomUUID()}` };
       }
@@ -215,6 +224,10 @@ export default function CheckoutPage({
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       console.error('Failed to place order:', err);
+      if (err.code === 'CHECKOUT_CHANGED') {
+        orderAttempt.current = null;
+        setRejectedQuote(quote);
+      }
       retryCod();
       onShowToast?.(err.message || 'Error placing order in Firestore.', 'error');
     } finally {
@@ -622,9 +635,20 @@ export default function CheckoutPage({
             <section className="border border-[#333] rounded-xl p-4 space-y-2"><label className="block text-sm font-bold">Offer coupon<input className="mt-2 block w-full bg-[#222] border border-[#444] p-2 rounded" value={coupon} maxLength={40} disabled={isPlacingOrder} onChange={e=>setCoupon(e.target.value)} placeholder="Enter coupon code"/></label>{couponCode&&<p role="status" className="text-xs">{invalidCoupon?(offersReady?'Coupon unavailable, expired or not eligible.':'Checking offers…'):'Estimated coupon discount ₹'+discount.toLocaleString('en-IN')+'; confirmed by server.'}</p>}</section>
             <RazorpayPilot key={currentUser?.uid} uid={currentUser?.uid} onlineEnabled={onlineEnabled} codEnabled={codEnabled} prepare={onlineEnabled ? preparePayload : null} onPending={setPaymentPending} onComplete={(id,fresh)=>{if(fresh)onClearCart?.();onShowToast?.('Verified paid order '+id,'success');setActivePage('my-orders');}} />
             {/* Delivery orders only. Online checkout has its own button. */}
+            {codEnabled && reviewRequired && <div role="alert" className="rounded-xl border border-amber-500/40 p-4 space-y-2 text-sm">
+              <strong className="text-amber-300">Review updated prices</strong>
+              <p>No order was placed. Check your items and coupon before confirming.</p>
+              <p>Previous total ₹{(rejectedQuote || reviewed).total.toLocaleString('en-IN')}</p>
+              <p className="font-bold">Current total ₹{totalAmount.toLocaleString('en-IN')}</p>
+              <button type="button" disabled={invalidCoupon || isPlacingOrder}
+                className="outline-gold-btn disabled:opacity-50"
+                onClick={() => { setReviewed(quote); setRejectedQuote(null); }}>
+                Accept updated prices
+              </button>
+            </div>}
             {codEnabled && <button
               type="submit"
-              disabled={isPlacingOrder || invalidCoupon || paymentPending}
+              disabled={isPlacingOrder || invalidCoupon || paymentPending || reviewRequired}
               className="gold-btn w-full !py-4 !text-sm flex items-center justify-center gap-2 shadow-xl shadow-[#D4AF37]/20 font-black cursor-pointer disabled:opacity-50"
             >
               <Lock size={16} />

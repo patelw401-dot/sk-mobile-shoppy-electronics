@@ -17,9 +17,19 @@ test('catalog pricing, last-unit stock, idempotent order creation and cancellati
   try {
     const orderData = orderId => ({
       orderId, customerName: 'Test customer', phone: '9999999999', address: 'Udgir',
-      total: 1, paymentStatus: 'Paid', items: [{ id: productId, quantity: 1, price: 1 }]
+      total: 499, paymentStatus: 'Paid', items: [{ id: productId, quantity: 1, price: 1, expectedPrice: 499 }]
     });
     const request = orderId => ({ auth: { uid, token: {} }, data: orderData(orderId) });
+    for (const total of [1, 599, '499', null]) {
+      const stale = request(orderIds[0]);
+      stale.data.total = total;
+      await assert.rejects(createStoreOrder.run(stale), {code: 'failed-precondition'});
+    }
+    const staleLine = request(orderIds[0]);
+    staleLine.data.items[0].expectedPrice = 399;
+    await assert.rejects(createStoreOrder.run(staleLine), {code: 'failed-precondition'});
+    assert.equal((await product.get()).get('stock'), 1);
+    assert.equal((await db.collection('orders').doc(orderIds[0]).get()).exists, false);
     const outcomes = await Promise.allSettled(orderIds.map(id => createStoreOrder.run(request(id))));
     const orders = outcomes.filter(result => result.status === 'fulfilled');
     assert.equal(orders.length, 1);

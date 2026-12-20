@@ -29,6 +29,22 @@ function payOnDelivery(order) {
  return ["Cash on Delivery","Cash on Delivery (COD)","COD","UPI / QR Code on Delivery"].includes(order.paymentMethod)
   && (!order.paymentGatewayRef || String(order.paymentGatewayRef).startsWith("COD-"));
 }
+// The catalogue determines the charge. The client only confirms what it saw, in INR.
+export class CheckoutChanged extends Error {
+ constructor(){super("Prices or offers changed. No order was placed. Review the updated total and confirm again.")}
+}
+
+function checkDeliveryPrices(input, items, payable) {
+ // Older coupon checkouts already send a confirmed, discounted total.
+ const expected = input.total === undefined && text(input.couponCode,40) ? input.offerExpectedTotal : input.total;
+ if (!Number.isSafeInteger(expected) || expected < 1)
+  throw new StatusError("Update the app and review the checkout total before ordering.");
+ if (expected !== payable || items.some((item, index) => {
+  const shown = input.items[index].expectedPrice;
+  return shown !== undefined && shown !== item.price;
+ })) throw new CheckoutChanged();
+}
+
 export async function createOrder(db,uid,input){
  const orderId=id(input.orderId), customerName=text(input.customerName,120),phone=text(input.phone,30),address=text(input.address,600);
  if(!customerName||phone.replace(/\D/g,"").length<10||!address||!Array.isArray(input.items)||!input.items.length||input.items.length>50)throw new Error("Invalid order");
@@ -48,12 +64,22 @@ export async function createOrder(db,uid,input){
    if(!doc||p.active===false||p.isActive===false||p.inStock===false||!Number.isSafeInteger(p.stock)||p.stock<q||!Number.isSafeInteger(p.price)||p.price<1)throw new Error("Product unavailable");
    const categories=[p.categorySlug,p.category].filter(v=>typeof v==="string"&&v.trim()).map(v=>v.toLowerCase().replace(/[^a-z0-9]/g,""));
    if(!categories.length||categories.some(v=>/^(new|old|used|secondhand|refurbished|preowned)?(smartphones?|mobilephones?|mobiles?|phones?)$|^preowned$/.test(v)))throw new Error("Phone sales — Coming Soon");
-   products.set(key,p);writes.push(patch(db.name("products",key),{stock:p.stock-q,inStock:p.stock>q}));
+   products.set(key,p);
   }
   const items=requested.map(i=>{const p=products.get(i.id);return {...i,price:p.price,subtotal:p.price*i.quantity,name:p.name||"Product",imageUrl:p.imageUrl||p.primaryImage||"",brand:p.brand||"",category:p.category||""}});
   const total=items.reduce((s,i)=>s+i.subtotal,0);if(!Number.isSafeInteger(total)||total>2147483647)throw new Error("Invalid total");
   const now=Date.now(),pinCode=text(input.pinCode,12),deliveryMethod=text(input.deliveryMethod,140);
-  const offer=input.couponCode?priceOffer(unpack(await get("settings","offer_banners"))?.banners,input,items,total,now):{discount:0,total,offerCampaignId:"",couponCode:""};
+  let offer={discount:0,total,offerCampaignId:"",couponCode:""};
+  if(input.couponCode){
+   const banners=unpack(await get("settings","offer_banners")).banners;
+   try { offer=priceOffer(banners,input,items,total,now); }
+   catch { throw new CheckoutChanged(); }
+  }
+  checkDeliveryPrices(input,items,offer.total);
+  for(const [key,q] of quantities){
+   const stock=products.get(key).stock;
+   writes.push(patch(db.name("products",key),{stock:stock-q,inStock:stock>q}));
+  }
   const order={id:orderId,orderId,customerId:uid,customerName,phone,address,pinCode,pincode:pinCode,city:text(input.city,100),state:text(input.state,100),deliveryMethod,deliveryType:deliveryMethod,notes:text(input.notes,800),paymentMethod:input.paymentMethod==="UPI / QR Code on Delivery"?input.paymentMethod:"Cash on Delivery",paymentStatus:"Pending",idempotencyKey:orderId,orderStatus:"Order Placed",status:"Order Placed",orderDate:new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeZone:"Asia/Kolkata"}).format(now),items,subtotal:total,...offer,deliveryCharge:0,stockTracking:true,stockDeducted:true,createdAt:now,updatedAt:now,statusHistory:[{status:"Order Placed",timestamp:now,note:"Order placed",updatedBy:"Customer"}]};
   writes.push({update:{name:db.name("orders",orderId),fields:fields(order)},currentDocument:{exists:false}});
   writes.push(orderNotification(db,uid,orderId,"Order Placed",now,order));

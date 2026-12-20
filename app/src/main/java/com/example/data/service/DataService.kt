@@ -115,3 +115,4 @@ interface DataService {
 }
 
 class OrderConfirmationException(message: String) : Exception(message)
+class CheckoutChangedException : Exception("Review updated prices before placing the order.")
