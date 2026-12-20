@@ -974,7 +974,10 @@ class FirestoreDataService(
     private val orderFunctions by lazy { com.google.firebase.functions.FirebaseFunctions.getInstance() }
     private val stagingHttp by lazy { okhttp3.OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build() }
 
-    private suspend fun callCustomerOrder(name: String, payload: Map<String, Any?>): Any? {
+    private suspend fun callCustomerOrder(name: String, payload: Map<String, Any?>, owner: String? = null): Any? {
+        val auth = FirebaseConfig.getAuth()
+        val user = auth.currentUser ?: error("Sign in first.")
+        check(owner == null || owner == user.uid) { "Customer account changed. Reopen the form." }
         val endpoint = com.example.BuildConfig.ORDER_API
         if (endpoint.isBlank()) {
             try {
@@ -986,8 +989,8 @@ class FirestoreDataService(
         }
         val uri = java.net.URI(endpoint)
         require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null)
-        val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: error("Sign in first.")
         val token = user.getIdToken(false).await().token ?: error("Authentication unavailable.")
+        check(auth.currentUser?.uid == user.uid) { "Customer account changed. Reopen the form." }
         return kotlinx.coroutines.withContext(Dispatchers.IO) {
             val path = when (name) {
                 "customerCodStatus" -> "/orders/cod-status"
@@ -1073,7 +1076,7 @@ class FirestoreDataService(
                 "paymentMethod" to order.paymentMethod, "items" to items, "total" to order.totalAmount,
                 "couponCode" to order.couponCode, "offerExpectedTotal" to order.offerExpectedTotal
             )
-            val response = callCustomerOrder(if (order.couponCode.isBlank()) "createStoreOrder" else "createOfferOrder", payload) as? Map<*, *>
+            val response = callCustomerOrder(if (order.couponCode.isBlank()) "createStoreOrder" else "createOfferOrder", payload, order.customerUid) as? Map<*, *>
                 ?: error("Order confirmation is missing.")
             val total = (response["total"] as? Number)?.toInt() ?: error("Order total is missing.")
             val lines = response["items"] as? List<*> ?: error("Order items are missing.")
@@ -1292,12 +1295,11 @@ class FirestoreDataService(
 
     override suspend fun createRepairBooking(booking: RepairBooking): Result<RepairBooking> {
         val currentUid = try { FirebaseConfig.getAuth().currentUser?.uid } catch (e: Exception) { null }
-        val effectiveCustomerId = if (!currentUid.isNullOrBlank()) currentUid else if (booking.customerUid.isNotBlank()) booking.customerUid else booking.customerId
-        val normalizedBooking = if (booking.customerUid.isBlank() && !currentUid.isNullOrBlank()) {
-            booking.copy(customerUid = currentUid)
-        } else {
-            booking
+        if (currentUid.isNullOrBlank() || booking.customerUid != currentUid) {
+            return Result.failure(IllegalStateException("Sign in with your account and reopen the repair form."))
         }
+        val effectiveCustomerId = currentUid
+        val normalizedBooking = booking
 
         return try {
             val docRef = firestore.collection(COLLECTION_REPAIRS).document(normalizedBooking.bookingId)
@@ -1318,14 +1320,16 @@ class FirestoreDataService(
                 "createdAt" to normalizedBooking.bookingTimestamp
             )
             val confirmedBooking = if (com.example.BuildConfig.ORDER_API.isNotBlank()) {
-                val response = callCustomerOrder("createRepair", data + mapOf("bookingId" to normalizedBooking.bookingId)) as? Map<*, *> ?: error("Missing repair confirmation")
+                val response = callCustomerOrder("createRepair", data + mapOf("bookingId" to normalizedBooking.bookingId), currentUid) as? Map<*, *> ?: error("Missing repair confirmation")
                 normalizedBooking.copy(status = response["repairStatus"] as? String ?: error("Missing repair status"), estimatedCost = (response["estimatedCost"] as? String).orEmpty().ifBlank { "Estimate Pending" })
             } else {
                 docRef.set(data).await()
                 normalizedBooking.copy(estimatedCost = "")
             }
 
+            if (FirebaseConfig.getAuth().currentUser?.uid != currentUid) return Result.success(confirmedBooking)
             updateCustomerStats(
+                customerId = currentUid,
                 customerName = normalizedBooking.customerName,
                 phone = normalizedBooking.mobileNumber,
                 address = normalizedBooking.address,
@@ -1333,6 +1337,7 @@ class FirestoreDataService(
                 isOrder = false
             )
 
+            if (FirebaseConfig.getAuth().currentUser?.uid != currentUid) return Result.success(confirmedBooking)
             val updated = listOf(confirmedBooking) + _repairsFlow.value.filterNot { it.bookingId == normalizedBooking.bookingId }
             _repairsFlow.value = updated
             localStorage.saveRepairBookings(updated)
@@ -1542,6 +1547,7 @@ class FirestoreDataService(
     // CUSTOMERS
     // -------------------------------------------------------------
     private suspend fun updateCustomerStats(
+        customerId: String,
         customerName: String,
         phone: String,
         address: String,
@@ -1549,11 +1555,11 @@ class FirestoreDataService(
         isOrder: Boolean
     ) {
         val currentUser = try { FirebaseConfig.getAuth().currentUser } catch (e: Exception) { null }
-        if (phone.isBlank() || currentUser == null) return
+        if (phone.isBlank() || currentUser?.uid != customerId) return
         try {
-            val customerId = currentUser.uid
             val docRef = firestore.collection(COLLECTION_CUSTOMERS).document(customerId)
             val doc = docRef.get().await()
+            if (FirebaseConfig.getAuth().currentUser?.uid != customerId) return
 
             if (doc.exists()) {
                 val existingOrders = doc.getLong("totalOrders")?.toInt() ?: 0

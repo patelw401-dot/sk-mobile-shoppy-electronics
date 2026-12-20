@@ -256,6 +256,19 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `stale repair form cannot submit into a different session`() = kotlinx.coroutines.runBlocking {
+    val viewModel = com.example.viewmodel.ShopViewModel(com.example.data.service.LocalDataService.getInstance())
+    val before = viewModel.uiState.value
+    viewModel.submitRepairBooking(
+      session = before.customerSession - 1, customerName = "Previous", mobileNumber = "1234567890",
+      brand = "Test", model = "Test", problem = "Screen", pickupRequired = true,
+      address = "Private draft", preferredDate = "Today", additionalDetails = ""
+    ).join()
+    assertEquals(before.lastConfirmedBooking, viewModel.uiState.value.lastConfirmedBooking)
+    assertFalse(viewModel.uiState.value.isSubmittingRepair)
+  }
+
+  @Test
   fun `verify submitRepairBooking successful execution resets loading state and updates state`() = kotlinx.coroutines.runBlocking {
     val localService = com.example.data.service.LocalDataService.getInstance()
     val viewModel = com.example.viewmodel.ShopViewModel(localService)
@@ -263,6 +276,7 @@ class ExampleRobolectricTest {
     assertFalse("Loading state must be false initially", viewModel.uiState.value.isSubmittingRepair)
 
     val job = viewModel.submitRepairBooking(
+      session = viewModel.uiState.value.customerSession,
       customerName = "Anita Deshmukh",
       mobileNumber = "9876543210",
       brand = "Xiaomi",
@@ -297,6 +311,7 @@ class ExampleRobolectricTest {
     assertFalse("Loading state must be false initially", viewModel.uiState.value.isSubmittingRepair)
 
     val job = viewModel.submitRepairBooking(
+      session = viewModel.uiState.value.customerSession,
       customerName = "Anita Deshmukh",
       mobileNumber = "9876543210",
       brand = "Samsung",
@@ -322,6 +337,7 @@ class ExampleRobolectricTest {
 
     // Pre-set submitting state to true to simulate an in-flight request
     val job1 = viewModel.submitRepairBooking(
+      session = viewModel.uiState.value.customerSession,
       customerName = "Ramesh Pawar",
       mobileNumber = "9988776655",
       brand = "Vivo",
@@ -336,6 +352,7 @@ class ExampleRobolectricTest {
     // Attempt second submission while first is running
     val countBeforeSecond = viewModel.uiState.value.activeRepairBookings.size
     val job2 = viewModel.submitRepairBooking(
+      session = viewModel.uiState.value.customerSession,
       customerName = "Ramesh Pawar",
       mobileNumber = "9988776655",
       brand = "Vivo",

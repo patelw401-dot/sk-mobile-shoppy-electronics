@@ -346,8 +346,8 @@ export async function saveRepairBookingToFirestore(bookingData, currentUser) {
     throw new Error('Authentication required: You must be logged in with a verified customer account to book a repair.');
   }
 
+  if (auth.currentUser?.uid !== currentUser.uid) throw new Error('Customer account changed. Sign in again.');
   if (staging) {
-    if (auth.currentUser?.uid !== currentUser.uid) throw new Error('Customer account changed. Sign in again.');
     const bookingId = 'SKM-REP-' + crypto.randomUUID();
     const result = await sendStagingOrder('createRepair', {
       bookingId, customerName: bookingData.customerName,
@@ -356,7 +356,7 @@ export async function saveRepairBookingToFirestore(bookingData, currentUser) {
       pickupRequired: bookingData.pickupRequired, address: bookingData.address,
       preferredDate: bookingData.preferredSlot, notes: bookingData.additionalDetails
     }, auth);
-    if (result.data.id !== bookingId || result.data.customerId !== currentUser.uid) throw new Error('Invalid repair confirmation.');
+    if (auth.currentUser?.uid !== currentUser.uid || result.data.id !== bookingId || result.data.customerId !== currentUser.uid) throw new Error('Invalid repair confirmation.');
     return { success: true, bookingId, booking: result.data };
   }
 
@@ -386,6 +386,7 @@ export async function saveRepairBookingToFirestore(bookingData, currentUser) {
   };
 
   await setDoc(docRef, payload);
+  if (auth.currentUser?.uid !== currentUser.uid) throw new Error('Account changed. Check My Repairs in the original account.');
 
   return {
     success: true,
