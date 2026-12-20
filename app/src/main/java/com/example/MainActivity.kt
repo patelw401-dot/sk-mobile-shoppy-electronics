@@ -727,6 +727,7 @@ private fun SKMobileMainContent(
                                 TextButton(onClick = { shopViewModel.navigateTo(AppScreen.MY_ORDERS) }) { Text("My orders / recover payment") }
                             }
                         } else CheckoutScreen(
+                            checkCod = shopViewModel::customerCodAllowed,
                             cartItems = shopUiState.cartItems,
                             subtotal = shopUiState.cartSubtotal,
                             total = shopUiState.cartTotal,

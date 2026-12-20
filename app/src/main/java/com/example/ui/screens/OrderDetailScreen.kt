@@ -150,7 +150,9 @@ fun OrderDetailScreen(
             text = {
                 Column {
                     Text(
-                        text = "Are you sure you want to cancel this order? This action cannot be undone.",
+                        text = if (order.paymentMethod in listOf("Cash on Delivery", "Cash on Delivery (COD)", "COD", "UPI / QR Code on Delivery")) {
+                            "Cancel this order? Future orders on this account will require online payment. You won't be able to pay at delivery."
+                        } else "Are you sure you want to cancel this order? This action cannot be undone.",
                         color = TextSecondary,
                         fontSize = 13.sp
                     )

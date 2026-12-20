@@ -568,3 +568,14 @@ test("Shop expenses are owner-only, validated and immutable", async () => {
   await assertFails(ref.update({...correction,voidReason:"Second correction"}));
   await assertFails(ref.delete());
 });
+
+test("COD restrictions are server-owned even for the signed in customer", async () => {
+  const ref = testEnv.authenticatedContext(ALICE_UID).firestore().collection("codRestrictions").doc(ALICE_UID);
+  await assertFails(ref.set({orderId: "fake"}));
+  await testEnv.withSecurityRulesDisabled(async ctx => {
+    await ctx.firestore().collection("codRestrictions").doc(ALICE_UID).set({orderId: "test"});
+  });
+  await assertFails(ref.get());
+  await assertFails(ref.delete());
+  await assertFails(ref.update({orderId: "other"}));
+});

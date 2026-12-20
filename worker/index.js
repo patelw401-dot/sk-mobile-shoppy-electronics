@@ -3,7 +3,9 @@ import {verifyFirebaseToken} from "./auth.js";
 import {createRepair,updateRepairStatus} from "./repairs.js";
 import {firestore} from "./firestore.js";
 import {rewardIntegrationRoute} from "./rewardIntegrationRoute.js";
-import {createOrder,cancelOrder,isStoreOwner,updateOrderStatus,StatusError} from "./orders.js";
+import {createOrder,cancelOrder,codStatus,isStoreOwner,updateOrderStatus,StatusError} from "./orders.js";
+const checkoutRoutes=["/orders","/orders/offer","/orders/cancel","/orders/cod-status"];
+const orderRoutes=[...checkoutRoutes,"/orders/status","/repairs","/repairs/status"];
 export default {
  async fetch(request,env,ctx) {
   const url=new URL(request.url);
@@ -16,12 +18,12 @@ export default {
   let liveOrigin;
   try {const parsed=new URL(env.PRODUCTION_PAYMENT_WEB_ORIGIN||'');if(parsed.protocol==='https:'&&parsed.origin===env.PRODUCTION_PAYMENT_WEB_ORIGIN)liveOrigin=parsed.origin;}catch{}
   const browserOrder=productionConfig&&env.ENABLE_PRODUCTION_ORDERS==="true"&&
-    (url.pathname==="/orders"||url.pathname==="/orders/offer");
+    checkoutRoutes.includes(url.pathname);
   const allowed=production?(browserPayment||browserOrder?liveOrigin:undefined):env.STAGING_WEB_ORIGIN;
   if(origin && origin!==allowed)return new Response(null,{status:403});
   if(origin){headers["Access-Control-Allow-Origin"]=origin;headers["Vary"]="Origin";}
   if(request.method==="OPTIONS"){
-   if(!origin || !(browserPayment || ["/orders","/orders/offer","/orders/cancel","/orders/status","/repairs","/repairs/status","/auth-check"].includes(url.pathname)))return new Response(null,{status:403});
+   if(!origin || !(browserPayment || orderRoutes.includes(url.pathname) || url.pathname==="/auth-check"))return new Response(null,{status:403});
    return new Response(null,{status:204,headers:{...headers,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Max-Age":"600"}});
   }
   const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
@@ -42,7 +44,7 @@ export default {
     return reply({firebaseConnected:false,stage:status?"firestore_read":stages[error.message]||"connection",...(status?{upstreamStatus:Number(status[1])}:{})},503);
    }
   }
-  const orderRoute=request.method==="POST" && ["/orders","/orders/offer","/orders/cancel","/orders/status","/repairs","/repairs/status"].includes(url.pathname);
+  const orderRoute=request.method==="POST" && orderRoutes.includes(url.pathname);
   if(orderRoute && (production?env.ENABLE_PRODUCTION_ORDERS:env.ENABLE_STAGING_ORDERS)!=="true")return reply({error:"Backend not enabled"},503);
   if(orderRoute || (request.method==="GET" && url.pathname==="/auth-check")){
    let claims;
@@ -58,6 +60,7 @@ export default {
     if(raw.length>65536)return reply({error:"Request too large"},413);
     const input=JSON.parse(raw);
     const db=await firestore(env, task => ctx?.waitUntil(task));
+    if(url.pathname==="/orders/cod-status")return reply({data:await codStatus(db,claims.sub)});
     if(url.pathname==="/orders/offer" && !input.couponCode)return reply({error:"Coupon required"},400);
     const operation=url.pathname==="/repairs/status"?updateRepairStatus:url.pathname==="/repairs"?createRepair:statusRoute?updateOrderStatus:(["/orders","/orders/offer"].includes(url.pathname)?createOrder:cancelOrder);
     const result=await operation(db,claims.sub,input,claims);

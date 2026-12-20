@@ -30,6 +30,7 @@ interface DataService {
     fun observeCatalogueError(): Flow<String?> = kotlinx.coroutines.flow.flowOf(null)
     suspend fun retryCatalogue(): List<Product> = getProducts()
     suspend fun verifyCheckoutCart(items: List<CartItem>): List<CartItem> = items
+    suspend fun customerCodAllowed(uid: String): Boolean = error("COD eligibility unavailable.")
     suspend fun getProductById(id: String): Product?
     suspend fun createProduct(product: Product): Result<Product>
     suspend fun updateProduct(product: Product, original: Product? = null): Result<Product>

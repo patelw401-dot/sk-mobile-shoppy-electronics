@@ -2,6 +2,20 @@ import './src/productParity.test.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stagingConfig, sendStagingOrder } from './src/stagingOrders.js';
+import { canPayAtDelivery, isPayOnDelivery } from './src/codEligibility.js';
+
+test('delivery payment requires current customer permission and the global switch', () => {
+  const result = {uid:'a', allowed:true};
+  assert.equal(canPayAtDelivery(true,'a',result),true);
+  assert.equal(canPayAtDelivery(false,'a',result),false);
+  assert.equal(canPayAtDelivery(true,'b',result),false);
+  for (const state of [null, {uid:'a',error:true}, {uid:'a',allowed:false}]) {
+    assert.equal(canPayAtDelivery(true,'a',state),false);
+  }
+  assert.equal(isPayOnDelivery({paymentMethod:'Cash on Delivery'}),true);
+  assert.equal(isPayOnDelivery({paymentMethod:'UPI / QR Code on Delivery'}),true);
+  assert.equal(isPayOnDelivery({paymentMethod:'Razorpay Online'}),false);
+});
 
 const endpoint = 'https://sk-mobile-shoppy-electronics.patelw401.workers.dev';
 test('staging uses its own web registration and rejects incomplete or foreign configuration', () => {
@@ -15,7 +29,7 @@ test('staging uses its own web registration and rejects incomplete or foreign co
 });
 test('booking and cancellation send the staging identity and consume the Worker response', async () => {
   const auth = {app:{options:{projectId:'sk-mobile-staging'}},currentUser:{getIdToken:async ()=>'test-token'}};
-  for (const [operation,path] of [['createStoreOrder','/orders'],['cancelStoreOrder','/orders/cancel']]) {
+  for (const [operation,path] of [['createStoreOrder','/orders'],['cancelStoreOrder','/orders/cancel'],['customerCodStatus','/orders/cod-status']]) {
     const result = await sendStagingOrder(operation,{orderId:'test'},auth,async (url,options) => {
       assert.equal(url,endpoint+path);
       assert.equal(options.headers.Authorization,'Bearer test-token');

@@ -56,6 +56,9 @@ async function createOrder(request) {
       return existing.data();
     }
 
+    if ((await transaction.get(db.collection('codRestrictions').doc(documentId(uid)))).exists) {
+      throw new HttpsError('failed-precondition', 'Payment on delivery is unavailable after a cancellation. Please pay online.');
+    }
     let settings = await transaction.get(db.collection('settings').doc('shop_info'));
     if (!settings.exists) settings = await transaction.get(db.collection('settings').doc('store_config'));
     const enabled = value => value === undefined || value === true || value === 'true' || value === 1;
@@ -120,6 +123,10 @@ async function createOrder(request) {
   });
 }
 exports.createStoreOrder = onCall(createOrder);
+exports.customerCodStatus = onCall(async request => {
+  const {uid} = authenticated(request);
+  return {allowed: !(await db.collection('codRestrictions').doc(documentId(uid)).get()).exists};
+});
 exports.createOfferOrder = onCall(async request => {
   if (!request.data?.couponCode) throw new HttpsError('invalid-argument', 'Coupon required.');
   return createOrder(request);
@@ -190,6 +197,11 @@ exports.cancelStoreOrder = onCall(async request => {
       }
     }
     const now = Date.now();
+    if (!isAdmin && order.customerId === uid &&
+        ['Cash on Delivery', 'Cash on Delivery (COD)', 'COD', 'UPI / QR Code on Delivery'].includes(order.paymentMethod) &&
+        (!order.paymentGatewayRef || String(order.paymentGatewayRef).startsWith('COD-'))) {
+      transaction.set(db.collection('codRestrictions').doc(documentId(uid)), { orderId: ref.id, blockedAt: now });
+    }
     transaction.update(ref, {
       orderStatus: 'Cancelled', status: 'Cancelled', cancellationReason: reason,
       updatedAt: now, stockDeducted: false,

@@ -824,10 +824,12 @@ async function callCustomerOrder(name, payload) {
   if (staging) return sendStagingOrder(name, payload, auth);
   // Use the same server-side switch checks as Android. Never retry order creation
   // through a second backend on a blocked or ambiguous response.
-  if (name === 'createStoreOrder' || name === 'createOfferOrder') {
+  const routes = { createStoreOrder: '/orders', createOfferOrder: '/orders/offer',
+    cancelStoreOrder: '/orders/cancel', customerCodStatus: '/orders/cod-status' };
+  if (Object.hasOwn(routes, name)) {
     const user = auth.currentUser;
     if (!user || auth.app.options.projectId !== 'gen-lang-client-0232823199') throw new Error('Sign in to the store first.');
-    const path = name === 'createOfferOrder' ? '/orders/offer' : '/orders';
+    const path = routes[name];
     const res = await fetch('https://sk-mobile-production.patelw401.workers.dev' + path, {
       method: 'POST', redirect: 'error',
       headers: {Authorization: 'Bearer ' + await user.getIdToken(), 'Content-Type': 'application/json'},
@@ -840,6 +842,13 @@ async function callCustomerOrder(name, payload) {
     return body;
   }
   return httpsCallable(orderFunctions, name)(payload);
+}
+
+export async function customerCodAllowed(uid) {
+  if (!uid || auth.currentUser?.uid !== uid) throw new Error('Sign in to check payment options.');
+  const {data} = await callCustomerOrder('customerCodStatus', {});
+  if (auth.currentUser?.uid !== uid || typeof data?.allowed !== 'boolean') throw new Error('Missing COD status.');
+  return data.allowed;
 }
 
 export async function createCustomerOrderInFirestore(orderData, currentUser) {
