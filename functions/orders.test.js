@@ -36,8 +36,13 @@ test('catalog pricing, last-unit stock, idempotent order creation and cancellati
     await cancelStoreOrder.run(cancel);
     assert.equal((await product.get()).get('stock'), 1);
     assert.equal((await db.collection('orders').doc(order.id).get()).get('orderStatus'), 'Cancelled');
+    assert.equal((await db.collection('codRestrictions').doc(uid).get()).get('orderId'), order.id);
+    await assert.rejects(createStoreOrder.run(request(randomUUID())), /pay online/);
+    assert.equal((await product.get()).get('stock'), 1);
+    assert.equal((await createStoreOrder.run(request(order.id))).orderStatus, 'Cancelled');
   } finally {
-    await Promise.all([product.delete(), ...orderIds.map(id => db.collection('orders').doc(id).delete())]);
+    await Promise.all([product.delete(), db.collection('codRestrictions').doc(uid).delete(),
+      ...orderIds.map(id => db.collection('orders').doc(id).delete())]);
   }
 });
 

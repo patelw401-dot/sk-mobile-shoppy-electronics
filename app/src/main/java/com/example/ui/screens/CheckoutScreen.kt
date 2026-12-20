@@ -85,7 +85,8 @@ fun CheckoutScreen(
     modifier: Modifier = Modifier,
     onPlaceOfferOrder: ((String, String, String, String, String, String, String, String, String, Int) -> Unit)? = null,
     onTestPayment: ((org.json.JSONObject, Long, () -> Boolean) -> Unit)? = null,
-    customerUid: String? = null
+    customerUid: String? = null,
+    checkCod: suspend (String) -> Boolean = { error("COD eligibility unavailable.") }
 ) {
     val onlinePaymentLabel = if (com.example.BuildConfig.STAGING_ORDER_API.isNotBlank()) "Razorpay Online (TEST)" else "Razorpay Online"
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -131,8 +132,24 @@ fun CheckoutScreen(
     }
 
     var selectedDeliveryOption by remember { mutableStateOf("Standard Free Delivery in Udgir") }
+    var codRetry by remember(owner) { mutableStateOf(0) }
+    var codAllowed by remember(owner, shopInfo.codEnabled, codRetry) { mutableStateOf<Boolean?>(null) }
+    var codError by remember(owner, shopInfo.codEnabled, codRetry) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(owner, shopInfo.codEnabled, codRetry) {
+        if (owner != null && shopInfo.codEnabled) {
+            try {
+                codAllowed = kotlinx.coroutines.withTimeoutOrNull(12_000L) { checkCod(owner) }
+                codError = codAllowed == null
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                codError = true
+            }
+        }
+    }
+    val checkingCod = owner != null && shopInfo.codEnabled && codAllowed == null && !codError
     val paymentMethods = buildList {
-        if (shopInfo.codEnabled) add(Triple("Cash on Delivery",
+        if (showCashOnDelivery(shopInfo.codEnabled, owner, codAllowed)) add(Triple("Cash on Delivery",
             if (shopInfo.upiEnabled) "Pay cash or scan UPI QR at delivery" else "Pay cash at delivery",
             Icons.Default.Money))
         if (shopInfo.onlinePaymentEnabled && onTestPayment != null) add(Triple(onlinePaymentLabel,
@@ -140,7 +157,7 @@ fun CheckoutScreen(
             Icons.Default.CreditCard))
     }
     var preferredPayment by remember(owner) { mutableStateOf("Cash on Delivery") }
-    val selectedPaymentMethod = selectedCheckoutMethod(paymentMethods.map { it.first }, preferredPayment)
+    val selectedPaymentMethod = if (checkingCod) "" else selectedCheckoutMethod(paymentMethods.map { it.first }, preferredPayment)
 
     // Invalidate an in-flight Pay Order if the customer edits or leaves this checkout.
     val activeQuote = remember(owner, cartItems, payable, coupon, details(), selectedDeliveryOption, selectedPaymentMethod) {
@@ -439,6 +456,11 @@ fun CheckoutScreen(
 
                         Text(
                             text = when {
+                                owner == null -> "Sign in to check payment options."
+                                checkingCod -> "Checking payment options…"
+                                codError -> "Could not check payment on delivery. Retry or use an available online option."
+                                codAllowed == false && paymentMethods.isEmpty() -> "This account needs online payment after a cancellation. Online payment is currently off."
+                                codAllowed == false -> "After a pay-on-delivery cancellation, this account can only pay online."
                                 paymentMethods.isEmpty() -> "Orders are paused. Please try again later."
                                 paymentMethods.size == 1 -> "Available payment method"
                                 else -> "Select payment method"
@@ -449,6 +471,9 @@ fun CheckoutScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
+                        if (codError) TextButton(onClick = { codRetry++ }, enabled = !isSubmitting) {
+                            Text("Retry payment options")
+                        }
                         paymentMethods.forEach { (name, note, icon) ->
                             Row(
                                 modifier = Modifier
@@ -610,7 +635,7 @@ fun CheckoutScreen(
                             color = TextMain
                         )
                         Text(
-                            text = selectedPaymentMethod.ifEmpty { "No payment methods available" },
+                            text = selectedPaymentMethod.ifEmpty { if (checkingCod) "Checking…" else "No payment methods available" },
                             fontSize = 11.sp,
                             color = TextSecondary
                         )
@@ -670,7 +695,7 @@ fun CheckoutScreen(
                         Text("Placing Order...", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
                     } else {
                         Text(when (selectedPaymentMethod) {
-                            "" -> "Orders paused"
+                            "" -> if (checkingCod) "Checking…" else "Orders paused"
                             onlinePaymentLabel -> "Pay Order"
                             else -> "Place Order"
                         }, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
@@ -681,6 +706,9 @@ fun CheckoutScreen(
     }
 }
 }
+
+internal fun showCashOnDelivery(storeEnabled: Boolean, uid: String?, allowed: Boolean?): Boolean =
+    storeEnabled && !uid.isNullOrBlank() && allowed == true
 
 internal fun selectedCheckoutMethod(available: List<String>, preferred: String): String =
     available.firstOrNull { it == preferred } ?: available.firstOrNull().orEmpty()

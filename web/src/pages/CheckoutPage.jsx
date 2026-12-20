@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { db } from '../firebase';
+import { db, customerCodAllowed } from '../firebase';
+import { canPayAtDelivery } from '../codEligibility';
 import RazorpayPilot, {pendingPayment} from '../components/RazorpayPilot';
 import { 
   createCustomerOrderInFirestore, 
@@ -46,7 +47,26 @@ export default function CheckoutPage({
     notes: ''
   });
 
-  const codEnabled = info.codEnabled === true;
+  const uid = currentUser?.uid;
+  const [eligibility, setEligibility] = useState(null);
+  const [codAttempt, setCodAttempt] = useState(0);
+  const retryCod = () => { setEligibility(null); setCodAttempt(n => n + 1); };
+  useEffect(() => {
+    setEligibility(null);
+    if (!uid || info.codEnabled !== true) return;
+    let active = true;
+    const timeout = setTimeout(() => {
+      active = false;
+      setEligibility({uid, error: true});
+    }, 12000);
+    customerCodAllowed(uid).then(allowed => {
+      if (active) setEligibility({uid, allowed});
+    }).catch(() => {
+      if (active) setEligibility({uid, error: true});
+    }).finally(() => clearTimeout(timeout));
+    return () => { active = false; clearTimeout(timeout); };
+  }, [uid, info.codEnabled, codAttempt]);
+  const codEnabled = canPayAtDelivery(info.codEnabled, uid, eligibility);
   const onlineEnabled = info.onlinePaymentEnabled === true;
   const deliveryQr = codEnabled && info.upiEnabled === true;
   const deliveryPayment = deliveryQr ? formData.paymentMethod : 'Cash on Delivery (COD)';
@@ -195,6 +215,7 @@ export default function CheckoutPage({
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       console.error('Failed to place order:', err);
+      retryCod();
       onShowToast?.(err.message || 'Error placing order in Firestore.', 'error');
     } finally {
       setIsPlacingOrder(false);
@@ -525,9 +546,14 @@ export default function CheckoutPage({
                 <span>Payment Method</span>
               </h2>
 
-              {!codEnabled && <p role="status" className="text-sm text-gray-300">
-                {onlineEnabled ? 'Online payment only. Pay with Razorpay below.' : 'Orders are paused. Please try again later.'}
-              </p>}
+              {!codEnabled && <div role="status" className="text-sm text-gray-300">
+                {!uid ? 'Sign in to see payment options.'
+                  : info.codEnabled && eligibility?.uid !== uid ? 'Checking payment options…'
+                  : info.codEnabled && eligibility?.error ? <>Could not check payment on delivery. <button type="button" className="underline" onClick={retryCod}>Retry</button></>
+                  : info.codEnabled && eligibility?.allowed === false
+                    ? (onlineEnabled ? 'After a pay-on-delivery cancellation, this account can only pay online.' : 'This account requires online payment, which is currently off.')
+                    : onlineEnabled ? 'Online payment only. Pay with Razorpay below.' : 'Orders are paused. Please try again later.'}
+              </div>}
               {codEnabled && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label 

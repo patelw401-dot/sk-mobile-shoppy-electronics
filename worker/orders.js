@@ -15,6 +15,20 @@ export const orderNotification=(db,uid,orderId,status,now,order)=>{
  const data={id:notificationId,customerId:uid,title:status==="Order Placed"?status:"Order Update: "+status,message:details+"Your order ("+orderId+") status: "+status+".",type:"ORDER",referenceId:orderId,status,timestamp:now,isRead:false};
  return {update:{name:db.name("customers/"+id(uid)+"/notifications",notificationId),fields:fields(data)}};
 };
+// This server-owned collection is separate from editable customer profiles.
+// A missing record means the customer's first COD order is allowed by default.
+async function customerCodAllowed(get, uid) {
+ return !(await get("codRestrictions", id(uid)));
+}
+export function codStatus(db, uid) {
+ return db.transaction(async get => ({
+  writes: [], result: { allowed: await customerCodAllowed(get, uid) }
+ }));
+}
+function payOnDelivery(order) {
+ return ["Cash on Delivery","Cash on Delivery (COD)","COD","UPI / QR Code on Delivery"].includes(order.paymentMethod)
+  && (!order.paymentGatewayRef || String(order.paymentGatewayRef).startsWith("COD-"));
+}
 export async function createOrder(db,uid,input){
  const orderId=id(input.orderId), customerName=text(input.customerName,120),phone=text(input.phone,30),address=text(input.address,600);
  if(!customerName||phone.replace(/\D/g,"").length<10||!address||!Array.isArray(input.items)||!input.items.length||input.items.length>50)throw new Error("Invalid order");
@@ -26,6 +40,8 @@ export async function createOrder(db,uid,input){
   const methods=await paymentMethods(get);
   if(!methods.cod||(input.paymentMethod==="UPI / QR Code on Delivery"&&!methods.deliveryQr))
    throw new StatusError("This delivery payment method is turned off. Review the available options.");
+  if(!await customerCodAllowed(get,uid))
+   throw new StatusError("Payment on delivery is unavailable after a cancellation. Please pay online.");
   const products=new Map(),writes=[];
   for(const [key,q] of quantities){
    const doc=await get("products",key),p=unpack(doc);
@@ -67,6 +83,10 @@ export async function cancelOrder(db,uid,input,claims={}){
   const update = patch(db.name("orders", key), {orderStatus:"Cancelled",status:"Cancelled",cancellationReason:reason,updatedAt:now,stockDeducted:false,...(o.paymentGatewayRef&&o.paymentStatus==="Paid"?{paymentStatus:"Refund Required"}:{})});
   appendHistory(update, doc, {status:"Cancelled",timestamp:now,note:reason,updatedBy:admin?"Admin":"Customer"});
   writes.push(update);
+  // Commit the restriction with cancellation and stock restoration, never on a retry.
+  if(!admin && !isStoreOwner(claims) && payOnDelivery(o)){
+   writes.push({update:{name:db.name("codRestrictions",id(uid)),fields:fields({orderId:key,blockedAt:now})}});
+  }
   writes.push(orderNotification(db,o.customerId,key,"Cancelled",now,o));
   return {writes,result:{cancelled:true}};
  });

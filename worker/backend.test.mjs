@@ -12,7 +12,7 @@ test('Firestore field round trip',()=>{const v={stock:5,active:true,items:[{id:'
 test('unsupported numeric input rejected',()=>assert.throws(()=>encode(Infinity)));
 test('missing server credentials rejected',async()=>assert.rejects(googleAccessToken({})));
 
-import {createOrder,cancelOrder,updateOrderStatus} from './orders.js';
+import {createOrder,cancelOrder,updateOrderStatus,codStatus} from './orders.js';
 function fakeDb(){
  const data=new Map([['products/p',{stock:5,price:100,inStock:true,category:'Chargers'}]]);
  return {data,name:(c,i)=>c+'/'+i,async transaction(fn){
@@ -335,16 +335,16 @@ test('admin switches govern all pay-at-delivery orders, including QR and legacy 
  await cancelOrder(db,'u',input);
  assert.equal(db.data.get('products/p').stock,5);
 });
-test('only the configured production storefront may POST new delivery orders',async()=>{
+test('only the configured production storefront may use customer order routes',async()=>{
  const origin='https://shop.example';
  const prod={BACKEND_ENV:'production',FIREBASE_PROJECT_ID:'gen-lang-client-0232823199',FIRESTORE_DATABASE:'ai-studio-android-skmobile-a123a057-9048-4d09-88d8-cfb38e18df87',ENABLE_PRODUCTION_ORDERS:'true',PRODUCTION_PAYMENT_WEB_ORIGIN:origin};
  const req=(path,host=origin,method='OPTIONS')=>worker.fetch(new Request('https://api.example'+path,{method,headers:{Origin:host}}),prod);
- for(const path of ['/orders','/orders/offer']){
+ for(const path of ['/orders','/orders/offer','/orders/cancel','/orders/cod-status']){
   assert.equal((await req(path)).status,204);
   assert.equal((await req(path,'https://other.example')).status,403);
   assert.equal((await req(path,origin,'POST')).status,401);
  }
- for(const path of ['/orders/status','/orders/cancel','/repairs'])assert.equal((await req(path)).status,403);
+ for(const path of ['/orders/status','/repairs'])assert.equal((await req(path)).status,403);
 });
 test('availability and start obey online switch even with a forged client override',async()=>{
  const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
@@ -357,4 +357,57 @@ test('availability and start obey online switch even with a forged client overri
  assert.equal(start.status,403);assert.equal((await start.json()).code,'ONLINE_DISABLED');
  db.data.set('settings/shop_info',{onlinePaymentEnabled:true,codEnabled:false});
  assert.equal((await availability()).checkoutEnabled,true);
+});
+
+for(const paymentMethod of ['Cash on Delivery','UPI / QR Code on Delivery']){
+ test(paymentMethod+' customer cancellation blocks only that customer, including QR and coupons',async()=>{
+  const db=fakeDb();
+  assert.deepEqual(await codStatus(db,'u'),{allowed:true});
+  await createOrder(db,'u',{...input,paymentMethod});
+  await assert.rejects(cancelOrder(db,'other',input));
+  assert.equal((await codStatus(db,'u')).allowed,true);
+  await cancelOrder(db,'u',input);
+  const marker=db.data.get('codRestrictions/u');
+  assert.equal(marker.orderId,input.orderId);
+  assert.deepEqual(await codStatus(db,'u'),{allowed:false});
+  assert.equal((await codStatus(db,'other')).allowed,true);
+  await cancelOrder(db,'u',input);
+  assert.equal(db.data.get('codRestrictions/u'),marker);
+  assert.equal((await createOrder(db,'u',input)).orderStatus,'Cancelled');
+  for(const method of ['Cash on Delivery','UPI / QR Code on Delivery','Razorpay Online']){
+   await assert.rejects(createOrder(db,'u',{...input,orderId:'next',paymentMethod:method,codAllowed:true}),/pay online/);
+  }
+  await assert.rejects(createOrder(db,'u',{...input,orderId:'offer',couponCode:'SALE'}),/pay online/);
+  assert.equal(db.data.has('orders/next'),false);
+  assert.equal(db.data.get('products/p').stock,5);
+  await createOrder(db,'other',{...input,orderId:'other'});
+ });
+}
+test('owner cancellation, delivery and online cancellation preserve customer COD',async()=>{
+ for(const scenario of ['owner','delivered','paid']){
+  const db=fakeDb();
+  await createOrder(db,'u',input);
+  const order=db.data.get('orders/o');
+  if(scenario==='owner'){
+   await cancelOrder(db,'owner',input,{email_verified:true,email:'skmobileshoppyandelectronics@gmail.com'});
+   await cancelOrder(db,'u',input);
+  }else if(scenario==='delivered'){
+   order.orderStatus=order.status='Delivered';
+   await assert.rejects(cancelOrder(db,'u',input),/Delivered/);
+  }else{
+   Object.assign(order,{paymentMethod:'Razorpay Online',paymentGatewayRef:'pay_1',paymentStatus:'Paid'});
+   await cancelOrder(db,'u',input);
+   assert.equal(db.data.get('orders/o').paymentStatus,'Refund Required');
+  }
+  assert.equal((await codStatus(db,'u')).allowed,true);
+  await createOrder(db,'u',{...input,orderId:'new'});
+ }
+});
+test('failed cancellation leaves COD available and order unchanged',async()=>{
+ const db=fakeDb();
+ await createOrder(db,'u',input);
+ db.data.delete('products/p');
+ await assert.rejects(cancelOrder(db,'u',input),/Missing product/);
+ assert.equal(db.data.get('orders/o').orderStatus,'Order Placed');
+ assert.equal((await codStatus(db,'u')).allowed,true);
 });

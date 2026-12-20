@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { isPayOnDelivery } from '../codEligibility';
 import RazorpayPilot from '../components/RazorpayPilot';
 import {RewardHistory} from '../components/NewYearRewardSync';
 const NEW_YEAR_REWARDS_CUSTOMER_VISIBLE = false;
@@ -90,7 +91,9 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
   },[currentUser?.uid,refreshKey]);
 
   const handleCancelOrder = async (orderId) => {
-    if (!window.confirm(`Are you sure you want to cancel order #${orderId}?`)) return;
+    const warning = isPayOnDelivery(orders.find(order => order.id === orderId))
+      ? ' Future orders on this account will require online payment. You will no longer be able to pay at delivery.' : '';
+    if (!window.confirm(`Are you sure you want to cancel order #${orderId}?` + warning)) return;
     setCancellingId(orderId);
     try {
       await cancelCustomerOrder(orderId, currentUser, 'Cancelled by customer via portal');

@@ -20,6 +20,14 @@ function fakeDb(){
 const gateway=async(e,amountPaise,receipt)=>({gatewayOrderId:"order_Test123",amountPaise,currency:"INR"});
 const verified=async(e,s,paymentId)=>({gatewayOrderId:s.gatewayOrderId,amountPaise:s.amountPaise,currency:"INR",paymentId,status:"captured"});
 const never=async()=>assert.fail("Unexpected gateway call");
+test("customer restricted to prepaid can still start a verified-price online checkout",async()=>{
+ const db=fakeDb();
+ db.data.set("codRestrictions/u",{orderId:"cancelled",blockedAt:1});
+ const session=await startPaymentSession(db,env,"u",{...input,expectedAmountPaise:20000},gateway);
+ assert.equal(session.status,"ready");
+ assert.equal(session.amountPaise,20000);
+ assert.equal(db.data.get("codRestrictions/u").orderId,"cancelled");
+});
 test("trusted price, durable session, no stock deduction and same-ID replay",async()=>{
  const db=fakeDb();let calls=0;
  const first=await startPaymentSession(db,env,"u",input,async(...args)=>{calls++;return gateway(...args)});

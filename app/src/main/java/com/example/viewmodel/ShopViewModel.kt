@@ -196,6 +196,8 @@ class ShopViewModel(
 
     private var catalogueJob: kotlinx.coroutines.Job? = null
 
+    suspend fun customerCodAllowed(uid: String): Boolean = dataService.customerCodAllowed(uid)
+
     suspend fun verifyCheckoutCart() {
         val initial = _uiState.value
         val verified = dataService.verifyCheckoutCart(initial.cartItems)

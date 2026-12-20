@@ -586,6 +586,13 @@ class FirestoreDataService(
             }
         }
 
+    override suspend fun customerCodAllowed(uid: String): Boolean {
+        check(uid.isNotBlank() && FirebaseConfig.getAuth().currentUser?.uid == uid)
+        val result = callCustomerOrder("customerCodStatus", emptyMap()) as? Map<*, *>
+        check(FirebaseConfig.getAuth().currentUser?.uid == uid)
+        return result?.get("allowed") as? Boolean ?: error("Missing COD status.")
+    }
+
     override suspend fun verifyCheckoutCart(items: List<CartItem>): List<CartItem> {
         val quantities = items.groupBy { it.product.id }.mapValues { (_, rows) -> rows.sumOf { it.quantity } }
         val verified = mutableMapOf<String, Product>()
@@ -975,7 +982,16 @@ class FirestoreDataService(
         val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: error("Sign in first.")
         val token = user.getIdToken(false).await().token ?: error("Authentication unavailable.")
         return kotlinx.coroutines.withContext(Dispatchers.IO) {
-            val path = when (name) { "createStoreOrder" -> "/orders"; "createOfferOrder" -> "/orders/offer"; "cancelStoreOrder" -> "/orders/cancel"; "updateOrderStatus" -> "/orders/status"; "createRepair" -> "/repairs"; "updateRepairStatus" -> "/repairs/status"; else -> error("Unsupported operation") }
+            val path = when (name) {
+                "customerCodStatus" -> "/orders/cod-status"
+                "createStoreOrder" -> "/orders"
+                "createOfferOrder" -> "/orders/offer"
+                "cancelStoreOrder" -> "/orders/cancel"
+                "updateOrderStatus" -> "/orders/status"
+                "createRepair" -> "/repairs"
+                "updateRepairStatus" -> "/repairs/status"
+                else -> error("Unsupported operation")
+            }
             val url = java.net.URI("https", null, uri.host, uri.port, path, null, null).toString()
             val moshi = com.squareup.moshi.Moshi.Builder().build()
             val adapter = moshi.adapter(Any::class.java)
