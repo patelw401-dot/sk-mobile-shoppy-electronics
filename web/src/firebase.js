@@ -268,8 +268,8 @@ export function subscribeToFirestoreProducts(onSuccess, onError) {
       const data = docSnap.data();
       const priceNum = typeof data.price === 'number' ? data.price : (parseInt(data.price, 10) || 0);
       const origPriceNum = typeof data.originalPrice === 'number' ? data.originalPrice : (data.originalPrice ? parseInt(data.originalPrice, 10) : undefined);
-      const stockNum = typeof data.stock === 'number' ? data.stock : (data.stock !== undefined ? parseInt(data.stock, 10) : 0);
-      const inStockBool = data.inStock !== undefined ? Boolean(data.inStock) : stockNum > 0;
+      const stockNum = Number.isSafeInteger(data.stock) && data.stock >= 0 ? data.stock : 0;
+      const inStockBool = stockNum > 0 && (data.inStock === undefined || data.inStock === true);
       const catSlug = (data.categorySlug || data.category || 'smartphones').toLowerCase();
       const singleImg = data.imageUrl || data.image || data.primaryImage || '';
       const imgArray = Array.isArray(data.images) && data.images.length > 0 ? data.images : (singleImg ? [singleImg] : []);

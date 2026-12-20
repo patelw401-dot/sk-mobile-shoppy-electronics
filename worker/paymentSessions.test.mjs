@@ -446,3 +446,49 @@ test('a customer can close only a verified unused session when switching to COD 
  assert.deepEqual(outcome,{sessionId:input.sessionId,status:'superseded',testMode:true});
  assert.equal((await pendingPaymentSession(db,env,'u')).status,'none');
 });
+
+test("online checkout checks both fulfillment switches before gateway creation",async()=>{
+ for(const homeDeliveryAvailable of [true,false])for(const pickupAvailable of [true,false]){
+  for(const [deliveryMethod,allowed] of [["Standard Free Delivery in Udgir",homeDeliveryAvailable],["Express 2-Hour Delivery in Udgir",homeDeliveryAvailable],["Store Pickup at SK",pickupAvailable],["unknown",false]]){
+   const db=fakeDb();
+   db.data.set("settings/store_config",{homeDeliveryAvailable,pickupAvailable});
+   const start=startPaymentSession(db,env,"u",{...input,deliveryMethod},allowed?gateway:never);
+   if(allowed)assert.equal((await start).status,"ready");
+   else{
+    await assert.rejects(start,/Delivery option unavailable/);
+    assert.equal(db.data.size,2);
+   }
+  }
+ }
+});
+
+test("disabled delivery cannot reopen an unused order with or without a cart",async()=>{
+ for(const cart of [undefined,oldCart]){
+  const db=await oldCheckout();
+  db.data.set("settings/shop_info",{homeDeliveryAvailable:false});
+  await assert.rejects(startPaymentSession(db,env,"u",oldCart,never),/Delivery option unavailable/);
+  const result=await review(db,cart);
+  assert.equal(result.status,"superseded");
+  assert.equal(result.clientKeyId,undefined);
+  assert.equal((await pendingPaymentSession(db,env,"u")).status,"none");
+ }
+});
+
+test("switch change during gateway creation withholds credentials",async()=>{
+ const db=fakeDb();
+ const result=await startPaymentSession(db,env,"u",input,async(...args)=>{
+  db.data.set("settings/shop_info",{homeDeliveryAvailable:false});
+  return gateway(...args);
+ });
+ assert.equal(result.status,"superseded");
+ assert.equal(result.clientKeyId,undefined);
+ assert.equal((await pendingPaymentSession(db,env,"u")).status,"none");
+});
+
+test("disabling fulfillment does not block reconciliation of a captured payment",async()=>{
+ const db=fakeDb();
+ await startPaymentSession(db,env,"u",input,gateway);
+ db.data.set("settings/shop_info",{homeDeliveryAvailable:false,pickupAvailable:false});
+ assert.equal((await recoverTestPayment(db,env,"u",input.sessionId,deps)).status,"fulfilled");
+ assert.equal(db.data.get("products/p").stock,3);
+});

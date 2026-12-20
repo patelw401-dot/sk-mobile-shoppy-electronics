@@ -1,5 +1,6 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import Navbar from './components/Navbar';
+import { adjustQuantity, canCheckout, phoneComingSoon, putProduct } from './cartStock.js';
 import { customerSession } from './customerSession.js';
 import NotificationCenter, {useCustomerNotifications} from './components/NotificationCenter';
 import Footer from './components/Footer';
@@ -141,104 +142,56 @@ function Storefront() {
     setToast({ message, type });
   };
 
-  const phoneComingSoon = product => {const categories=[product?.categorySlug,product?.category].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.toLowerCase().replace(/[^a-z0-9]/g,''));return !categories.length||categories.some(v=>/^(new|old|used|secondhand|refurbished|preowned)?(smartphones?|mobilephones?|mobiles?|phones?)$|^preowned$/.test(v));};
-  const currentCart=cart.map(item=>{const p=allStoreProducts.find(x=>x.id===item.id);return p?{...item,price:p.price,stock:p.stock,inStock:p.inStock,category:p.category,categorySlug:p.categorySlug}:item;});
-  const invalidCart=cart.some(item=>{const p=allStoreProducts.find(x=>x.id===item.id);return !p||phoneComingSoon(p)||p.inStock===false||!Number.isSafeInteger(p.stock)||p.stock<item.quantity||!Number.isSafeInteger(item.quantity)||item.quantity<1||item.quantity>99;});
-  const handleAddToCart = (product, qty = 1) => {
+  // Each click sees the last accepted cart even when React batches two taps.
+  const cartRef = React.useRef(cart);
+  const commitCart = next => {
+    cartRef.current = next;
+    setCart(next);
+  };
+  const productsById = React.useMemo(() => new Map(allStoreProducts.map(p => [p.id, p])), [allStoreProducts]);
+  const currentCart = cart.map(item => {
+    const p = productsById.get(item.id);
+    return p ? {...item, price: p.price, stock: p.stock, inStock: p.inStock,
+      category: p.category, categorySlug: p.categorySlug} : {...item, stock: 0, inStock: false};
+  });
+  const stockPending = catalogueLoading || !!catalogueError;
+  const invalidCart = cart.length > 0 && !canCheckout(cart, productsById);
+
+  const selectProduct = (product, qty, buy) => {
     if (!product) return;
-    if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon", "info"); return; }
-    if (product.inStock === false || (product.stock !== undefined && product.stock <= 0)) {
-      showToast(`${product.name} is currently out of stock.`, 'error');
+    if (stockPending) {
+      showToast('Stock is not confirmed. Check the catalogue and retry.', 'error');
       return;
     }
-
-    setCart((prev) => {
-      const existingIndex = prev.findIndex((item) => item.id === product.id);
-      if (existingIndex !== -1) {
-        const updated = [...prev];
-        updated[existingIndex] = {
-          ...updated[existingIndex],
-          quantity: (updated[existingIndex].quantity || 1) + qty
-        };
-        return updated;
-      }
-      return [
-        ...prev,
-        {
-          id: product.id,
-          name: product.name,
-          brand: product.brand || 'SK Mobile',
-          category: product.category || 'smartphones',
-          price: product.price,
-          originalPrice: product.originalPrice,
-          imageUrl: product.imageUrl || product.primaryImage || product.image || (Array.isArray(product.images) && product.images[0]) || '',
-          quantity: qty,
-          stock: product.stock,
-          inStock: product.inStock
-        }
-      ];
-    });
-    showToast(`Added "${product.name}" to cart!`, 'success');
+    const result = putProduct(cartRef.current, productsById, product.id, qty, buy);
+    if (result.error) {
+      showToast(result.error, 'error');
+      if (buy && cartRef.current.length && !canCheckout(cartRef.current, productsById)) setActivePage('cart');
+      return;
+    }
+    if (result.cart !== cartRef.current) commitCart(result.cart);
+    if (buy) {
+      setActivePage('checkout');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      showToast(`Added "${product.name}" to cart!`, 'success');
+    }
   };
+  const handleAddToCart = (product, qty = 1) => selectProduct(product, qty, false);
+  const handleBuyNow = (product, qty = 1) => selectProduct(product, qty, true);
 
   const handleUpdateCartQuantity = (productId, delta) => {
-    setCart((prev) => {
-      return prev
-        .map((item) => {
-          if (item.id === productId) {
-            const newQty = (item.quantity || 1) + delta;
-            return newQty > 0 ? { ...item, quantity: newQty } : null;
-          }
-          return item;
-        })
-        .filter(Boolean);
-    });
+    if (stockPending && delta > 0) return;
+    const result = adjustQuantity(cartRef.current, productsById, productId, delta);
+    if (result.error) showToast(result.error, 'error');
+    else if (result.cart !== cartRef.current) commitCart(result.cart);
   };
 
-  const handleRemoveFromCart = (productId) => {
-    setCart((prev) => prev.filter((item) => item.id !== productId));
+  const handleRemoveFromCart = productId => {
+    commitCart(cartRef.current.filter(item => item.id !== productId));
     showToast('Item removed from cart.', 'info');
   };
-
-  const handleClearCart = () => {
-    setCart([]);
-  };
-
-  const handleBuyNow = (product, qty = 1) => {
-    if (!product) return;
-    if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon", "info"); return; }
-    if (product.inStock === false || (product.stock !== undefined && product.stock <= 0)) {
-      showToast(`${product.name} is currently out of stock.`, 'error');
-      return;
-    }
-
-    // Ensure the item exists in the cart
-    setCart((prev) => {
-      const existingIndex = prev.findIndex((item) => item.id === product.id);
-      if (existingIndex !== -1) {
-        return prev;
-      }
-      return [
-        ...prev,
-        {
-          id: product.id,
-          name: product.name,
-          brand: product.brand || 'SK Mobile',
-          category: product.category || 'smartphones',
-          price: product.price,
-          originalPrice: product.originalPrice,
-          imageUrl: product.imageUrl || product.primaryImage || product.image || (Array.isArray(product.images) && product.images[0]) || '',
-          quantity: qty || 1,
-          stock: product.stock,
-          inStock: product.inStock
-        }
-      ];
-    });
-
-    setActivePage('checkout');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    showToast(`Proceeding to checkout for ${product.name}`, 'info');
-  };
+  const handleClearCart = () => commitCart([]);
 
   const totalCartCount = cart.reduce((sum, item) => sum + (item.quantity || 1), 0);
 
@@ -297,6 +250,10 @@ function Storefront() {
         return (
           <CartPage 
             cart={currentCart}
+            stockPending={stockPending}
+            stockError={catalogueError}
+            retryCatalogue={retryCatalogue}
+            checkoutDisabled={stockPending || invalidCart}
             onUpdateQuantity={handleUpdateCartQuantity}
             onRemoveItem={handleRemoveFromCart}
             onClearCart={handleClearCart}
@@ -434,7 +391,9 @@ function Storefront() {
       {selectedProductForDetails && (
         <ProductDetailsModal
           key={selectedProductForDetails.id}
-          product={allStoreProducts.find(p=>p.id===selectedProductForDetails.id)||selectedProductForDetails}
+          product={productsById.get(selectedProductForDetails.id) || {...selectedProductForDetails, stock: 0, inStock: false}}
+          cart={cart}
+          stockPending={stockPending}
           onClose={() => setSelectedProductForDetails(null)}
           onAddToCart={handleAddToCart}
           onBuyNow={handleBuyNow}

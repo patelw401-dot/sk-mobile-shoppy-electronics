@@ -137,7 +137,10 @@ fun CheckoutScreen(
         return true
     }
 
-    var selectedDeliveryOption by remember { mutableStateOf("Standard Free Delivery in Udgir") }
+    val deliveryOptions = deliveryChoices(shopInfo.homeDeliveryAvailable, shopInfo.pickupAvailable,
+        shopInfo.shopName, shopInfo.fullAddressWithPincode)
+    var requestedDelivery by remember(owner) { mutableStateOf(deliveryOptions.firstOrNull()?.first.orEmpty()) }
+    val selectedDeliveryOption = selectedDelivery(deliveryOptions, requestedDelivery)
     var codRetry by remember(owner) { mutableStateOf(0) }
     var codAllowed by remember(owner, shopInfo.codEnabled, codRetry) { mutableStateOf<Boolean?>(null) }
     var codError by remember(owner, shopInfo.codEnabled, codRetry) { mutableStateOf(false) }
@@ -409,23 +412,21 @@ fun CheckoutScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        val deliveryOptions = listOf(
-                            "Standard Free Delivery in Udgir" to "Delivered to your doorstep within 4-6 hours (Free)",
-                            "Express 2-Hour Delivery in Udgir" to "Priority dispatch from ${shopInfo.shopName} (Free promo)",
-                            "Store Pickup at ${shopInfo.shopName}" to "Collect directly from ${shopInfo.fullAddressWithPincode} in 30 mins"
-                        )
-
+                        if (selectedDeliveryOption.isEmpty()) {
+                            Text(if (deliveryOptions.isEmpty()) "Delivery and pickup are currently unavailable."
+                                else "Select an available delivery or pickup option.", color = Color.White)
+                        }
                         deliveryOptions.forEach { (title, subtitle) ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { selectedDeliveryOption = title }
+                                    .clickable { requestedDelivery = title }
                                     .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 RadioButton(
                                     selected = selectedDeliveryOption == title,
-                                    onClick = { selectedDeliveryOption = title },
+                                    onClick = { requestedDelivery = title },
                                     colors = RadioButtonDefaults.colors(
                                         selectedColor = LightBlueAccentOnDark,
                                         unselectedColor = TextSecondary
@@ -649,7 +650,7 @@ fun CheckoutScreen(
 
                     Button(
                         onClick = {
-                            if (isSubmitting || codPreviousTotal != null || selectedPaymentMethod.isEmpty()) return@Button
+                            if (selectedDeliveryOption.isEmpty() || isSubmitting || codPreviousTotal != null || selectedPaymentMethod.isEmpty()) return@Button
                             if (!isCustomerAuthenticated) {
                                 onSignInRequired()
                                 return@Button
@@ -684,7 +685,7 @@ fun CheckoutScreen(
                             )
                         }
                     },
-                    enabled = codPreviousTotal == null && selectedPaymentMethod.isNotEmpty() && !isSubmitting && (coupon.isBlank() || couponDiscount > 0),
+                    enabled = selectedDeliveryOption.isNotEmpty() && codPreviousTotal == null && selectedPaymentMethod.isNotEmpty() && !isSubmitting && (coupon.isBlank() || couponDiscount > 0),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ShopPrimaryBlue,
                         contentColor = Color.White

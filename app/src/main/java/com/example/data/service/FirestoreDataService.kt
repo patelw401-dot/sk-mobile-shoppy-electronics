@@ -19,6 +19,7 @@ import com.example.model.NotificationType
 import com.example.model.OrderStatusHistoryEntry
 import com.example.model.OrderTrackingStage
 import com.example.model.Product
+import com.example.model.cartLimit
 import com.example.model.ProductCategory
 import com.example.model.ReelItem
 import com.example.model.RepairBooking
@@ -594,14 +595,22 @@ class FirestoreDataService(
     }
 
     override suspend fun verifyCheckoutCart(items: List<CartItem>): List<CartItem> {
-        val quantities = items.groupBy { it.product.id }.mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+        require(items.isNotEmpty() && items.all { it.quantity in 1..99 }) { "Invalid cart. Review quantities." }
+        val quantities = items.groupBy { it.product.id }.mapValues { (_, rows) -> rows.sumOf { it.quantity.toLong() } }
         val verified = mutableMapOf<String, Product>()
         for ((id, quantity) in quantities) {
-            require(quantity in 1..99) { "Invalid quantity. Review your cart." }
+            require(quantity in 1L..99L) { "Invalid quantity. Review your cart." }
+            val before = _productsFlow.value
             val doc = firestore.collection(COLLECTION_PRODUCTS).document(id)
                 .get(com.google.firebase.firestore.Source.SERVER).await()
             val product = if (doc.exists()) parseProductDocument(doc) else null
-            require(product != null && product.active && product.inStock && product.price > 0 && product.stock >= quantity) {
+            // Reuse this server read when returning to the cart. Do not replace a newer catalogue.
+            if (!currentOwner() && before.firstOrNull { it.id == id }.cartLimit() != product.cartLimit()) {
+                _productsFlow.compareAndSet(before, before.map { old ->
+                    if (old.id != id) old else product ?: old.copy(stock = 0, inStock = false)
+                })
+            }
+            require(product != null && quantity <= product.cartLimit().toLong()) {
                 "A cart item is unavailable. Remove it or reduce quantity and retry."
             }
             verified[id] = product

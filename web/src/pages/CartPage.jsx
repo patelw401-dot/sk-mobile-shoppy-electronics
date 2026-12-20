@@ -1,4 +1,5 @@
 import React from 'react';
+import { stockStatus } from '../cartStock.js';
 import { 
   ShoppingBag, 
   Trash2, 
@@ -17,7 +18,8 @@ import { DEFAULT_SHOP_INFO, formatShopInfo } from '../firebase';
 
 export default function CartPage({ 
   cart, 
-  onUpdateQuantity, 
+  stockPending, stockError, retryCatalogue, checkoutDisabled,
+  onUpdateQuantity,
   onRemoveItem, 
   onClearCart, 
   setActivePage,
@@ -105,14 +107,21 @@ export default function CartPage({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Items List */}
         <div className="lg:col-span-2 space-y-4">
-          {cart.map((item) => {
+          {stockPending && (
+            <div role="status" className="text-sm text-amber-300">
+              {stockError ? 'Stock could not be verified. ' : 'Checking stock…'}
+              {stockError && <button className="underline" onClick={retryCatalogue}>Retry</button>}
+            </div>
+          )}
+          {cart.map((item, index) => {
+            const stock = stockStatus(cart, item.id, item);
             const itemPrice = typeof item.price === 'number' ? item.price : (parseFloat(item.price) || 0);
             const itemQty = typeof item.quantity === 'number' ? item.quantity : 1;
             const itemSubtotal = itemPrice * itemQty;
 
             return (
               <div 
-                key={item.id}
+                key={item.id + '-' + index}
                 className="p-4 sm:p-5 rounded-2xl bg-[#141414] border border-[#262626] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition hover:border-[#383838]"
               >
                 {/* Thumbnail & Title */}
@@ -137,6 +146,11 @@ export default function CartPage({
                     <h3 className="text-sm font-bold text-white line-clamp-1">
                       {item.name}
                     </h3>
+                    {!stockPending && !stock.remaining && (
+                      <p role="status" className={stock.problem ? 'text-xs text-red-300' : 'text-xs text-amber-300'}>
+                        {stock.problem || `Maximum ${stock.limit} units per order for this product.`}
+                      </p>
+                    )}
                     <div className="flex items-baseline gap-2">
                       <span className="text-sm font-black text-[#D4AF37]">
                         ₹{itemPrice.toLocaleString('en-IN')}
@@ -166,7 +180,8 @@ export default function CartPage({
                     </span>
                     <button
                       onClick={() => onUpdateQuantity(item.id, 1)}
-                      className="p-1 rounded text-gray-400 hover:text-white hover:bg-[#222222] transition"
+                      disabled={stockPending || !stock.remaining}
+                      className="disabled:opacity-40 disabled:cursor-not-allowed p-1 rounded text-gray-400 hover:text-white hover:bg-[#222222] transition"
                       aria-label="Increase quantity"
                     >
                       <Plus size={14} />
@@ -226,7 +241,8 @@ export default function CartPage({
 
             <button
               onClick={() => { setActivePage('checkout'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-              className="gold-btn w-full !py-3.5 !text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#D4AF37]/20 font-bold"
+              disabled={checkoutDisabled}
+              className="disabled:opacity-40 disabled:cursor-not-allowed gold-btn w-full !py-3.5 !text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#D4AF37]/20 font-bold"
             >
               <span>Proceed to Checkout</span>
               <ArrowRight size={16} />

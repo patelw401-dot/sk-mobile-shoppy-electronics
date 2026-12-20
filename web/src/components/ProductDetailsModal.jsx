@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef } from 'react';
 import ProductReviews from './ProductReviews';
+import { stockStatus } from '../cartStock.js';
 import FullScreenPhotos from './FullScreenPhotos';
 import {RatingLabel} from './ApprovedReviews';
 import {validSpecifications,galleryPhotos} from '../productParity';
@@ -33,6 +34,8 @@ export default function ProductDetailsModal({
   onBuyNow, 
   onSelectProduct, 
   allProducts = [],
+  cart = [],
+  stockPending = false,
   shopInfo = DEFAULT_SHOP_INFO
 }) {
   const info = formatShopInfo(shopInfo);
@@ -58,7 +61,11 @@ export default function ProductDetailsModal({
     ? numOriginalPrice - numPrice
     : 0;
 
-  const isOutOfStock = product.inStock === false || (product.stock !== undefined && product.stock <= 0);
+  const stock = stockStatus(cart, product.id, product);
+  const isOutOfStock = stock.limit === 0;
+  const maxAdd = Math.min(10, stock.remaining);
+  const canAdd = !stockPending && quantity <= maxAdd;
+  const canBuy = !stockPending && !stock.problem && (stock.quantity > 0 || canAdd);
 
   // Specifications resolution: strictly use real non-empty specs from Firestore
   const rawSpecs = product.specifications || product.specs;
@@ -349,6 +356,14 @@ export default function ProductDetailsModal({
                 </div>
               )}
 
+              {stock.quantity > 0 && !isOutOfStock && (
+                <p role="status" className="text-xs text-amber-300">
+                  {stock.problem || `${stock.quantity} in cart. Buy uses that quantity. You can add ${stock.remaining} more.`}
+                </p>
+              )}
+              {!isOutOfStock && maxAdd > 0 && quantity > maxAdd && (
+                <p role="status" className="text-xs text-amber-300">Reduce quantity to {maxAdd} or less.</p>
+              )}
               {/* 14 & 15. Action Buttons (Quantity, Add to Cart, Buy Now) */}
               <div className="pt-2 space-y-3">
                 {!isOutOfStock ? (
@@ -369,8 +384,9 @@ export default function ProductDetailsModal({
                         </span>
                         <button
                           type="button"
-                          onClick={() => setQuantity(q => Math.min(10, q + 1))}
-                          className="w-6 h-6 rounded bg-[#242424] text-white hover:bg-[#333333] flex items-center justify-center font-bold text-xs"
+                          disabled={stockPending || quantity >= maxAdd}
+                          onClick={() => setQuantity(q => Math.min(maxAdd, q + 1))}
+                          className="disabled:opacity-40 disabled:cursor-not-allowed w-6 h-6 rounded bg-[#242424] text-white hover:bg-[#333333] flex items-center justify-center font-bold text-xs"
                         >
                           +
                         </button>
@@ -380,11 +396,12 @@ export default function ProductDetailsModal({
                     {/* Add to Cart */}
                     <button
                       type="button"
+                      disabled={!canAdd}
                       onClick={() => {
                         onAddToCart?.(product, quantity);
                         onClose?.();
                       }}
-                      className="flex-1 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold bg-[#1C1C1C] hover:bg-[#282828] text-white border border-[#3A3A3A] hover:border-[#D4AF37] transition flex items-center justify-center gap-2 shadow-md"
+                      className="disabled:opacity-40 flex-1 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold bg-[#1C1C1C] hover:bg-[#282828] text-white border border-[#3A3A3A] hover:border-[#D4AF37] transition flex items-center justify-center gap-2 shadow-md"
                     >
                       <ShoppingCart size={16} className="text-[#D4AF37]" />
                       <span>Add to Cart</span>
@@ -393,11 +410,12 @@ export default function ProductDetailsModal({
                     {/* Buy Now */}
                     <button
                       type="button"
+                      disabled={!canBuy}
                       onClick={() => {
                         onBuyNow ? onBuyNow(product, quantity) : onAddToCart?.(product, quantity);
                         onClose?.();
                       }}
-                      className="flex-1 gold-btn !text-xs sm:!text-sm !py-3 flex items-center justify-center gap-2 font-bold shadow-lg shadow-[#D4AF37]/20"
+                      className="disabled:opacity-40 flex-1 gold-btn !text-xs sm:!text-sm !py-3 flex items-center justify-center gap-2 font-bold shadow-lg shadow-[#D4AF37]/20"
                     >
                       <Zap size={16} />
                       <span>Buy Now</span>

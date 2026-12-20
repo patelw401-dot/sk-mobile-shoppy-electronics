@@ -1,6 +1,6 @@
 import {fields,unpack,encode} from "./firestore.js";
 import {priceOffer} from "./offerPricing.js";
-import {paymentMethods} from "./paymentMethods.js";
+import {paymentMethods,allowedDelivery} from "./paymentMethods.js";
 const id=v=>{if(typeof v!=="string"||! /^[\w.-]{1,128}$/.test(v)||v==="."||v==="..")throw new Error("Invalid identifier");return v};
 const text=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
 const patch=(name,data)=>({update:{name,fields:fields(data)},updateMask:{fieldPaths:Object.keys(data)},currentDocument:{exists:true}});
@@ -54,6 +54,8 @@ export async function createOrder(db,uid,input){
   const existing=await get("orders",orderId);
   if(existing){const o=unpack(existing);if(o.customerId!==uid)throw new Error("Order unavailable");return {writes:[],result:o}}
   const methods=await paymentMethods(get);
+  const deliveryMethod=allowedDelivery(input.deliveryMethod,methods);
+  if(!deliveryMethod)throw new StatusError("Select an available delivery or pickup option.");
   if(!methods.cod||(input.paymentMethod==="UPI / QR Code on Delivery"&&!methods.deliveryQr))
    throw new StatusError("This delivery payment method is turned off. Review the available options.");
   if(!await customerCodAllowed(get,uid))
@@ -68,7 +70,7 @@ export async function createOrder(db,uid,input){
   }
   const items=requested.map(i=>{const p=products.get(i.id);return {...i,price:p.price,subtotal:p.price*i.quantity,name:p.name||"Product",imageUrl:p.imageUrl||p.primaryImage||"",brand:p.brand||"",category:p.category||""}});
   const total=items.reduce((s,i)=>s+i.subtotal,0);if(!Number.isSafeInteger(total)||total>2147483647)throw new Error("Invalid total");
-  const now=Date.now(),pinCode=text(input.pinCode,12),deliveryMethod=text(input.deliveryMethod,140);
+  const now=Date.now(),pinCode=text(input.pinCode,12);
   let offer={discount:0,total,offerCampaignId:"",couponCode:""};
   if(input.couponCode){
    const banners=unpack(await get("settings","offer_banners")).banners;
@@ -99,14 +101,17 @@ export async function cancelOrder(db,uid,input,claims={}){
   const status=o.orderStatus||o.status;
   if(status==="Cancelled")return {writes:[],result:{cancelled:true}};
   if(status==="Delivered")throw new Error("Delivered order");
-  if(o.paymentGatewayRef && ["Shipped","Shipped / Out for Delivery"].includes(status))throw new Error("Online order already shipped; manual return required");
+  const online=(o.paymentGatewayRef && !String(o.paymentGatewayRef).startsWith("COD-")) ||
+   /razorpay/i.test(o.paymentMethod) || /^(?:TEST-)?RZP-/.test(key);
+  if(online && /ship|out for delivery/i.test(status))
+   throw new StatusError("Online order already shipped; contact the store for a return.");
   const writes=[],quantities=new Map();
   if(o.stockDeducted===true){
    for(const i of o.items){const k=id(i.id);if(!Number.isSafeInteger(i.quantity)||i.quantity<1)throw new Error("Invalid stored quantity");quantities.set(k,(quantities.get(k)||0)+i.quantity)}
    for(const [k,q] of quantities){const p=await get("products",k);if(!p)throw new Error("Missing product");const stock=unpack(p).stock;if(!Number.isSafeInteger(stock)||stock<0||!Number.isSafeInteger(stock+q))throw new Error("Invalid stock");writes.push(patch(db.name("products",k),{stock:stock+q,inStock:true}))}
   }
   const now = Date.now();
-  const update = patch(db.name("orders", key), {orderStatus:"Cancelled",status:"Cancelled",cancellationReason:reason,updatedAt:now,stockDeducted:false,...(o.paymentGatewayRef&&o.paymentStatus==="Paid"?{paymentStatus:"Refund Required"}:{})});
+  const update = patch(db.name("orders", key), {orderStatus:"Cancelled",status:"Cancelled",cancellationReason:reason,updatedAt:now,stockDeducted:false,...(online&&o.paymentGatewayRef&&o.paymentStatus==="Paid"?{paymentStatus:"Refund Required"}:{})});
   appendHistory(update, doc, {status:"Cancelled",timestamp:now,note:reason,updatedBy:admin?"Admin":"Customer"});
   writes.push(update);
   // Commit the restriction with cancellation and stock restoration, never on a retry.

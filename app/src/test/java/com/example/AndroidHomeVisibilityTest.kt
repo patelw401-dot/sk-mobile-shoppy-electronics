@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.data.firebase.AndroidHomeVisibility
+import com.example.data.firebase.HomePhoneTile
+import com.example.data.firebase.visiblePhoneTiles
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -23,5 +25,22 @@ class AndroidHomeVisibilityTest {
         assertTrue(value.newMobile)
         assertFalse(value.exchange)
         assertTrue(value.selling)
+    }
+
+    @Test fun unconfirmedSettingsDoNotFlashDisabledTiles() {
+        assertTrue(null.visiblePhoneTiles().isEmpty())
+        assertEquals(HomePhoneTile.values().toList(), AndroidHomeVisibility.decode(null).visiblePhoneTiles())
+    }
+
+    @Test fun eachSwitchControlsOnlyItsOwnTile() {
+        val tiles = listOf(HomePhoneTile.NEW_MOBILE, HomePhoneTile.EXCHANGE, HomePhoneTile.SELLING)
+        for (mask in 0..7) {
+            val flags = AndroidHomeVisibility.decode(mapOf(
+                "newMobile" to (mask and 1 != 0),
+                "exchange" to (mask and 2 != 0),
+                "selling" to (mask and 4 != 0)
+            ))
+            assertEquals(tiles.filterIndexed { index, _ -> mask and (1 shl index) != 0 }, flags.visiblePhoneTiles())
+        }
     }
 }

@@ -177,7 +177,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                 val submittedCart = paymentShopViewModel.uiState.value.cartItems
                 fun currentCheckout(): Boolean {
                     val state = paymentShopViewModel.uiState.value
-                    return isCurrent() && state.shopInfo.onlinePaymentEnabled && state.currentScreen == AppScreen.CHECKOUT &&
+                    return isCurrent() && state.cartStockReady && state.shopInfo.onlinePaymentEnabled && state.currentScreen == AppScreen.CHECKOUT &&
                         state.customerUid == originalUser && state.cartItems == submittedCart &&
                         com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == originalUser
                 }
@@ -701,6 +701,8 @@ private fun SKMobileMainContent(
                     AppScreen.CART -> {
                         CartScreen(
                             cartItems = shopUiState.cartItems,
+                            catalogue = shopUiState.products,
+                            onRefreshStock = { shopViewModel.refreshCatalogue() },
                             subtotal = shopUiState.cartSubtotal,
                             total = shopUiState.cartTotal,
                             totalSavings = shopUiState.cartTotalSavings,
@@ -709,7 +711,7 @@ private fun SKMobileMainContent(
                             onDecreaseQuantity = { id -> shopViewModel.updateCartQuantity(id, -1) },
                             onRemoveItem = { id -> shopViewModel.removeFromCart(id) },
                             onContinueShopping = { shopViewModel.navigateTo(AppScreen.PRODUCTS) },
-                            onProceedToCheckout = { shopViewModel.navigateTo(AppScreen.CHECKOUT) },
+                            onProceedToCheckout = shopViewModel::proceedToCheckout,
                             onBack = { shopViewModel.navigateBack() }
                         )
                     }
@@ -719,6 +721,12 @@ private fun SKMobileMainContent(
                             Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                 Text("Admin accounts cannot place customer orders.")
                                 TextButton(onClick = { shopViewModel.navigateTo(AppScreen.CART) }) { Text("Return to cart") }
+                            }
+                        } else if (!shopUiState.cartStockReady && !shopUiState.isSubmittingOrder) {
+                            Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                Text("Check product availability and quantities before checkout.")
+                                TextButton(onClick = { shopViewModel.navigateTo(AppScreen.CART) }) { Text("Review cart") }
+                                TextButton(onClick = { shopViewModel.navigateTo(AppScreen.MY_ORDERS) }) { Text("My orders / recover payment") }
                             }
                         } else if (shopUiState.isCustomerAuthenticated && !checkoutVerified) {
                             Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -793,7 +801,7 @@ private fun SKMobileMainContent(
 
                     AppScreen.ORDER_DETAIL -> key(formSession) {
                         OrderDetailScreen(
-                            order = shopUiState.selectedOrder ?: shopUiState.lastConfirmedOrder,
+                            order = shopUiState.detailOrder,
                             shopInfo = shopUiState.shopInfo,
                             products = shopUiState.products,
                             onCancelOrder = { orderId, reason ->

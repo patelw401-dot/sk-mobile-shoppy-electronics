@@ -1,5 +1,5 @@
 import {unpack,fields} from "./firestore.js";
-import {onlineEnabled,onlineDisabled} from "./paymentMethods.js";
+import {paymentMethods,allowedDelivery,onlineDisabled} from "./paymentMethods.js";
 import {isTestPayment,assertRazorpayTestConfig,fetchCapturedTestPayment,fetchTestOrderForRecovery,listOrderPayments,findGatewayOrderByReceipt} from "./razorpay.js";
 import {recordCapturedPayment,fulfillCapturedTestOrder,reviewUnusedCheckout} from "./paymentSessions.js";
 
@@ -81,7 +81,12 @@ export async function recoverTestPayment(db,env,uid,id,deps={},checkout,releaseF
    const order=await (deps.lookup||fetchTestOrderForRecovery)(env,s.gatewayOrderId);
    return reviewUnusedCheckout(db,env,uid,s,checkout,order);
   }
-  if(!await onlineEnabled(db))return onlineDisabled(id,isTestPayment(env));
+  const methods=await db.transaction(async get=>({writes:[],result:await paymentMethods(get)}));
+  if(!methods.online)return onlineDisabled(id,isTestPayment(env));
+  if(!allowedDelivery(s.order?.deliveryMethod,methods)){
+   const order=await (deps.lookup||fetchTestOrderForRecovery)(env,s.gatewayOrderId);
+   return reviewUnusedCheckout(db,env,uid,s,undefined,order);
+  }
   return {sessionId:id,status:"ready",testMode:isTestPayment(env),amountPaise:s.amountPaise,currency:"INR",items:(s.order?.items||[]).map(i=>({name:i.name,quantity:i.quantity})),...(canResume?{gatewayOrderId:s.gatewayOrderId,clientKeyId:env.RAZORPAY_KEY_ID}:{})};
  }
  if(ids.length!==1)throw new Error("Multiple captured payments require reconciliation");
