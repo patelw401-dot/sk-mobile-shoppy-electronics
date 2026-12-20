@@ -100,9 +100,9 @@ fun OrderDetailScreen(
     BackHandler(onBack = onBack)
     val context = LocalContext.current
 
-    var showCancelDialog by remember { mutableStateOf(false) }
-    var cancelReason by remember { mutableStateOf("") }
-    var selectedReasonPreset by remember { mutableStateOf("Changed my mind") }
+    var showCancelDialog by remember(order?.orderId, order?.customerUid, order?.canCustomerCancel) { mutableStateOf(false) }
+    var cancelReason by remember(order?.orderId, order?.customerUid, order?.canCustomerCancel) { mutableStateOf("") }
+    var selectedReasonPreset by remember(order?.orderId, order?.customerUid, order?.canCustomerCancel) { mutableStateOf("Changed my mind") }
 
     if (order == null) {
         Box(
@@ -127,7 +127,7 @@ fun OrderDetailScreen(
     val lastUpdatedText = dateFormat.format(Date(order.lastUpdated))
 
     // Cancellation Dialog
-    if (showCancelDialog) {
+    if (showCancelDialog && order.canCustomerCancel) {
         val presets = listOf(
             "Changed my mind",
             "Found a better price",
@@ -647,8 +647,10 @@ fun OrderDetailScreen(
             // Customer Actions: Cancel & Help
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Show Cancel button only if order is not delivered and not already cancelled
-                    if (!order.isDelivered && !order.isCancelled) {
+                    if (order.requiresManualReturn) {
+                        Text("This online order has shipped. Contact the store for return assistance.", color = TextMuted)
+                    }
+                    if (order.canCustomerCancel) {
                         OutlinedButton(
                             onClick = { showCancelDialog = true },
                             modifier = Modifier

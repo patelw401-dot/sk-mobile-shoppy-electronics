@@ -5,7 +5,7 @@ import {requestTestRefund,recoverTestRefund} from "./paymentRefunds.js";
 import {verifyFirebaseToken} from "./auth.js";
 import {firestore} from "./firestore.js";
 import {onlineEnabled} from "./paymentMethods.js";
-import {isStoreOwner,cancelOrder} from "./orders.js";
+import {isStoreOwner,cancelOrder,StatusError} from "./orders.js";
 export const paymentPaths=["/payments/test/start","/payments/test/verify","/payments/test/recover","/payments/test/refund","/payments/test/refund-status","/payments/test/webhook","/payments/live/start","/payments/live/verify","/payments/live/recover","/payments/live/refund","/payments/live/refund-status","/payments/live/webhook","/payments/test/availability","/payments/live/availability","/payments/live/pending","/payments/test/pending","/payments/live/cancel","/payments/test/cancel"];
 async function readLimited(request){
  const reader=request.body?.getReader();
@@ -114,7 +114,9 @@ export async function paymentRoute(request,env,reply,deps={}){
   else return reply({error:"Not found"},404);
   return reply({data});
  }catch(error){
+  if(error.message==="Delivery option unavailable")return reply({error:"Select an available delivery or pickup option.",code:"DELIVERY_UNAVAILABLE"},409);
   if(error.message==="Online payment disabled")return reply({error:"Online payment is turned off",code:"ONLINE_DISABLED"},403);
+  if(path.endsWith("/cancel") && error instanceof StatusError)return reply({error:error.message,code:"CANCELLATION_UNAVAILABLE"},409);
   const diagnostic=paymentDiagnostic(error);
   console.warn(JSON.stringify({event:"payment_operation_failed",operation:path.split("/").pop(),stage,...diagnostic,testMode:isTestPayment(env)}));
   if(diagnostic.category==="firestore_http" && diagnostic.upstreamStatus===429)

@@ -1,3 +1,4 @@
+const { allowedDelivery } = require('./delivery');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
@@ -66,6 +67,11 @@ async function createOrder(request) {
         (input.paymentMethod === 'UPI / QR Code on Delivery' && !enabled(settings.get('upiEnabled')))) {
       throw new HttpsError('failed-precondition', 'This delivery payment method is turned off.');
     }
+    const deliveryMethod = allowedDelivery(input.deliveryMethod, {
+      homeDelivery: enabled(settings.get('homeDeliveryAvailable')),
+      pickup: enabled(settings.get('pickupAvailable'))
+    });
+    if (!deliveryMethod) throw new HttpsError('failed-precondition', 'Select an available delivery or pickup option.');
     const products = new Map();
     for (const [id, quantity] of quantities) {
       const product = await transaction.get(db.collection('products').doc(id));
@@ -93,7 +99,6 @@ async function createOrder(request) {
     if (!Number.isSafeInteger(subtotal) || subtotal > 2147483647) {
       throw new HttpsError('invalid-argument', 'Order total is out of range.');
     }
-    const deliveryMethod = text(input.deliveryMethod, 140);
     const pinCode = text(input.pinCode, 12);
     const now = Date.now();
     let offer = { discount: 0, total: subtotal, offerCampaignId: '', couponCode: '' };
@@ -196,6 +201,11 @@ exports.cancelStoreOrder = onCall(async request => {
     const status = order.orderStatus || order.status;
     if (status === 'Cancelled') return { cancelled: true };
     if (status === 'Delivered') throw new HttpsError('failed-precondition', 'Delivered orders cannot be cancelled.');
+    const online = (order.paymentGatewayRef && !String(order.paymentGatewayRef).startsWith('COD-')) ||
+      /razorpay/i.test(order.paymentMethod) || /^(?:TEST-)?RZP-/.test(ref.id);
+    if (online && /ship|out for delivery/i.test(status)) {
+      throw new HttpsError('failed-precondition', 'Online order already shipped. Contact the store for a return.');
+    }
     if (order.stockDeducted === true) {
       const quantities = new Map();
       for (const item of order.items) quantities.set(item.id, (quantities.get(item.id) || 0) + item.quantity);

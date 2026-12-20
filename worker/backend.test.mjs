@@ -22,6 +22,28 @@ function fakeDb(){
  }};
 }
 const input={orderId:'o',customerName:'Test',phone:'1234567890',address:'Test address',total:200,items:[{id:'p',quantity:2,price:1}]};
+test('shipped online orders reject stale cancellation without stock, refund or restriction writes',async()=>{
+ for(const status of ['Shipped','Shipped / Out for Delivery','Out for Delivery','shipped']){
+  for(const marker of [{paymentGatewayRef:'pay_123'},{paymentMethod:'Razorpay Online'},{id:'RZP-123'},{id:'TEST-RZP-123'}]){
+   const db=fakeDb(),orderId=marker.id||'o';
+   db.data.set('orders/'+orderId,{...marker,customerId:'u',status,paymentStatus:'Paid',stockDeducted:true,items:input.items});
+   const before=structuredClone(db.data);
+   await assert.rejects(cancelOrder(db,'u',{orderId,status:'Pending'}),/already shipped/);
+   assert.deepEqual(db.data,before);
+  }
+ }
+});
+
+test('pre-dispatch online cancellation still restores stock once and flags the refund',async()=>{
+ const db=fakeDb();
+ await createOrder(db,'u',input);
+ Object.assign(db.data.get('orders/o'),{paymentGatewayRef:'pay_1',paymentStatus:'Paid',paymentMethod:'Razorpay Online',orderStatus:'Preparing / Packed'});
+ for(let i=0;i<2;i++)await cancelOrder(db,'u',{orderId:'o'});
+ assert.equal(db.data.get('orders/o').paymentStatus,'Refund Required');
+ assert.equal(db.data.get('products/p').stock,5);
+ assert.equal(db.data.has('codRestrictions/u'),false);
+});
+
 test('server price and stock, idempotent order and cancellation',async()=>{
  const db=fakeDb();const o=await createOrder(db,'u',input);assert.equal(o.total,200);assert.equal(db.data.get('products/p').stock,3);
  await createOrder(db,'u',input);assert.equal(db.data.get('products/p').stock,3);
@@ -461,4 +483,37 @@ test('discounted total is checked independently from subtotal and legacy coupon 
  assert.equal(db.data.get('products/p').stock,5);
  assert.equal(db.data.has('orders/o'),false);
  assert.equal((await createOrder(db,'u',{...discounted,total:undefined})).total,180);
+});
+
+test('COD enforces delivery settings before stock changes, while retries keep the original order',async()=>{
+ for(const homeDeliveryAvailable of [true,false])for(const pickupAvailable of [true,false]){
+  for(const [deliveryMethod,allowed] of [[undefined,homeDeliveryAvailable],['Express 2-Hour Delivery in Udgir',homeDeliveryAvailable],['Store Pickup at SK',pickupAvailable],['other',false]]){
+   const db=fakeDb();
+   db.data.set('settings/shop_info',{homeDeliveryAvailable,pickupAvailable});
+   const submit=()=>createOrder(db,'u',{...input,deliveryMethod});
+   if(allowed){
+    const order=await submit();
+    assert.equal(order.deliveryMethod,deliveryMethod??'Standard Free Delivery in Udgir');
+    db.data.set('settings/shop_info',{homeDeliveryAvailable:false,pickupAvailable:false});
+    assert.equal((await submit()).id,order.id);
+    assert.equal(db.data.get('products/p').stock,3);
+   }else{
+    await assert.rejects(submit(),/delivery or pickup/);
+    assert.equal(db.data.get('products/p').stock,5);
+    assert.equal(db.data.has('orders/o'),false);
+   }
+  }
+ }
+});
+
+test('legacy COD references stay eligible for cancellation with one stock restore and one COD restriction',async()=>{
+ const db=fakeDb();
+ await createOrder(db,'u',input);
+ Object.assign(db.data.get('orders/o'),{paymentGatewayRef:'COD-o',paymentMethod:'COD',orderStatus:'Shipped'});
+ await cancelOrder(db,'u',{orderId:'o'});
+ await cancelOrder(db,'u',{orderId:'o'});
+ assert.equal(db.data.get('orders/o').status,'Cancelled');
+ assert.equal(db.data.get('products/p').stock,5);
+ assert.equal(db.data.get('codRestrictions/u').orderId,'o');
+ assert.notEqual(db.data.get('orders/o').paymentStatus,'Refund Required');
 });

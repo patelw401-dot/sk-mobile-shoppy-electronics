@@ -7,21 +7,6 @@ import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 
-data class AndroidHomeVisibility(
-    val newMobile: Boolean = true,
-    val exchange: Boolean = true,
-    val selling: Boolean = true
-) {
-    fun toFields(): Map<String, Boolean> = mapOf("newMobile" to newMobile, "exchange" to exchange, "selling" to selling)
-    companion object {
-        fun decode(data: Map<String, Any?>?): AndroidHomeVisibility = AndroidHomeVisibility(
-            data?.get("newMobile") as? Boolean ?: true,
-            data?.get("exchange") as? Boolean ?: true,
-            data?.get("selling") as? Boolean ?: true
-        )
-    }
-}
-
 /** Android-only public display preferences. Never grants order, exchange or sale access. */
 class AndroidHomeVisibilityStore(context: Context) {
     private val app = context.applicationContext

@@ -267,4 +267,14 @@ data class ShopOrder(
     val trackingStage: OrderTrackingStage get() = OrderTrackingStage.fromStatus(status)
     val isCancelled: Boolean get() = trackingStage == OrderTrackingStage.CANCELLED
     val isDelivered: Boolean get() = trackingStage == OrderTrackingStage.DELIVERED
+    val requiresManualReturn: Boolean get() = trackingStage == OrderTrackingStage.OUT_FOR_DELIVERY &&
+        ((paymentGatewayRef.isNotBlank() && !paymentGatewayRef.startsWith("COD-")) ||
+            paymentMethod.contains("Razorpay", ignoreCase = true) ||
+            orderId.startsWith("RZP-") || orderId.startsWith("TEST-RZP-"))
+    val canCustomerCancel: Boolean get() = !isCancelled && !isDelivered && !requiresManualReturn
+
+    // The detail screen may still hold the snapshot from when the customer tapped the row.
+    fun refreshedFrom(orders: List<ShopOrder>): ShopOrder =
+        orders.firstOrNull { it.orderId == orderId && it.customerUid == customerUid &&
+            it.lastUpdated >= lastUpdated } ?: this
 }

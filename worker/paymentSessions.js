@@ -1,7 +1,7 @@
 import {orderNotification} from "./orders.js";
 import {fields,unpack} from "./firestore.js";
 import {priceOffer} from "./offerPricing.js";
-import {paymentMethods,onlineDisabled} from "./paymentMethods.js";
+import {allowedDelivery,paymentMethods,onlineDisabled} from "./paymentMethods.js";
 import {isTestPayment,assertRazorpayTestConfig,createTestGatewayOrder,verifyTestGatewayPayment} from "./razorpay.js";
 
 // Internal staging-only functions. No public checkout until fulfillment/reconciliation is implemented.
@@ -14,7 +14,9 @@ const text=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
 const patch=(db,id,data)=>({update:{name:db.name(collection,id),fields:fields(data)},updateMask:{fieldPaths:Object.keys(data)},currentDocument:{exists:true}});
 function owned(doc,uid,env){if(!doc||unpack(doc).customerId!==uid||unpack(doc).testMode!==isTestPayment(env))throw new Error("Payment session unavailable");return unpack(doc)}
 function clientSession(s,env){return {sessionId:s.id,gatewayOrderId:s.gatewayOrderId,amountPaise:s.amountPaise,currency:"INR",clientKeyId:env.RAZORPAY_KEY_ID,status:s.status,testMode:isTestPayment(env)}}
-async function quote(get,input,now){
+async function quote(get,input,now,methods){
+ const deliveryMethod=allowedDelivery(input.deliveryMethod,methods);
+ if(!deliveryMethod)throw new Error("Delivery option unavailable");
  const customerName=text(input.customerName,120),phone=text(input.phone,30),address=text(input.address,600);
  if(!customerName||phone.replace(/\D/g,"").length<10||!address||!Array.isArray(input.items)||!input.items.length||input.items.length>50)throw new Error("Invalid checkout");
  const quantities=new Map();
@@ -34,7 +36,7 @@ async function quote(get,input,now){
  if(!Number.isSafeInteger(subtotal)||subtotal<1||subtotal>21474836)throw new Error("Invalid total");
  const offer=input.couponCode?priceOffer(unpack(await get("settings","offer_banners")).banners,input,items,subtotal,now):{discount:0,total:subtotal,offerCampaignId:"",couponCode:""};
  // Match current COD Worker delivery pricing (zero). Review before enabling online checkout.
- return {customerName,phone,address,pinCode:text(input.pinCode,12),city:text(input.city,100),state:text(input.state,100),deliveryMethod:text(input.deliveryMethod,140),notes:text(input.notes,800),items,subtotal,...offer,deliveryCharge:0};
+ return {customerName,phone,address,pinCode:text(input.pinCode,12),city:text(input.city,100),state:text(input.state,100),deliveryMethod,notes:text(input.notes,800),items,subtotal,...offer,deliveryCharge:0};
 }
 function sameQuote(a,b){
  const keys=["customerName","phone","address","pinCode","city","state","deliveryMethod","notes",
@@ -68,12 +70,14 @@ export async function reviewUnusedCheckout(db,env,uid,session,input,gatewayOrder
      s.amountPaise!==order.amount||s.currency!==order.currency||s.order?.total*100!==s.amountPaise||
      s.paymentId||s.capturedAt||s.refundState||await get("orders",(isTestPayment(env)?"TEST-RZP-":"RZP-")+id))
    throw new Error("Session changed");
-  if(releaseForCod){
+  if(releaseForCod || !allowedDelivery(s.order.deliveryMethod,methods)){
+   // Disabled fulfillment can retire only a verified, unused gateway order.
    // A customer can close an unused checkout to pay on delivery while online payments are paused.
    return {writes:[patch(db,id,{status:"superseded",updatedAt:Date.now()})],
     result:{sessionId:id,status:"superseded",testMode:isTestPayment(env)}};
   }
-  const now=Date.now(),current=await quote(get,input,now);
+  if(!input)throw new Error("Session changed");
+  const now=Date.now(),current=await quote(get,input,now,methods);
   if(input.expectedAmountPaise!==current.total*100)throw new Error("Checkout total changed");
   if(sameQuote(s.order,current))
    return {writes:[],result:{...clientSession(s,env),checkoutMatched:true}};
@@ -97,12 +101,13 @@ export async function startPaymentSession(db,env,uid,input,gateway=createTestGat
  assertRazorpayTestConfig(env);requireId(uid);
  const id=sessionId(input.sessionId);
  const claimed=await db.transaction(async get=>{
-  if(!(await paymentMethods(get)).online)throw new Error("Online payment disabled");
+  const methods=await paymentMethods(get);
+  if(!methods.online)throw new Error("Online payment disabled");
   const existing=await get(collection,id);
   if(existing){
    const s=owned(existing,uid,env);
    if(s.status==="ready"){
-    const current=await quote(get,input,Date.now());
+    const current=await quote(get,input,Date.now(),methods);
     if(!sameQuote(s.order,current)||current.total*100!==s.amountPaise||
        (input.expectedAmountPaise!==undefined&&input.expectedAmountPaise!==s.amountPaise))
      throw new Error("Checkout total changed");
@@ -111,7 +116,7 @@ export async function startPaymentSession(db,env,uid,input,gateway=createTestGat
   }
   const lock=unpack(await get(lockCollection,lockId(uid,env)));
   if(lock.sessionId){const prior=owned(await get(collection,sessionId(lock.sessionId)),uid,env);if(!closed(prior))throw new Error("Existing payment requires reconciliation");}
-  const now=Date.now(),order=await quote(get,input,now);
+  const now=Date.now(),order=await quote(get,input,now,methods);
   if(input.expectedAmountPaise!==undefined&&(!Number.isSafeInteger(input.expectedAmountPaise)||input.expectedAmountPaise!==order.total*100))throw new Error("Checkout total changed");
   if(!isTestPayment(env) && env.ENABLE_RAZORPAY_LIVE_CHECKOUT!=="true")throw new Error("Live checkout disabled");
   if(!isTestPayment(env) && order.total>10 && (env.ENABLE_RAZORPAY_PUBLIC_CHECKOUT!=="true" || input.publicCheckoutVersion!==1))throw new Error("Checkout exceeds ₹10; update your app for public checkout");
@@ -132,7 +137,13 @@ export async function startPaymentSession(db,env,uid,input,gateway=createTestGat
   const changes={gatewayOrderId:order.gatewayOrderId,status:"ready",updatedAt:Date.now()};
   // If the store paused payments while the gateway was responding, retain the
   // receipt for reconciliation but withhold the SDK credentials.
-  const enabled=(await paymentMethods(get)).online;
+  const methods=await paymentMethods(get);
+  if(!allowedDelivery(s.order.deliveryMethod,methods)){
+   // Retain the receipt for reconciliation without exposing payment credentials.
+   changes.status="superseded";
+   return {writes:[patch(db,id,changes)],result:{sessionId:id,status:"superseded",testMode:isTestPayment(env)}};
+  }
+  const enabled=methods.online;
   return {writes:[patch(db,id,changes)],result:enabled?clientSession({...s,...changes},env):onlineDisabled(id,isTestPayment(env))};
  });
 }

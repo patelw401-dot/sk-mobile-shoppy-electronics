@@ -48,6 +48,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.CartItem
+import com.example.model.CartStock
+import com.example.model.Product
 import com.example.ui.components.ProductVisualBox
 import com.example.ui.components.formatInr
 import androidx.compose.foundation.BorderStroke
@@ -78,8 +80,11 @@ fun CartScreen(
     onProceedToCheckout: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    rewardPreviewThresholds: List<Int>? = null
+    rewardPreviewThresholds: List<Int>? = null,
+    catalogue: List<Product> = cartItems.map { it.product },
+    onRefreshStock: (() -> Unit)? = null
 ) {
+    val inventory = androidx.compose.runtime.remember(cartItems, catalogue) { CartStock(cartItems, catalogue) }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -220,6 +225,7 @@ fun CartScreen(
 
                 // Item Cards
                 items(cartItems) { item ->
+                    val stock = inventory.status(item.product.id)
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -282,6 +288,20 @@ fun CartScreen(
                             HorizontalDivider(color = BlackBorder)
                             Spacer(modifier = Modifier.height(8.dp))
 
+                            if (!stock.canIncrease) {
+                                Text(
+                                    text = stock.limitMessage,
+                                    color = if (stock.problem == null) GoldPrimary else Color(0xFFFF9999),
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.testTag("cart_stock_" + item.product.id)
+                                )
+                                if (stock.problem != null && onRefreshStock != null) {
+                                    androidx.compose.material3.TextButton(onClick = onRefreshStock) {
+                                        Text("Refresh stock", color = GoldPrimary)
+                                    }
+                                }
+                            }
+
                             // Controls Row: Quantity Increment/Decrement and Remove
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -336,12 +356,13 @@ fun CartScreen(
 
                                     IconButton(
                                         onClick = { onIncreaseQuantity(item.product.id) },
-                                        modifier = Modifier.size(28.dp)
+                                        enabled = stock.canIncrease,
+                                        modifier = Modifier.size(28.dp).testTag("cart_plus_" + item.product.id)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Add,
                                             contentDescription = "Increase",
-                                            tint = TextMain,
+                                            tint = if (stock.canIncrease) TextMain else TextMain.copy(alpha = 0.35f),
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
@@ -454,6 +475,7 @@ fun CartScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = onProceedToCheckout,
+                            enabled = inventory.canCheckout,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = GoldPrimary,
                                 contentColor = Color.Black

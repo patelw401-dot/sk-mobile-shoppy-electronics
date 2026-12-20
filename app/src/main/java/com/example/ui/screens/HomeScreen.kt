@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -79,8 +80,10 @@ import com.example.model.RepairService
 import com.example.admin.model.ShopSettings
 import com.example.ui.theme.*
 import com.example.ui.components.CategoryData
-import com.example.ui.components.ExchangeComingSoonBanner
-import com.example.ui.components.ExchangeComingSoonDialog
+import com.example.data.firebase.AndroidHomeVisibility
+import com.example.data.firebase.AndroidHomeVisibilityStore
+import com.example.data.firebase.HomePhoneTile
+import com.example.data.firebase.visiblePhoneTiles
 import com.example.ui.theme.ShopAccentAmber
 import com.example.ui.theme.ShopPrimaryBlue
 import com.example.ui.theme.ShopSuccessGreen
@@ -110,10 +113,12 @@ fun HomeScreen(
     onViewSection: ((String, List<String>) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val visibilityStore = remember(context) { com.example.data.firebase.AndroidHomeVisibilityStore(context.applicationContext) }
-    var homeVisibility by remember { mutableStateOf(com.example.data.firebase.AndroidHomeVisibility()) }
+    val visibilityStore = remember(context) { AndroidHomeVisibilityStore(context.applicationContext) }
+    var homeVisibility by remember(visibilityStore) { mutableStateOf<AndroidHomeVisibility?>(null) }
     DisposableEffect(visibilityStore) {
-        val registration = runCatching { visibilityStore.listen({ homeVisibility = it }, {}) }.getOrNull()
+        val registration = runCatching {
+            visibilityStore.listen({ homeVisibility = it }, { homeVisibility = null })
+        }.onFailure { homeVisibility = null }.getOrNull()
         onDispose { registration?.remove() }
     }
     val sectionStore = remember(context) { HomeSectionStore(context.applicationContext) }
@@ -142,13 +147,7 @@ fun HomeScreen(
                 .filter { it.inStock && it.stock > 0 && it.price > 0 }
         }.filter { it.second.isNotEmpty() }
     }
-    var showExchangeComingSoonDialog by remember { mutableStateOf(false) }
-
-    if (showExchangeComingSoonDialog) {
-        ExchangeComingSoonDialog(
-            onDismiss = { showExchangeComingSoonDialog = false }
-        )
-    }
+    val phoneTiles = homeVisibility.visiblePhoneTiles()
 
     HomeFeed(
         modifier = modifier,
@@ -171,6 +170,8 @@ fun HomeScreen(
                     fontSize = 12.sp, modifier = Modifier.padding(16.dp))
             }
         }
+
+        phoneServiceRow(phoneTiles)
 
         // Admin-managed offer banners remain visible.
         item {
@@ -336,15 +337,24 @@ fun HomeScreen(
     }
 }
 
+internal fun LazyListScope.phoneServiceRow(tiles: List<HomePhoneTile>) {
+    if (tiles.isEmpty()) return
+    item(key = "home_phone_services") {
+        PremiumComingSoonServices(tiles)
+    }
+}
+
 @Composable
-private fun PremiumComingSoonServices(visibility: com.example.data.firebase.AndroidHomeVisibility) {
-    val services = listOfNotNull(
-        if (visibility.newMobile) Triple(Icons.Default.Smartphone, "New Mobile", GoldPrimary) else null,
-        if (visibility.exchange) Triple(Icons.Default.SwapHoriz, "Old Mobile Exchange", ShopSuccessGreen) else null,
-        if (visibility.selling) Triple(Icons.Default.PhoneAndroid, "Old Mobile Selling", LightBlueAccentOnDark) else null
-    )
+private fun PremiumComingSoonServices(tiles: List<HomePhoneTile>) {
+    val services = tiles.map { tile ->
+        when (tile) {
+            HomePhoneTile.NEW_MOBILE -> Triple(Icons.Default.Smartphone, "New Mobile", GoldPrimary)
+            HomePhoneTile.EXCHANGE -> Triple(Icons.Default.SwapHoriz, "Old Mobile Exchange", ShopSuccessGreen)
+            HomePhoneTile.SELLING -> Triple(Icons.Default.PhoneAndroid, "Old Mobile Selling", LightBlueAccentOnDark)
+        }
+    }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag("home_phone_coming_soon"),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -363,7 +373,7 @@ private fun PremiumComingSoonServices(visibility: com.example.data.firebase.Andr
                     Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(28.dp))
                     Spacer(Modifier.height(6.dp))
                     Text(label, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp,
-                        textAlign = TextAlign.Center, modifier = Modifier.height(34.dp))
+                        textAlign = TextAlign.Center, minLines = 2)
                     Surface(color = BlackSurfaceSecondary, shape = RoundedCornerShape(10.dp)) {
                         Text("Coming Soon", color = GoldHighlight, fontSize = 10.sp,
                             fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,

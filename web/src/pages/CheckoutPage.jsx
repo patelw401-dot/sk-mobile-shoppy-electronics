@@ -1,3 +1,4 @@
+import { deliveryChoices } from '../deliveryChoices.js';
 import React, { useState, useRef, useEffect } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db, customerCodAllowed } from '../firebase';
@@ -35,6 +36,7 @@ export default function CheckoutPage({
   shopInfo = DEFAULT_SHOP_INFO
 }) {
   const info = formatShopInfo(shopInfo);
+  const choices = deliveryChoices(info);
   const [formData, setFormData] = useState({
     customerName: currentUser?.displayName || '',
     phone: '',
@@ -43,7 +45,7 @@ export default function CheckoutPage({
     city: 'Udgir',
     state: 'Maharashtra',
     pincode: info.pincode || '413517',
-    deliveryType: 'Standard Free Delivery in Udgir',
+    deliveryType: choices[0] || '',
     paymentMethod: 'Cash on Delivery (COD)',
     notes: ''
   });
@@ -68,6 +70,7 @@ export default function CheckoutPage({
     return () => { active = false; clearTimeout(timeout); };
   }, [uid, info.codEnabled, codAttempt]);
   const codEnabled = canPayAtDelivery(info.codEnabled, uid, eligibility);
+  const validDelivery = choices.includes(formData.deliveryType);
   const onlineEnabled = info.onlinePaymentEnabled === true;
   const deliveryQr = codEnabled && info.upiEnabled === true;
   const deliveryPayment = deliveryQr ? formData.paymentMethod : 'Cash on Delivery (COD)';
@@ -166,6 +169,7 @@ export default function CheckoutPage({
   };
 
   const preparePayload = () => {
+    if (!validDelivery) return null;
     if (!currentUser || !cart.length || invalidCoupon || !validateForm()) { onShowToast?.('Complete checkout details and use a valid coupon.','error'); return null; }
     return {
         customerName: formData.customerName.trim(),
@@ -185,7 +189,7 @@ export default function CheckoutPage({
   };
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
-    if (isPlacingOrder || !codEnabled || reviewRequired) return;
+    if (!validDelivery || isPlacingOrder || !codEnabled || reviewRequired) return;
     if (paymentPending || pendingPayment(currentUser?.uid)) {onShowToast?.('Recover your existing payment before placing another order.','error');return;}
     if (invalidCoupon) {onShowToast?.('Coupon unavailable or expired. Remove it or enter a valid code.','error');return;}
 
@@ -548,7 +552,8 @@ export default function CheckoutPage({
               </h2>
 
               <div className="grid grid-cols-1 gap-3">
-                {['Standard Free Delivery in Udgir','Express 2-Hour Delivery in Udgir','Store Pickup at '+info.shopName].map(option=><label key={option} className={'flex gap-3 p-4 rounded-xl border '+(formData.deliveryType===option?'border-[#D4AF37]':'border-[#333]')}><input type="radio" name="deliveryType" value={option} checked={formData.deliveryType===option} onChange={handleInputChange}/><span>{option}<span className="block text-xs text-gray-400">Current delivery fee ₹0; availability and timing confirmed by shop.</span></span></label>)}
+                {!validDelivery && <p role="status">{choices.length ? 'Select an available delivery or pickup option.' : 'Delivery and pickup are currently unavailable.'}</p>}
+                {choices.map(option=><label key={option} className={'flex gap-3 p-4 rounded-xl border '+(formData.deliveryType===option?'border-[#D4AF37]':'border-[#333]')}><input type="radio" name="deliveryType" value={option} checked={formData.deliveryType===option} onChange={handleInputChange}/><span>{option}<span className="block text-xs text-gray-400">Current delivery fee ₹0; availability and timing confirmed by shop.</span></span></label>)}
               </div>
             </div>
 
@@ -633,7 +638,7 @@ export default function CheckoutPage({
             </div>
 
             <section className="border border-[#333] rounded-xl p-4 space-y-2"><label className="block text-sm font-bold">Offer coupon<input className="mt-2 block w-full bg-[#222] border border-[#444] p-2 rounded" value={coupon} maxLength={40} disabled={isPlacingOrder} onChange={e=>setCoupon(e.target.value)} placeholder="Enter coupon code"/></label>{couponCode&&<p role="status" className="text-xs">{invalidCoupon?(offersReady?'Coupon unavailable, expired or not eligible.':'Checking offers…'):'Estimated coupon discount ₹'+discount.toLocaleString('en-IN')+'; confirmed by server.'}</p>}</section>
-            <RazorpayPilot key={currentUser?.uid} uid={currentUser?.uid} onlineEnabled={onlineEnabled} codEnabled={codEnabled} prepare={onlineEnabled ? preparePayload : null} onPending={setPaymentPending} onComplete={(id,fresh)=>{if(fresh)onClearCart?.();onShowToast?.('Verified paid order '+id,'success');setActivePage('my-orders');}} />
+            <RazorpayPilot key={currentUser?.uid} uid={currentUser?.uid} onlineEnabled={onlineEnabled} codEnabled={codEnabled} prepare={onlineEnabled && validDelivery ? preparePayload : null} onPending={setPaymentPending} onComplete={(id,fresh)=>{if(fresh)onClearCart?.();onShowToast?.('Verified paid order '+id,'success');setActivePage('my-orders');}} />
             {/* Delivery orders only. Online checkout has its own button. */}
             {codEnabled && reviewRequired && <div role="alert" className="rounded-xl border border-amber-500/40 p-4 space-y-2 text-sm">
               <strong className="text-amber-300">Review updated prices</strong>
@@ -648,7 +653,7 @@ export default function CheckoutPage({
             </div>}
             {codEnabled && <button
               type="submit"
-              disabled={isPlacingOrder || invalidCoupon || paymentPending || reviewRequired}
+              disabled={!validDelivery || isPlacingOrder || invalidCoupon || paymentPending || reviewRequired}
               className="gold-btn w-full !py-4 !text-sm flex items-center justify-center gap-2 shadow-xl shadow-[#D4AF37]/20 font-black cursor-pointer disabled:opacity-50"
             >
               <Lock size={16} />

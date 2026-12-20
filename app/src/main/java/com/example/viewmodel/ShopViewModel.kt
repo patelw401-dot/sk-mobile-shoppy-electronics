@@ -15,6 +15,8 @@ import com.example.data.service.OrderConfirmationException
 import com.example.data.service.CheckoutChangedException
 import com.example.model.AppNotification
 import com.example.model.CartItem
+import com.example.model.CartStock
+import com.example.model.CartEdit
 import com.example.model.CustomerReview
 import com.example.model.MockData
 import com.example.model.Product
@@ -35,7 +37,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
@@ -142,6 +143,9 @@ data class ShopUiState(
     val unreadNotificationCount: Int
         get() = notifications.count { !it.isRead }
 
+    val cartStockReady: Boolean
+        get() = CartStock(cartItems, products).canCheckout
+
     val cartItemCount: Int
         get() = cartItems.sumOf { it.quantity }
 
@@ -153,6 +157,9 @@ data class ShopUiState(
 
     val cartTotalSavings: Int
         get() = cartSubtotal - cartTotal
+
+    val detailOrder: ShopOrder?
+        get() = (selectedOrder ?: lastConfirmedOrder)?.refreshedFrom(customerOrders)
 
     val deliveryFee: Int
         get() = 0 // Match the current COD and Razorpay server pricing; paid delivery is not enabled.
@@ -681,44 +688,36 @@ class ShopViewModel(
     fun addToCart(product: Product, quantity: Int = 1) {
         if (ownerShoppingBlocked()) return
         if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon"); return }
-        putInCart(product, quantity, incrementExisting = true)
+        editCart("Added ${product.name.take(24)} to cart") { it.add(product.id, quantity, buy = false) }
     }
 
-    private fun putInCart(product: Product, quantity: Int, incrementExisting: Boolean) {
-        val updated = _uiState.updateAndGet { state ->
-            val existingIndex = state.cartItems.indexOfFirst { it.product.id == product.id }
-            // Buy checks out the customer's selection. Only + Cart adds more units.
-            if (existingIndex != -1 && !incrementExisting) return
-            val newItems = if (existingIndex != -1) {
-                state.cartItems.mapIndexed { index, item ->
-                    if (index == existingIndex) item.copy(quantity = item.quantity + quantity) else item
-                }
-            } else {
-                state.cartItems + CartItem(product = product, quantity = quantity)
-            }
-            state.copy(
-                cartItems = newItems,
-                toastMessage = "Added ${product.name.take(24)}... to cart"
+    // Re-evaluate the limit on each attempt. Never persist a rejected edit.
+    private fun editCart(message: String? = null, edit: (CartStock) -> CartEdit): Boolean {
+        while (true) {
+            val state = _uiState.value
+            val change = edit(CartStock(state.cartItems, state.products))
+            val changed = change.items !== state.cartItems
+            val next = state.copy(
+                cartItems = change.items,
+                toastMessage = change.error ?: message?.takeIf { changed } ?: state.toastMessage
             )
+            if (!_uiState.compareAndSet(state, next)) continue
+            if (changed) viewModelScope.launch { dataService.saveCart(change.items) }
+            return change.error == null
         }
-        viewModelScope.launch { dataService.saveCart(updated.cartItems) }
     }
 
     fun updateCartQuantity(productId: String, delta: Int) {
-        _uiState.update { state ->
-            val newItems = state.cartItems.mapNotNull { item ->
-                if (item.product.id == productId) {
-                    val newQty = item.quantity + delta
-                    if (newQty > 0) item.copy(quantity = newQty) else null
-                } else {
-                    item
-                }
-            }
-            viewModelScope.launch {
-                dataService.saveCart(newItems)
-            }
-            state.copy(cartItems = newItems)
+        editCart { it.adjust(productId, delta) }
+    }
+
+    fun proceedToCheckout() {
+        val state = _uiState.value
+        if (!state.cartStockReady) {
+            showToast("Check stock and quantities in your cart.")
+            return
         }
+        navigateTo(AppScreen.CHECKOUT)
     }
 
     fun removeFromCart(productId: String) {
@@ -761,8 +760,8 @@ class ShopViewModel(
     fun buyNow(product: Product) {
         if (ownerShoppingBlocked()) return
         if (phoneComingSoon(product)) { showToast("Phone sales — Coming Soon"); return }
-        putInCart(product, quantity = 1, incrementExisting = false)
-        navigateTo(AppScreen.CHECKOUT)
+        if (editCart { it.add(product.id, 1, buy = true) }) proceedToCheckout()
+        else if (_uiState.value.cartItems.isNotEmpty() && !_uiState.value.cartStockReady) navigateTo(AppScreen.CART)
     }
 
     fun bookRepairWithProblem(problem: String, brand: String = "Apple") {
@@ -1003,7 +1002,7 @@ class ShopViewModel(
         val currentUiState = _uiState.value
         val currentUid = currentUiState.customerUid ?: return
         if (currentUiState.customerSession != session || !currentUiState.isCustomerAuthenticated) return
-        if (currentUiState.isSubmittingOrder || currentUiState.cartItems.isEmpty()) return
+        if (currentUiState.isSubmittingOrder || !currentUiState.cartStockReady) return
         if (currentUiState.codPreviousTotal != null || expectedTotal < 1) return
         if (currentUiState.cartItems.any { phoneComingSoon(it.product) }) { showToast("Phone sales — Coming Soon. Remove phones from cart."); return }
         if (paymentMethod != "Cash on Delivery") return
@@ -1634,6 +1633,11 @@ class ShopViewModel(
     fun cancelCustomerOrder(orderId: String, reason: String) {
         val start = _uiState.value
         val uid = start.customerUid ?: return
+        val order = start.detailOrder
+        if (order == null || order.orderId != orderId || !start.ownsOrder(order) || !order.canCustomerCancel) {
+            showToast("Cancellation unavailable. Check the current status or contact the store.")
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isOrdersLoading = true) }
             val result = dataService.cancelOrder(orderId, reason, uid)
@@ -1654,7 +1658,7 @@ class ShopViewModel(
                 },
                 onFailure = { err ->
                     showToast(err.message ?: "Failed to cancel order")
-                    _uiState.update { it.copy(isOrdersLoading = false) }
+                    refreshCustomerOrders()
                 }
             )
         }
