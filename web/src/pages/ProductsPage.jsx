@@ -42,6 +42,8 @@ export default function ProductsPage({
     setInternalCategory(slug);
   };
 
+  const [visible, setVisible] = useState(24);
+  useEffect(() => setVisible(24), [activeCategory, selectedBrand, searchQuery, sortBy]);
   const rawProducts = products;
   const isLoading = catalogueLoading;
   const firestoreError = catalogueError;
@@ -312,7 +314,7 @@ export default function ProductsPage({
 
       {/* Product Results Count */}
       <div className="flex items-center justify-between text-xs text-gray-400">
-        <span>Showing {filteredProducts.length} products</span>
+        <span>Showing {Math.min(visible, filteredProducts.length)} of {filteredProducts.length} products</span>
         {searchQuery && (
           <button 
             onClick={() => setSearchQuery('')}
@@ -326,7 +328,7 @@ export default function ProductsPage({
       {/* Products Grid */}
       {filteredProducts.length > 0 ? (
         <div className="grid-cards">
-          {filteredProducts.map((product) => (
+          {filteredProducts.slice(0, visible).map((product) => (
             <ProductCard
               key={product.id}
               product={product}
@@ -349,6 +351,7 @@ export default function ProductsPage({
         </div>
       )}
 
+      {visible < filteredProducts.length && <button className="outline-gold-btn" onClick={() => setVisible(n => n + 24)}>Load more products</button>}
       {/* Product Details Modal */}
       {selectedProduct && (
         <ProductDetailsModal

@@ -351,14 +351,8 @@ class FirestoreDataService(
             // Images: prioritize imageUrl, fallback to images array
             val singleImageUrl = (doc.get("imageUrl") as? String) ?: (doc.get("image") as? String) ?: (doc.get("primaryImage") as? String) ?: ""
             val imagesList = extractStringList(doc, "images")
-            val finalImages = if (imagesList.isNotEmpty()) {
-                imagesList
-            } else if (singleImageUrl.isNotBlank()) {
-                listOf(singleImageUrl)
-            } else {
-                emptyList()
-            }
-            val finalImageUrl = singleImageUrl.ifBlank { finalImages.firstOrNull() ?: "" }
+            val finalImages = gallery(singleImageUrl, imagesList)
+            val finalImageUrl = finalImages.firstOrNull().orEmpty()
 
             // Warranty
             val hasWarranty = extractBoolean(doc, "hasWarranty", false)
@@ -570,12 +564,20 @@ class FirestoreDataService(
                 }
                 lastCatalogueAttemptElapsed = elapsed
                 try {
-                    val snapshot = kotlinx.coroutines.withTimeout(20_000L) {
-                        firestore.collection(COLLECTION_PRODUCTS).get(com.google.firebase.firestore.Source.SERVER).await()
+                    val list = kotlinx.coroutines.withTimeout(60_000L) {
+                        readCataloguePages<Product>(40) { cursor, size ->
+                            check(!currentOwner() && roleRevision == catalogueRoleRevision)
+                            val base = firestore.collection(COLLECTION_PRODUCTS)
+                                .orderBy(com.google.firebase.firestore.FieldPath.documentId()).limit(size.toLong())
+                            val page = (if (cursor == null) base else base.startAfter(cursor))
+                                .get(com.google.firebase.firestore.Source.SERVER).await()
+                            check(!page.metadata.isFromCache && !page.metadata.hasPendingWrites())
+                            page.documents.map { doc ->
+                                doc.id to (parseProductDocument(doc) ?: error("Unreadable catalogue record"))
+                            }
+                        }
                     }
                     if (!currentOwner() && roleRevision == catalogueRoleRevision) {
-                        val list = snapshot.documents.mapNotNull { parseProductDocument(it) }
-                        check(list.size == snapshot.size()) { "Unreadable catalogue records" }
                         publishConfirmedCatalogue(list).join()
                     }
                 } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
@@ -635,13 +637,7 @@ class FirestoreDataService(
             require(product.stock >= 0 && product.price > 0) { "Invalid stock or price." }
             val docRef = firestore.collection(COLLECTION_PRODUCTS).document(product.id)
             val effectiveSlug = if (product.categorySlug.isNotBlank()) product.categorySlug else product.category.slug
-            val imageList = if (product.images.isNotEmpty()) {
-                product.images
-            } else if (product.primaryImage.isNotBlank()) {
-                listOf(product.primaryImage)
-            } else {
-                emptyList()
-            }
+            val photos = storeGallery(gallery(product.primaryImage, product.images))
             val data = hashMapOf(
                 "id" to product.id,
                 "name" to product.name,
@@ -660,8 +656,8 @@ class FirestoreDataService(
                 "isActive" to product.active,
                 "featured" to product.isFeatured,
                 "isFeatured" to product.isFeatured,
-                "imageUrl" to product.primaryImage,
-                "images" to imageList,
+                "imageUrl" to photos.firstOrNull().orEmpty(),
+                "images" to photos.drop(1),
                 "spinImages" to product.spinImages,
                 "hasWarranty" to product.hasWarranty,
                 "warrantyDuration" to product.warrantyDuration,
@@ -691,13 +687,7 @@ class FirestoreDataService(
             require(product.stock >= 0 && product.price > 0) { "Invalid stock or price." }
             val docRef = firestore.collection(COLLECTION_PRODUCTS).document(product.id)
             val effectiveSlug = if (product.categorySlug.isNotBlank()) product.categorySlug else product.category.slug
-            val imageList = if (product.images.isNotEmpty()) {
-                product.images
-            } else if (product.primaryImage.isNotBlank()) {
-                listOf(product.primaryImage)
-            } else {
-                emptyList()
-            }
+            val photos = storeGallery(gallery(product.primaryImage, product.images))
             val updates = hashMapOf<String, Any>(
                 "id" to product.id,
                 "name" to product.name,
@@ -710,8 +700,8 @@ class FirestoreDataService(
                 "sku" to product.sku,
                 "featured" to product.isFeatured,
                 "isFeatured" to product.isFeatured,
-                "imageUrl" to product.primaryImage,
-                "images" to imageList,
+                "imageUrl" to photos.firstOrNull().orEmpty(),
+                "images" to photos.drop(1),
                 "spinImages" to product.spinImages,
                 "hasWarranty" to product.hasWarranty,
                 "warrantyDuration" to product.warrantyDuration,

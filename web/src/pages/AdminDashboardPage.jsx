@@ -9,7 +9,7 @@ import {
   isUserAdmin, 
   AUTHORIZED_ADMIN_EMAILS,
   fetchAdminRepairBookings, 
-  fetchAdminOldPhoneRequests,
+  fetchAdminOldPhoneRequests, countOldPhones,
   updateAdminRepairBookingStatus,
   updateAdminOldPhoneStatus,
   signInWithGooglePopup,
@@ -76,8 +76,11 @@ export default function AdminDashboardPage({
   const normalizedShopInfo = formatShopInfo(shopInfo);
   const [activeTab, setActiveTab] = useState('repairs'); // 'repairs' | 'old-phones' | 'orders' | 'products' | 'categories' | 'shop-info' | 'system'
   const [repairs, setRepairs] = useState([]);
+  const [phoneCount, setPhoneCount] = useState(null);
   const [oldPhones, setOldPhones] = useState([]);
-  const [isLoadingData, setIsLoadingData] = useState(false);
+  const [phonesLoading, setIsLoadingData] = useState(false);
+  const [repairsLoading, setRepairsLoading] = useState(false);
+  const isLoadingData = phonesLoading || repairsLoading;
   const [isUpdating, setIsUpdating] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -133,39 +136,32 @@ export default function AdminDashboardPage({
     );
   }, [repairServices]);
 
-  // Load data whenever admin is authorized
+  const [refresh, setRefresh] = useState(0);
+  const loadAdminData = () => setRefresh(n => n + 1);
+  const showPhones = activeTab === 'old-phones';
   useEffect(() => {
-    if (isAdmin) {
-      loadAdminData();
-    }
-  }, [isAdmin]);
-
-  const loadAdminData = async () => {
+    if (!isAdmin) { setRepairs([]); setPhoneCount(null); return; }
+    let live = true;
+    setRepairsLoading(true);
+    fetchAdminRepairBookings().then(rows => { if (live) setRepairs(rows); })
+      .catch(() => { if (live) onShowToast?.('Unable to load repairs.', 'error'); })
+      .finally(() => { if (live) setRepairsLoading(false); });
+    return () => { live = false; };
+  }, [isAdmin, currentUser?.uid, refresh]);
+  useEffect(() => {
+    setOldPhones([]);
+    if (!isAdmin) return;
+    let live = true;
     setIsLoadingData(true);
-    try {
-      const [bookingsData, requestsData] = await Promise.allSettled([
-        fetchAdminRepairBookings(),
-        fetchAdminOldPhoneRequests()
-      ]);
-
-      if (bookingsData.status === 'fulfilled') {
-        setRepairs(bookingsData.value);
-      } else {
-        console.warn("Could not load Firestore repair bookings:", bookingsData.reason);
-      }
-
-      if (requestsData.status === 'fulfilled') {
-        setOldPhones(requestsData.value);
-      } else {
-        console.warn("Could not load Firestore old phone requests:", requestsData.reason);
-      }
-    } catch (err) {
-      console.error("Error loading admin data:", err);
-      onShowToast?.("Error loading administrative records.", "error");
-    } finally {
-      setIsLoadingData(false);
-    }
-  };
+    (showPhones ? fetchAdminOldPhoneRequests() : countOldPhones()).then(result => {
+      if (!live) return;
+      if (showPhones) setOldPhones(result);
+      setPhoneCount(showPhones ? result.length : result);
+    }).catch(() => {
+      if (live) { setPhoneCount(null); onShowToast?.('Unable to load old phone requests.', 'error'); }
+    }).finally(() => { if (live) setIsLoadingData(false); });
+    return () => { live = false; };
+  }, [isAdmin, currentUser?.uid, refresh, showPhones]);
 
   const handleAdminSignIn = async () => {
     setIsAuthLoading(true);
@@ -713,7 +709,7 @@ export default function AdminDashboardPage({
             <span className="text-[10px] uppercase font-bold text-gray-400 block mb-1">
               Old Phone Inquiries
             </span>
-            <div className="text-2xl font-black text-blue-400">{oldPhones.length}</div>
+            <div className="text-2xl font-black text-blue-400">{(phoneCount ?? '…')}</div>
             <span className="text-[10px] text-gray-500">Valuation requests</span>
           </div>
 
@@ -754,7 +750,7 @@ export default function AdminDashboardPage({
           }`}
         >
           <RefreshCw size={16} />
-          <span>Old Phone Requests ({oldPhones.length})</span>
+          <span>Old Phone Requests ({(phoneCount ?? '…')})</span>
         </button>
 
         <button

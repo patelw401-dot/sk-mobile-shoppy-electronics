@@ -1,3 +1,7 @@
+import { watchPages } from './cataloguePages.js';
+import { photoFields } from './photoStorage.js';
+import { normalizeProductPhotos } from './productPhotoPolicy.js';
+import { documentId, limit, startAfter, getCountFromServer } from 'firebase/firestore';
 import { createSuccessfulReadCache } from './successfulReadCache.js';
 import { checkDeliveryConflict, deliveryItems } from './deliveryQuote.js';
 import { canOpenAdmin, STORE_OWNER_EMAIL } from './adminAccess.js';
@@ -210,7 +214,8 @@ export async function fetchFirestoreProducts() {
         brand: data.brand || 'Generic',
         name: data.name || 'Product',
         description: data.description || '',
-        imageUrl: data.imageUrl || data.image || '',
+        imageUrl: data.imageUrl || data.image || data.images?.[0] || '',
+        images: normalizeProductPhotos([data.imageUrl || data.image, ...(Array.isArray(data.images) ? data.images : [])]),
         badge: data.badge || (data.isFeatured ? 'Featured' : (data.isBestSeller ? 'Best Seller' : '')),
         isFeatured: Boolean(data.isFeatured),
         isBestSeller: Boolean(data.isBestSeller),
@@ -256,8 +261,13 @@ export async function fetchFirestoreProducts() {
  */
 export function subscribeToFirestoreProducts(onSuccess, onError) {
   const productsRef = collection(db, 'products');
-  return onSnapshot(productsRef, {includeMetadataChanges:true}, (querySnapshot) => {
-    if (querySnapshot.metadata.fromCache || querySnapshot.metadata.hasPendingWrites) return;
+  return watchPages((cursor, size, receive, fail) => {
+    const q = query(productsRef, orderBy(documentId()), ...(cursor ? [startAfter(cursor)] : []), limit(size));
+    return onSnapshot(q, {includeMetadataChanges:true}, snap => {
+      if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) receive(snap.docs);
+    }, fail);
+  }, 40, docs => {
+    const querySnapshot = {empty: !docs.length, forEach: cb => docs.forEach(cb)};
     if (querySnapshot.empty) {
       if (onSuccess) onSuccess({ success: true, data: [], isLive: true, isEmpty: true, error: null });
       return;
@@ -272,7 +282,7 @@ export function subscribeToFirestoreProducts(onSuccess, onError) {
       const inStockBool = stockNum > 0 && (data.inStock === undefined || data.inStock === true);
       const catSlug = (data.categorySlug || data.category || 'smartphones').toLowerCase();
       const singleImg = data.imageUrl || data.image || data.primaryImage || '';
-      const imgArray = Array.isArray(data.images) && data.images.length > 0 ? data.images : (singleImg ? [singleImg] : []);
+      const imgArray = normalizeProductPhotos([singleImg, ...(Array.isArray(data.images) ? data.images : [])]);
 
       items.push({
         id: docSnap.id,
@@ -500,6 +510,10 @@ export async function fetchAdminRepairBookings() {
 /**
  * Fetch all old phone buy/sell inquiries for Store Admin review.
  */
+export async function countOldPhones() {
+  return (await getCountFromServer(collection(db, 'oldPhoneRequests'))).data().count;
+}
+
 export async function fetchAdminOldPhoneRequests() {
   try {
     const colRef = collection(db, 'oldPhoneRequests');
@@ -597,7 +611,8 @@ export async function fetchAdminProducts() {
         rating: Number(data.rating) || 0,
         reviewCount: Number(data.reviewCount) || 0,
         description: data.description || '',
-        imageUrl: data.imageUrl || data.image || '',
+        imageUrl: data.imageUrl || data.image || data.images?.[0] || '',
+        images: normalizeProductPhotos([data.imageUrl || data.image, ...(Array.isArray(data.images) ? data.images : [])]),
         badge: data.badge || (data.isFeatured ? 'Featured' : (data.isBestSeller ? 'Best Seller' : '')),
         isFeatured: Boolean(data.isFeatured),
         isBestSeller: Boolean(data.isBestSeller),
@@ -674,7 +689,8 @@ export async function saveAdminProductToFirestore(productData, currentUser) {
 
   const catSlug = (productData.category || productData.categorySlug || 'smartphones').toLowerCase();
   const singleImage = (productData.imageUrl || productData.image || '').trim();
-  const imageList = [...new Set([singleImage, ...(Array.isArray(productData.images) ? productData.images.filter((_,i)=>i>0 || !singleImage) : [])].filter(Boolean))];
+  const photos = await photoFields([singleImage, ...(Array.isArray(productData.images) ? productData.images : [])],
+    staging && import.meta.env.VITE_ENABLE_R2_PHOTOS === 'true' ? 'https://sk-mobile-photos-staging.patelw401.workers.dev' : '', () => auth.currentUser.getIdToken());
 
   const payload = {
     id: docId,
@@ -686,8 +702,7 @@ export async function saveAdminProductToFirestore(productData, currentUser) {
     stock,
     inStock,
     description: (productData.description || '').trim(),
-    imageUrl: singleImage,
-    images: imageList,
+    ...photos,
     badge: (productData.badge || '').trim(),
     isFeatured: Boolean(productData.isFeatured),
     featured: Boolean(productData.isFeatured),
