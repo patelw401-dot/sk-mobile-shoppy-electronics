@@ -1,3 +1,4 @@
+import {compactImageUrl,orderImageUrl} from "./orderImage.js";
 import {orderNotification} from "./orders.js";
 import {fields,unpack} from "./firestore.js";
 import {priceOffer} from "./offerPricing.js";
@@ -31,7 +32,7 @@ async function quote(get,input,now,methods){
   if(!categories.length||categories.some(v=>/^(new|old|used|secondhand|refurbished|preowned)?(smartphones?|mobilephones?|mobiles?|phones?)$|^preowned$/.test(v)))throw new Error("Phone sales — Coming Soon");
   products.set(id,p);
  }
- const items=requested.map(i=>{const p=products.get(i.id);return {...i,price:p.price,subtotal:p.price*i.quantity,name:text(p.name,200)||"Product",imageUrl:text(p.imageUrl||p.primaryImage,2000),brand:text(p.brand,100),category:text(p.categorySlug||p.category,100)}});
+ const items=requested.map(i=>{const p=products.get(i.id);return {...i,price:p.price,subtotal:p.price*i.quantity,name:text(p.name,200)||"Product",imageUrl:orderImageUrl(p),brand:text(p.brand,100),category:text(p.categorySlug||p.category,100)}});
  const subtotal=items.reduce((s,i)=>s+i.subtotal,0);
  if(!Number.isSafeInteger(subtotal)||subtotal<1||subtotal>21474836)throw new Error("Invalid total");
  const offer=input.couponCode?priceOffer(unpack(await get("settings","offer_banners")).banners,input,items,subtotal,now):{discount:0,total:subtotal,offerCampaignId:"",couponCode:""};
@@ -201,15 +202,17 @@ export async function fulfillCapturedTestOrder(db,env,uid,input){
    subtotal+=i.subtotal;quantities.set(key,(quantities.get(key)||0)+i.quantity);
   }
   if(!Number.isSafeInteger(subtotal)||subtotal!==q.subtotal||!Number.isSafeInteger(q.discount)||q.discount<0||q.deliveryCharge!==0||subtotal-q.discount!==q.total)throw new Error("Stored quote amount conflict");
-  const writes=[];
+  const writes=[],productImages=new Map();
   for(const [key,quantity] of quantities){
    const doc=await get("products",key),p=unpack(doc);
    if(!doc||p.active===false||p.isActive===false||p.inStock===false||!Number.isSafeInteger(p.stock)||p.stock<quantity)return blocked("stock_unavailable");
    const cats=[p.categorySlug,p.category].filter(v=>typeof v==="string"&&v.trim()).map(v=>v.toLowerCase().replace(/[^a-z0-9]/g,""));
    if(!cats.length||cats.some(v=>/^(new|old|used|secondhand|refurbished|preowned)?(smartphones?|mobilephones?|mobiles?|phones?)$|^preowned$/.test(v)))return blocked("product_unavailable");
+   productImages.set(key,orderImageUrl(p));
    writes.push({update:{name:db.name("products",key),fields:fields({stock:p.stock-quantity,inStock:p.stock>quantity})},updateMask:{fieldPaths:["stock","inStock"]},currentDocument:{exists:true}});
   }
-  const order={...q,id:orderId,orderId,customerId:uid,pincode:q.pinCode,deliveryType:q.deliveryMethod,paymentMethod:isTestPayment(env)?"Razorpay Online (TEST)":"Razorpay Online",paymentStatus:"Paid",transactionStatus:"Captured",bankSettlementStatus:isTestPayment(env)?"Test — no real settlement":"Pending verification",paymentGatewayRef:s.paymentId,gatewayOrderId:s.gatewayOrderId,paymentSessionId:id,paidAmountPaise:s.amountPaise,paymentCollectedAt:s.capturedAt,paymentCollectedBy:"Razorpay",testMode:isTestPayment(env),idempotencyKey:id,orderStatus:"Order Placed",status:"Order Placed",orderDate:new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeZone:"Asia/Kolkata"}).format(now),stockTracking:true,stockDeducted:true,createdAt:now,updatedAt:now,statusHistory:[{status:"Order Placed",timestamp:now,note:"Verified Razorpay capture",updatedBy:"Server"}]};
+  const items=q.items.map(i=>({...i,imageUrl:compactImageUrl(i.imageUrl)||productImages.get(i.id)||""}));
+  const order={...q,items,id:orderId,orderId,customerId:uid,pincode:q.pinCode,deliveryType:q.deliveryMethod,paymentMethod:isTestPayment(env)?"Razorpay Online (TEST)":"Razorpay Online",paymentStatus:"Paid",transactionStatus:"Captured",bankSettlementStatus:isTestPayment(env)?"Test — no real settlement":"Pending verification",paymentGatewayRef:s.paymentId,gatewayOrderId:s.gatewayOrderId,paymentSessionId:id,paidAmountPaise:s.amountPaise,paymentCollectedAt:s.capturedAt,paymentCollectedBy:"Razorpay",testMode:isTestPayment(env),idempotencyKey:id,orderStatus:"Order Placed",status:"Order Placed",orderDate:new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeZone:"Asia/Kolkata"}).format(now),stockTracking:true,stockDeducted:true,createdAt:now,updatedAt:now,statusHistory:[{status:"Order Placed",timestamp:now,note:"Verified Razorpay capture",updatedBy:"Server"}]};
   writes.push({update:{name:db.name("orders",orderId),fields:fields(order)},currentDocument:{exists:false}});
   writes.push(orderNotification(db,uid,orderId,"Order Placed",now,order));
   writes.push({update:{name:db.name("paymentReceipts",s.paymentId),fields:fields({fulfilledOrderId:orderId,fulfilledAt:now})},updateMask:{fieldPaths:["fulfilledOrderId","fulfilledAt"]},currentDocument:{exists:true}});

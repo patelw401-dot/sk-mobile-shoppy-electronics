@@ -12,6 +12,9 @@ import com.example.data.firebase.FirebaseConfig
 import com.example.data.storage.LocalStorageManager
 import com.example.data.storage.CatalogueCachePolicy
 import com.example.model.AppNotification
+import com.example.model.findOrderCatalogProduct
+import com.example.model.orderProductPhoto
+import com.example.model.usableOrderPhoto
 import com.example.model.CartItem
 import com.example.model.CustomerReview
 import com.example.model.MockData
@@ -833,17 +836,14 @@ class FirestoreDataService(
                 val pPrice = (itemMap["price"] as? Number)?.toInt() ?: 0
                 val qty = (itemMap["quantity"] as? Number)?.toInt() ?: 1
                 val pId = (itemMap["id"] as? String).orEmpty()
-                val storedImageUrl = (itemMap["imageUrl"] as? String)?.trim().orEmpty()
+                val storedImageUrl = usableOrderPhoto(itemMap["imageUrl"] as? String)
                 val pBrand = (itemMap["brand"] as? String)?.trim().orEmpty().ifBlank { "SK Mobile" }
-                val matchedProd = _productsFlow.value.find { p ->
-                    (pId.isNotBlank() && p.id == pId) ||
-                        p.name.trim().equals(pName.trim(), ignoreCase = true)
-                }
+                val matchedProd = findOrderCatalogProduct(pId, pName, _productsFlow.value)
                 val prod = if (matchedProd != null) {
-                    val effectiveImage = storedImageUrl.ifBlank { matchedProd.primaryImage }
+                    val effectiveImage = storedImageUrl.ifBlank { orderProductPhoto(matchedProd) }
                     matchedProd.copy(
                         price = if (pPrice > 0) pPrice else matchedProd.price,
-                        imageUrl = if (matchedProd.imageUrl.isNotBlank()) matchedProd.imageUrl else effectiveImage
+                        imageUrl = effectiveImage
                     )
                 } else {
                     Product(

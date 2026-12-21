@@ -1,3 +1,4 @@
+import { resolveOrderItemImage } from '../orderItemImage.js';
 import React, { useState, useEffect } from 'react';
 import { isPayOnDelivery } from '../codEligibility';
 import RazorpayPilot from '../components/RazorpayPilot';
@@ -29,13 +30,13 @@ import {
 } from 'lucide-react';
 
 function CustomerOrderItemThumbnail({ src, alt }) {
-  const [failed, setFailed] = useState(false);
-  if (src && !failed) {
+  const [failedSrc, setFailedSrc] = useState(null);
+  if (src && src !== failedSrc) {
     return (
       <img
         src={src}
         alt={alt || 'Product'}
-        onError={() => setFailed(true)}
+        onError={() => setFailedSrc(src)}
         className="w-10 h-10 rounded-lg object-cover bg-[#1C1C1C] border border-[#262626] shrink-0"
       />
     );
@@ -59,21 +60,7 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
   const [loadFailed, setLoadFailed] = useState(false);
   const [cancellingId, setCancellingId] = useState(null);
 
-  const resolveItemImage = (it) => {
-    const direct = (it?.imageUrl || it?.primaryImage || it?.image || (Array.isArray(it?.images) && it.images[0]) || '').trim();
-    if (direct) return direct;
-    if (!Array.isArray(products) || products.length === 0) return '';
-    const itemId = (it?.id || '').trim();
-    const itemName = (it?.name || '').trim().toLowerCase();
-    const match = products.find((p) => {
-      if (!p) return false;
-      if (itemId && p.id === itemId) return true;
-      if (itemName && (p.name || '').trim().toLowerCase() === itemName) return true;
-      return false;
-    });
-    if (!match) return '';
-    return (match.imageUrl || match.primaryImage || match.image || (Array.isArray(match.images) && match.images[0]) || '').trim();
-  };
+  const resolveItemImage = it => resolveOrderItemImage(it, products);
 
   const loadOrders = () => setRefreshKey(n=>n+1);
   useEffect(() => {

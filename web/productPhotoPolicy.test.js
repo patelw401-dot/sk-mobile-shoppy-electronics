@@ -18,3 +18,27 @@ test('product photo byte budget includes duplicate cover and spin photos', () =>
   assert.equal(productPhotosValid(photos,['x'.repeat(100000)]), false);
   assert.equal(productPhotosValid(['x'.repeat(440000)]), false);
 });
+
+import { resolveOrderItemImage } from './src/orderItemImage.js';
+
+test('order thumbnail falls back to exact catalog ID for omitted and truncated photos', () => {
+ const inline='data:image/jpeg;base64,'+'A'.repeat(32544);
+ const products=[{id:'wrong',name:'Cable',imageUrl:'https://example.com/wrong.jpg'},{id:'p',name:'Cable',images:[inline]}];
+ for(const imageUrl of ['',inline.slice(0,2000),null]) {
+  assert.equal(resolveOrderItemImage({id:'p',name:'Cable',imageUrl},products),inline);
+ }
+ assert.equal(resolveOrderItemImage({id:'deleted',name:'Cable',imageUrl:''},products),'');
+ assert.equal(resolveOrderItemImage({name:'Cable'},products),'');
+ assert.equal(resolveOrderItemImage({name:'Cable'},[products[1]]),inline);
+ assert.equal(resolveOrderItemImage({id:'p',imageUrl:'javascript:bad'},products),inline);
+});
+
+test('order thumbnails preserve full snapshot photos and safely handle missing catalog',()=>{
+ const url='https://example.com/snapshot.jpg?token=a%2Fb';
+ const inline='data:image/jpeg;base64,AAAA';
+ assert.equal(resolveOrderItemImage({id:'p',imageUrl:url},[{id:'p',imageUrl:'https://example.com/new.jpg'}]),url);
+ assert.equal(resolveOrderItemImage({imageUrl:inline},[]),inline);
+ assert.equal(resolveOrderItemImage({imageUrl:'data:image/jpeg;base64,AAA'},[]),'');
+ assert.equal(resolveOrderItemImage({id:'p'},[]),'');
+ assert.equal(resolveOrderItemImage({imageUrl:123},[]),'');
+});

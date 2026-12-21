@@ -13,7 +13,7 @@ test('catalog pricing, last-unit stock, idempotent order creation and cancellati
   const product = db.collection('products').doc(productId);
   const uid = randomUUID();
   const orderIds = [randomUUID(), randomUUID()];
-  await product.set({ name: 'Test accessory', price: 499, stock: 1, inStock: true });
+  await product.set({ name: 'Test accessory', price: 499, stock: 1, inStock: true, imageUrl: 'data:image/jpeg;base64,' + 'A'.repeat(32544) });
   try {
     const orderData = orderId => ({
       orderId, customerName: 'Test customer', phone: '9999999999', address: 'Udgir',
@@ -36,6 +36,8 @@ test('catalog pricing, last-unit stock, idempotent order creation and cancellati
     assert.equal(outcomes.find(result => result.status === 'rejected').reason.code, 'failed-precondition');
     const order = orders[0].value;
     assert.equal(order.total, 499);
+    assert.equal(order.items[0].imageUrl, '');
+    assert.equal((await db.collection('orders').doc(order.id).get()).get('items')[0].imageUrl, '');
     assert.equal(order.paymentStatus, 'Pending');
     assert.equal((await product.get()).get('stock'), 0);
     assert.equal((await createStoreOrder.run(request(order.id))).id, order.id);

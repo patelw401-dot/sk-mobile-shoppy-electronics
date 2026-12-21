@@ -1,3 +1,4 @@
+import {orderImageUrl} from "./orderImage.js";
 import {fields,unpack,encode} from "./firestore.js";
 import {priceOffer} from "./offerPricing.js";
 import {paymentMethods,allowedDelivery} from "./paymentMethods.js";
@@ -68,7 +69,7 @@ export async function createOrder(db,uid,input){
    if(!categories.length||categories.some(v=>/^(new|old|used|secondhand|refurbished|preowned)?(smartphones?|mobilephones?|mobiles?|phones?)$|^preowned$/.test(v)))throw new Error("Phone sales — Coming Soon");
    products.set(key,p);
   }
-  const items=requested.map(i=>{const p=products.get(i.id);return {...i,price:p.price,subtotal:p.price*i.quantity,name:p.name||"Product",imageUrl:p.imageUrl||p.primaryImage||"",brand:p.brand||"",category:p.category||""}});
+  const items=requested.map(i=>{const p=products.get(i.id);return {...i,price:p.price,subtotal:p.price*i.quantity,name:p.name||"Product",imageUrl:orderImageUrl(p),brand:p.brand||"",category:p.category||""}});
   const total=items.reduce((s,i)=>s+i.subtotal,0);if(!Number.isSafeInteger(total)||total>2147483647)throw new Error("Invalid total");
   const now=Date.now(),pinCode=text(input.pinCode,12);
   let offer={discount:0,total,offerCampaignId:"",couponCode:""};
