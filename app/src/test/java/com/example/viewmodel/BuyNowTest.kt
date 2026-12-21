@@ -38,8 +38,8 @@ class BuyNowTest {
         override suspend fun getProducts() = catalogue.value
         var saved = initial
         var writes = 0
-        override suspend fun getCart() = saved
-        override suspend fun saveCart(items: List<CartItem>): Result<Unit> {
+        override suspend fun getCart(owner: String?) = saved
+        override suspend fun saveCart(items: List<CartItem>, owner: String?): Result<Unit> {
             saved = items
             writes++
             return Result.success(Unit)

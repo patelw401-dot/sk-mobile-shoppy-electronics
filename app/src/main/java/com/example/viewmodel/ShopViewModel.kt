@@ -198,12 +198,12 @@ data class ShopUiState(
         }
 }
 
-// Reset personal data atomically, including on a direct account switch. Cart and
-// catalogue are device state. SavedCheckoutDetails remains private to its UID.
+// Reset personal data atomically, including on a direct account switch. The catalogue is shared,
+// but the previous cart must disappear before the new account can render.
 internal fun ShopUiState.forCustomer(uid: String?): ShopUiState {
     if (uid == customerUid && isCustomerAuthenticated == (uid != null)) return this
     return copy(
-        customerSession = customerSession + 1, customerUid = uid, isCustomerAuthenticated = uid != null,
+        cartItems = emptyList(), customerSession = customerSession + 1, customerUid = uid, isCustomerAuthenticated = uid != null,
         customerEmail = null, customerPhone = null, customerPhotoUrl = null,
         isGoogleLinked = false, isPhoneLinked = false, isEmailLinked = false,
         phoneVerificationId = null, resendToken = null, otpSentPhoneNumber = null,
@@ -241,12 +241,33 @@ class ShopViewModel(
 
     suspend fun customerCodAllowed(uid: String): Boolean = dataService.customerCodAllowed(uid)
 
+    private fun restoreCart(start: ShopUiState) {
+        viewModelScope.launch {
+            val saved = try {
+                dataService.getCart(start.customerUid)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            _uiState.update { current ->
+                if (current.customerSession == start.customerSession &&
+                    current.customerUid == start.customerUid && current.cartItems === start.cartItems)
+                    current.copy(cartItems = saved) else current
+            }
+        }
+    }
+
     suspend fun verifyCheckoutCart() {
         val initial = _uiState.value
         val verified = dataService.verifyCheckoutCart(initial.cartItems)
-        check(_uiState.value.cartItems == initial.cartItems && _uiState.value.customerUid == initial.customerUid) { "Cart changed. Retry checkout." }
-        _uiState.update { it.copy(cartItems = verified) }
-        dataService.saveCart(verified)
+        _uiState.update {
+            check(it.customerSession == initial.customerSession && it.cartItems == initial.cartItems) {
+                "Cart changed. Retry checkout."
+            }
+            it.copy(cartItems = verified)
+        }
+        dataService.saveCart(verified, initial.customerUid)
     }
 
     fun refreshCatalogue(retry: Boolean = true) {
@@ -468,22 +489,13 @@ class ShopViewModel(
             }
         }
 
-        // Hydrate saved cart
-        viewModelScope.launch {
-            try {
-                val savedCart = dataService.getCart()
-                if (savedCart.isNotEmpty()) {
-                    _uiState.update { it.copy(cartItems = savedCart) }
-                }
-            } catch (e: Exception) {
-                // Safe error fallback
-            }
-        }
+        restoreCart(_uiState.value)
 
         // Observe Customer Firebase Authentication state & persist session
         try {
             val customerAuth = CustomerAuthService.getFirebaseAuth()
             val listener = FirebaseAuth.AuthStateListener { fbAuth ->
+                val priorSession = _uiState.value.customerSession
                 val user = fbAuth.currentUser
                 if (user != null && (user.isEmailVerified || user.providerData.none { it.providerId == EmailAuthProvider.PROVIDER_ID } || user.providerData.any { it.providerId == PhoneAuthProvider.PROVIDER_ID })) {
                     val isGoogle = user.providerData.any { it.providerId == GoogleAuthProvider.PROVIDER_ID }
@@ -506,6 +518,7 @@ class ShopViewModel(
                             customerAuthError = null
                         )
                     }
+                    if (_uiState.value.customerSession != priorSession) restoreCart(_uiState.value)
                     observeCustomerNotifications(user.uid)
                     observeCustomerOrders(user.uid)
                 } else {
@@ -702,7 +715,7 @@ class ShopViewModel(
                 toastMessage = change.error ?: message?.takeIf { changed } ?: state.toastMessage
             )
             if (!_uiState.compareAndSet(state, next)) continue
-            if (changed) viewModelScope.launch { dataService.saveCart(change.items) }
+            if (changed) viewModelScope.launch { dataService.saveCart(change.items, state.customerUid) }
             return change.error == null
         }
     }
@@ -721,24 +734,22 @@ class ShopViewModel(
     }
 
     fun removeFromCart(productId: String) {
-        _uiState.update { state ->
-            val removedItem = state.cartItems.find { it.product.id == productId }
-            val newItems = state.cartItems.filterNot { it.product.id == productId }
-            viewModelScope.launch {
-                dataService.saveCart(newItems)
-            }
-            state.copy(
-                cartItems = newItems,
-                toastMessage = removedItem?.let { "Removed ${it.product.name.take(20)} from cart" }
-            )
+        while (true) {
+            val state = _uiState.value
+            val removed = state.cartItems.find { it.product.id == productId } ?: return
+            val next = state.cartItems.filterNot { it.product.id == productId }
+            if (!_uiState.compareAndSet(state, state.copy(
+                    cartItems = next, toastMessage = "Removed ${removed.product.name.take(20)} from cart"
+                ))) continue
+            viewModelScope.launch { dataService.saveCart(next, state.customerUid) }
+            return
         }
     }
 
     fun clearCart() {
-        viewModelScope.launch {
-            dataService.clearCart()
-        }
-        _uiState.update { it.copy(cartItems = emptyList()) }
+        val start = _uiState.value
+        _uiState.update { if (it.customerSession == start.customerSession) it.copy(cartItems = emptyList()) else it }
+        viewModelScope.launch { dataService.clearCart(start.customerUid) }
     }
 
     fun completeVerifiedOnlineOrder(owner: String, clearMatchingCart: Boolean) {
@@ -981,7 +992,7 @@ class ShopViewModel(
             return
         }
         _uiState.update { it.copy(isSubmittingOrder = false, cartItems = updated, codPreviousTotal = attempt.totalAmount) }
-        dataService.saveCart(updated)
+        dataService.saveCart(updated, attempt.customerUid)
     }
 
     fun placeOrder(
@@ -1087,7 +1098,7 @@ class ShopViewModel(
                     toastMessage = "Order placed successfully!"
                 )
             }
-            if (dataService.clearCart().isSuccess) {
+            if (dataService.clearCart(currentUiState.customerUid).isSuccess) {
                 dataService.acknowledgeOrderConfirmation(confirmed)
             }
         }

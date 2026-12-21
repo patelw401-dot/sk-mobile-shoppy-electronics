@@ -1629,15 +1629,16 @@ class FirestoreDataService(
     // -------------------------------------------------------------
     // CART (Local Storage)
     // -------------------------------------------------------------
-    override suspend fun getCart(): List<CartItem> = localStorage.loadCart()
+    override suspend fun getCart(owner: String?): List<CartItem> =
+        if (owner == null) emptyList() else localStorage.loadCart(owner)
 
-    override suspend fun saveCart(items: List<CartItem>): Result<Unit> {
-        localStorage.saveCart(items)
+    override suspend fun saveCart(items: List<CartItem>, owner: String?): Result<Unit> {
+        if (owner != null && !localStorage.saveCart(items, owner)) return Result.failure(IllegalStateException("Cart save failed"))
         return Result.success(Unit)
     }
 
-    override suspend fun clearCart(): Result<Unit> {
-        localStorage.clearCart()
+    override suspend fun clearCart(owner: String?): Result<Unit> {
+        if (owner != null && !localStorage.clearCart(owner)) return Result.failure(IllegalStateException("Cart clear failed"))
         return Result.success(Unit)
     }
 

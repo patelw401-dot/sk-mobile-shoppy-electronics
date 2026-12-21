@@ -11,6 +11,10 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.storage.CheckoutDetails
 import com.example.data.storage.SavedCheckoutDetails
+import com.example.data.storage.LocalStorageManager
+import com.example.model.CartItem
+import com.example.model.Product
+import com.example.model.ProductCategory
 import com.example.model.RepairBooking
 import com.example.model.ShopOrder
 import com.example.ui.screens.CheckoutScreen
@@ -31,6 +35,41 @@ class CustomerSessionTest {
         userName = "First customer", userPhone = "1234567890", userAddress = "First address",
         customerEmail = "first@example.invalid", userCity = "Latur", userPin = "413512"
     )
+
+    private val charger = Product(id = "vivo", name = "Vivo", brand = "SK",
+        category = ProductCategory.CHARGERS, price = 799, originalPrice = 1099,
+        rating = 4f, reviewCount = 0, description = "", specifications = emptyMap(), stock = 5)
+    private val items = listOf(CartItem(charger), CartItem(charger.copy(id = "melbon", price = 1399)))
+
+    @Test fun switchingCustomerClearsItemsCountAndTotalImmediately() {
+        val a = first.copy(cartItems = items)
+        assertEquals(2198, a.cartTotal)
+        assertSame(a, a.forCustomer("account-A"))
+        for (next in listOf(a.forCustomer(null), a.forCustomer("account-B"), a.forCustomer(null).forCustomer("account-B"))) {
+            assertTrue(next.cartItems.isEmpty())
+            assertEquals(0, next.cartItemCount)
+            assertEquals(0, next.cartTotal)
+        }
+    }
+
+    @Test fun persistedCartAndCacheBelongToOneUidAndIgnoreOldSharedData() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storage = LocalStorageManager(context)
+        val prefs = context.getSharedPreferences("sk_mobile_prefs", Context.MODE_PRIVATE)
+        assertTrue(storage.saveCart(items, "A"))
+        val old = prefs.getString("cart_v2_uid:A", null)
+        assertNotNull(old)
+        prefs.edit().putString("key_cart", old).apply()
+        assertTrue(storage.loadCart("B").isEmpty())
+        assertTrue(storage.loadCart(null).isEmpty())
+        assertTrue(storage.saveCart(listOf(CartItem(charger, 3)), "B"))
+        val reopened = LocalStorageManager(context)
+        assertEquals(listOf("vivo", "melbon"), reopened.loadCart("A").map { it.product.id })
+        assertEquals(3, reopened.loadCart("B").single().quantity)
+        assertTrue(reopened.clearCart("A"))
+        assertEquals(3, reopened.loadCart("B").single().quantity)
+        assertTrue(reopened.loadCart("A").isEmpty())
+    }
 
     @Test fun switchingOrSigningOutDropsContactDetailsAndOldConfirmations() {
         val order = ShopOrder(

@@ -42,7 +42,9 @@ class LocalStorageManager(private val context: Context? = null) {
     private var cachedOrders: MutableList<ShopOrder>? = null
     private var cachedRepairs: MutableList<RepairBooking>? = null
     private var cachedSellRequests: MutableList<SellRequest>? = null
-    private var cachedCart: MutableList<CartItem>? = null
+    // Never attribute an old, device-wide key_cart to the next person signing in.
+    private fun cartKey(owner: String?) = if (owner == null) "cart_v2_guest" else "cart_v2_uid:$owner"
+    private var cachedCart: Pair<String, List<CartItem>>? = null
     private var cachedSettings: ShopSettings? = null
     private var cachedReels: MutableList<ReelItem>? = null
     private var cachedRepairServices: MutableList<RepairService>? = null
@@ -284,10 +286,11 @@ class LocalStorageManager(private val context: Context? = null) {
     // CART
     // ==========================================
     @Synchronized
-    fun loadCart(): List<CartItem> {
-        cachedCart?.let { return it.toList() }
+    fun loadCart(owner: String? = null): List<CartItem> {
+        val key = cartKey(owner)
+        cachedCart?.takeIf { it.first == key }?.let { return it.second.toList() }
 
-        val jsonString = prefs?.getString(KEY_CART, null)
+        val jsonString = prefs?.getString(key, null)
         if (!jsonString.isNullOrEmpty()) {
             try {
                 val array = JSONArray(jsonString)
@@ -301,7 +304,7 @@ class LocalStorageManager(private val context: Context? = null) {
                     val product = allProducts[productId] ?: jsonToProduct(obj.getJSONObject("product"))
                     list.add(CartItem(product, quantity, color))
                 }
-                cachedCart = list
+                cachedCart = key to list.toList()
                 return list
             } catch (e: Exception) {
                 Log.e(TAG, "Error deserializing cart: ${e.message}")
@@ -311,8 +314,8 @@ class LocalStorageManager(private val context: Context? = null) {
     }
 
     @Synchronized
-    fun saveCart(cartItems: List<CartItem>): Boolean {
-        cachedCart = cartItems.toMutableList()
+    fun saveCart(cartItems: List<CartItem>, owner: String? = null): Boolean {
+        val key = cartKey(owner)
         return try {
             val array = JSONArray()
             for (item in cartItems) {
@@ -323,7 +326,8 @@ class LocalStorageManager(private val context: Context? = null) {
                 obj.put("product", productToJson(item.product))
                 array.put(obj)
             }
-            prefs?.edit()?.putString(KEY_CART, array.toString())?.apply()
+            prefs?.edit()?.putString(key, array.toString())?.apply()
+            cachedCart = key to cartItems.toList()
             true
         } catch (e: Exception) {
             Log.e(TAG, "Error saving cart: ${e.message}")
@@ -332,10 +336,11 @@ class LocalStorageManager(private val context: Context? = null) {
     }
 
     @Synchronized
-    fun clearCart(): Boolean {
-        cachedCart = mutableListOf()
+    fun clearCart(owner: String? = null): Boolean {
+        val key = cartKey(owner)
         return try {
-            prefs?.edit()?.remove(KEY_CART)?.apply()
+            prefs?.edit()?.remove(key)?.apply()
+            if (cachedCart?.first == key) cachedCart = null
             true
         } catch (e: Exception) {
             false
@@ -1295,7 +1300,6 @@ class LocalStorageManager(private val context: Context? = null) {
         private const val KEY_ORDERS = "key_orders"
         private const val KEY_REPAIRS = "key_repairs"
         private const val KEY_SELL_REQUESTS = "key_sell_requests"
-        private const val KEY_CART = "key_cart"
         private const val KEY_SETTINGS = "key_settings"
         private const val KEY_NOTIFICATIONS_PREFIX = "key_notif_"
         private const val KEY_REELS = "key_reels"

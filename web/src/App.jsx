@@ -1,3 +1,4 @@
+import { openCart, commitForSession } from './accountCart.js';
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import Navbar from './components/Navbar';
 import { adjustQuantity, canCheckout, phoneComingSoon, putProduct } from './cartStock.js';
@@ -55,27 +56,20 @@ function Storefront() {
   const [repairServices, setRepairServices] = useState(DEFAULT_REPAIR_PRICING);
   const [shopInfo, setShopInfo] = useState(() => formatShopInfo(DEFAULT_SHOP_INFO));
 
-  // Cart State with LocalStorage Persistence
-  const [cart, setCart] = useState(() => {
-    try {
-      const saved = localStorage.getItem('sk_mobile_cart');
-      const parsed=saved?JSON.parse(saved):[];return Array.isArray(parsed)?parsed.filter(i=>i&&typeof i.id==='string'&&Number.isSafeInteger(i.quantity)&&i.quantity>0&&i.quantity<=99):[];
-    } catch (e) {
-      console.warn('Failed to load cart from storage:', e);
-      return [];
-    }
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('sk_mobile_cart', JSON.stringify(cart));
-    } catch (e) {
-      console.warn('Failed to persist cart to storage:', e);
-    }
-  }, [cart]);
+  const [cartSession, setCartSession] = useState(() => openCart(null));
+  const activeCart = React.useRef(cartSession);
+  const [cart, setCart] = useState(cartSession.items);
 
   useEffect(() => {
     const unsubscribe = subscribeToAuthChanges((user) => {
+      const uid = user?.uid ?? null;
+      if (uid !== activeCart.current.uid) {
+        const next = openCart(uid);
+        activeCart.current = next;
+        setCartSession(next);
+        setCart(next.items);
+        setToast({message: '', type: 'info'});
+      }
       setCustomer(previous => customerSession(previous, user));
       setIsAuthLoading(false);
     });
@@ -143,9 +137,8 @@ function Storefront() {
   };
 
   // Each click sees the last accepted cart even when React batches two taps.
-  const cartRef = React.useRef(cart);
   const commitCart = next => {
-    cartRef.current = next;
+    if (!commitForSession(activeCart.current, cartSession, next)) return;
     setCart(next);
   };
   const productsById = React.useMemo(() => new Map(allStoreProducts.map(p => [p.id, p])), [allStoreProducts]);
@@ -163,13 +156,13 @@ function Storefront() {
       showToast('Stock is not confirmed. Check the catalogue and retry.', 'error');
       return;
     }
-    const result = putProduct(cartRef.current, productsById, product.id, qty, buy);
+    const result = putProduct(cartSession.items, productsById, product.id, qty, buy);
     if (result.error) {
       showToast(result.error, 'error');
-      if (buy && cartRef.current.length && !canCheckout(cartRef.current, productsById)) setActivePage('cart');
+      if (buy && cartSession.items.length && !canCheckout(cartSession.items, productsById)) setActivePage('cart');
       return;
     }
-    if (result.cart !== cartRef.current) commitCart(result.cart);
+    if (result.cart !== cartSession.items) commitCart(result.cart);
     if (buy) {
       setActivePage('checkout');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -182,13 +175,13 @@ function Storefront() {
 
   const handleUpdateCartQuantity = (productId, delta) => {
     if (stockPending && delta > 0) return;
-    const result = adjustQuantity(cartRef.current, productsById, productId, delta);
+    const result = adjustQuantity(cartSession.items, productsById, productId, delta);
     if (result.error) showToast(result.error, 'error');
-    else if (result.cart !== cartRef.current) commitCart(result.cart);
+    else if (result.cart !== cartSession.items) commitCart(result.cart);
   };
 
   const handleRemoveFromCart = productId => {
-    commitCart(cartRef.current.filter(item => item.id !== productId));
+    commitCart(cartSession.items.filter(item => item.id !== productId));
     showToast('Item removed from cart.', 'info');
   };
   const handleClearCart = () => commitCart([]);
