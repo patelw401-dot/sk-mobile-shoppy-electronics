@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.model.findOrderCatalogProduct
+import com.example.model.orderProductPhoto
 import com.example.model.CartItem
 import com.example.model.Product
 import com.example.model.ProductCategory
@@ -431,15 +433,9 @@ fun getCategoryStyling(category: ProductCategory): Pair<List<Color>, ImageVector
 }
 
 fun resolveOrderItemImageUrl(item: CartItem, products: List<Product>): String {
-    val direct = item.product.primaryImage.trim()
+    val direct = orderProductPhoto(item.product)
     if (direct.isNotBlank()) return direct
-    val pId = item.product.id.trim()
-    val pName = item.product.name.trim()
-    val matched = products.find { prod ->
-        (pId.isNotBlank() && prod.id == pId) ||
-            (pName.isNotBlank() && prod.name.trim().equals(pName, ignoreCase = true))
-    }
-    return matched?.primaryImage?.trim().orEmpty()
+    return orderProductPhoto(findOrderCatalogProduct(item.product.id, item.product.name, products))
 }
 
 @Composable

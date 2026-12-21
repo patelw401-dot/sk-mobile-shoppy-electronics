@@ -517,3 +517,39 @@ test('legacy COD references stay eligible for cancellation with one stock restor
  assert.equal(db.data.get('codRestrictions/u').orderId,'o');
  assert.notEqual(db.data.get('orders/o').paymentStatus,'Refund Required');
 });
+
+test('COD drops inline photos without changing order, stock, or catalog', async () => {
+ const db=fakeDb(), inline='data:image/jpeg;base64,'+'A'.repeat(32544);
+ Object.assign(db.data.get('products/p'),{imageUrl:inline,images:[inline]});
+ const order=await createOrder(db,'u',input);
+ assert.equal(order.items[0].imageUrl,'');
+ assert.equal(order.items[0].id,'p');
+ assert.equal(order.total,200);
+ assert.equal(db.data.get('products/p').imageUrl,inline);
+ assert.equal(db.data.get('products/p').stock,3);
+ assert.equal(db.data.get('orders/o').items[0].imageUrl,'');
+ assert.ok(JSON.stringify(order).length < inline.length);
+});
+
+test('COD and callable photo policies preserve full short URLs and reject oversized or invalid references', async () => {
+ const {orderImageUrl}=await import('./orderImage.js');
+ const {orderImageUrl:callableImageUrl}=await import('../functions/orderImage.js').then(m=>m.default);
+ const url='https://example.com/photos/cover.jpg?token=abc%2Fxyz';
+ for(const [product,expected] of [
+  [{imageUrl:url},url],
+  [{images:[url]},url],
+  [{imageUrl:'data:image/jpeg;base64,AAAA',images:[url]},url],
+  [{imageUrl:'https://example.com/'+ 'a'.repeat(2000)},''],
+  [{imageUrl:'javascript:alert(1)'},''],
+  [{imageUrl:'https://user:password@example.com/photo.jpg'},''],
+  [{imageUrl:'data:image/jpeg;base64,AAA'},''],
+  [{imageUrl:123,images:[null]},'']
+ ]) {
+  assert.equal(orderImageUrl(product),expected);
+  assert.equal(callableImageUrl(product),expected);
+  const db=fakeDb();
+  Object.assign(db.data.get('products/p'),product);
+  const order=await createOrder(db,'u',input);
+  assert.equal(order.items[0].imageUrl,expected);
+ }
+});

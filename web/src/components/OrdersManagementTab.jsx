@@ -1,3 +1,4 @@
+import { resolveOrderItemImage } from '../orderItemImage.js';
 import React, { useState, useEffect, useMemo } from 'react';
 import {callPayment} from './RazorpayPilot';
 import { 
@@ -27,13 +28,13 @@ import {
 } from 'lucide-react';
 
 function OrderProductThumbnail({ src, alt }) {
-  const [failed, setFailed] = useState(false);
-  if (src && !failed) {
+  const [failedSrc, setFailedSrc] = useState(null);
+  if (src && src !== failedSrc) {
     return (
       <img
         src={src}
         alt={alt || 'Product'}
-        onError={() => setFailed(true)}
+        onError={() => setFailedSrc(src)}
         className="w-10 h-10 rounded-lg object-cover bg-[#181818] border border-[#262626] shrink-0"
       />
     );
@@ -61,21 +62,7 @@ export default function OrdersManagementTab({ currentUser, onShowToast, products
     setRefundBusy(true);setRefundMessage('');try{const r=await callPayment(currentUser.uid,action,{sessionId:id});if(r.sessionId!==id||!Number.isSafeInteger(r.amountPaise))throw Error('Refund response mismatch');setRefundMessage('Session '+id+' · ₹'+(r.amountPaise/100).toFixed(2)+' · '+r.status+' '+(r.refundId||'')+' (bank credit must be verified separately).');}catch(e){setRefundMessage('Refund not confirmed. Check existing refund status before retrying.');}finally{setRefundBusy(false);}
   }
 
-  const resolveItemImage = (it) => {
-    const direct = (it?.imageUrl || it?.primaryImage || it?.image || (Array.isArray(it?.images) && it.images[0]) || '').trim();
-    if (direct) return direct;
-    if (!Array.isArray(products) || products.length === 0) return '';
-    const itemId = (it?.id || '').trim();
-    const itemName = (it?.name || '').trim().toLowerCase();
-    const match = products.find((p) => {
-      if (!p) return false;
-      if (itemId && p.id === itemId) return true;
-      if (itemName && (p.name || '').trim().toLowerCase() === itemName) return true;
-      return false;
-    });
-    if (!match) return '';
-    return (match.imageUrl || match.primaryImage || match.image || (Array.isArray(match.images) && match.images[0]) || '').trim();
-  };
+  const resolveItemImage = it => resolveOrderItemImage(it, products);
 
   useEffect(() => {
     setOrders([]);

@@ -492,3 +492,33 @@ test("disabling fulfillment does not block reconciliation of a captured payment"
  assert.equal((await recoverTestPayment(db,env,"u",input.sessionId,deps)).status,"fulfilled");
  assert.equal(db.data.get("products/p").stock,3);
 });
+
+test('online quote and fulfilled order do not copy or truncate inline images', async () => {
+ const db=fakeDb(), inline='data:image/jpeg;base64,'+'A'.repeat(32544);
+ Object.assign(db.data.get('products/p'),{imageUrl:inline,images:[inline]});
+ await capture(db);
+ assert.equal(db.data.get('paymentSessions/'+input.sessionId).order.items[0].imageUrl,'');
+ const result=await fulfillCapturedTestOrder(db,env,'u',input);
+ const order=db.data.get('orders/'+result.orderId);
+ assert.equal(order.items[0].imageUrl,'');
+ assert.equal(order.total,200);
+ assert.equal(order.paymentStatus,'Paid');
+ assert.equal(db.data.get('products/p').imageUrl,inline);
+ assert.equal(db.data.get('products/p').stock,3);
+});
+
+test('online quote preserves an entire short URL; old truncated quotes are sanitized on fulfillment',async()=>{
+ const url='https://example.com/cover.jpg?token=full%2Fvalue';
+ const db=fakeDb();
+ db.data.get('products/p').images=[url];
+ await capture(db);
+ const item=db.data.get('paymentSessions/'+input.sessionId).order.items[0];
+ assert.equal(item.imageUrl,url);
+ // Simulate a legacy payment session, created before this fix.
+ item.imageUrl=('data:image/jpeg;base64,'+'A'.repeat(32544)).slice(0,2000);
+ const result=await fulfillCapturedTestOrder(db,env,'u',input);
+ assert.equal(db.data.get('orders/'+result.orderId).items[0].imageUrl,url);
+ assert.equal(db.data.get('products/p').stock,3);
+ await fulfillCapturedTestOrder(db,env,'u',input);
+ assert.equal(db.data.get('products/p').stock,3);
+});

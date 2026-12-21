@@ -1,3 +1,4 @@
+const { orderImageUrl } = require('./orderImage');
 const { allowedDelivery } = require('./delivery');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
@@ -90,7 +91,7 @@ async function createOrder(request) {
       return {
         ...item, price, subtotal: price * item.quantity,
         name: product.get('name') || 'Product',
-        imageUrl: product.get('imageUrl') || product.get('primaryImage') || '',
+        imageUrl: orderImageUrl(product.data()),
         brand: product.get('brand') || '',
         category: product.get('category') || ''
       };
