@@ -79,9 +79,9 @@ interface DataService {
     suspend fun getCustomerById(id: String): CustomerRecord?
 
     // --- CART ---
-    suspend fun getCart(): List<CartItem>
-    suspend fun saveCart(items: List<CartItem>): Result<Unit>
-    suspend fun clearCart(): Result<Unit>
+    suspend fun getCart(owner: String?): List<CartItem>
+    suspend fun saveCart(items: List<CartItem>, owner: String?): Result<Unit>
+    suspend fun clearCart(owner: String?): Result<Unit>
 
     // --- REVIEWS, CATEGORIES & SETTINGS ---
     suspend fun getReviews(): List<CustomerReview>

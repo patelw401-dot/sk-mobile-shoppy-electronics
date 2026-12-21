@@ -367,17 +367,17 @@ class LocalDataService(
     override suspend fun getCustomerById(id: String): CustomerRecord? = null
 
     // --- CART ---
-    override suspend fun getCart(): List<CartItem> = mutex.withLock {
-        storage.loadCart()
+    override suspend fun getCart(owner: String?): List<CartItem> = mutex.withLock {
+        storage.loadCart(owner)
     }
 
-    override suspend fun saveCart(items: List<CartItem>): Result<Unit> = mutex.withLock {
-        storage.saveCart(items)
+    override suspend fun saveCart(items: List<CartItem>, owner: String?): Result<Unit> = mutex.withLock {
+        storage.saveCart(items, owner)
         Result.success(Unit)
     }
 
-    override suspend fun clearCart(): Result<Unit> = mutex.withLock {
-        storage.saveCart(emptyList())
+    override suspend fun clearCart(owner: String?): Result<Unit> = mutex.withLock {
+        storage.clearCart(owner)
         Result.success(Unit)
     }
 
