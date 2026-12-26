@@ -83,6 +83,13 @@ object CustomerAuthService {
     /**
      * Map Firebase Authentication and Phone Verification exceptions to clear, actionable customer messages.
      */
+    fun phoneError(error: Throwable): String = when ((error as? FirebaseAuthException)?.errorCode) {
+        "ERROR_INVALID_VERIFICATION_CODE", "ERROR_SESSION_EXPIRED", "ERROR_TOO_MANY_REQUESTS",
+        "ERROR_INVALID_PHONE_NUMBER" -> parseAuthError(error)
+        else -> if (error is FirebaseNetworkException || error is FirebaseTooManyRequestsException) parseAuthError(error)
+                else "SMS sign-in unavailable. Please use Google or email."
+    }
+
     fun parseAuthError(error: Throwable?): String {
         if (error == null) return "Authentication failed. Please try again."
 
@@ -246,7 +253,7 @@ object CustomerAuthService {
             }
 
             override fun onVerificationFailed(e: com.google.firebase.FirebaseException) {
-                Log.e(TAG, "Phone verification failed: ${e.message}", e)
+                Log.w(TAG, "Phone verification failed")
                 onVerificationFailed(e)
             }
 

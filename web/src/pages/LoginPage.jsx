@@ -1,3 +1,4 @@
+import MobileLogin from '../components/MobileLogin';
 import React, { useState } from 'react';
 import {
   signInWithGooglePopup,
@@ -32,7 +33,6 @@ export default function LoginPage({ currentUser, setActivePage, onShowToast }) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [resetMessage, setResetMessage] = useState(null);
-  const [phoneNumber, setPhoneNumber] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [authError, setAuthError] = useState(null);
 
@@ -131,15 +131,6 @@ export default function LoginPage({ currentUser, setActivePage, onShowToast }) {
     }
   };
 
-  const handleSendOtp = (e) => {
-    e.preventDefault();
-    if (!phoneNumber || phoneNumber.length < 10) {
-      onShowToast?.('Please enter a valid 10-digit mobile number.', 'error');
-      return;
-    }
-    setAuthError('Phone SMS OTP requires Firebase SMS reCAPTCHA quota. Please use Google Sign-In or Email & Password.');
-    onShowToast?.('Please use Google Sign-In or Email & Password.', 'info');
-  };
 
   return (
     <div className="container py-12 flex justify-center items-center min-h-[70vh]">
@@ -170,7 +161,7 @@ export default function LoginPage({ currentUser, setActivePage, onShowToast }) {
                     {currentUser.displayName || 'Customer'}
                   </div>
                   <div className="text-xs text-[#D4AF37] truncate">
-                    {currentUser.email || 'Verified Account'}
+                    {currentUser.email || currentUser.phoneNumber || 'Verified Account'}
                   </div>
                 </div>
               </div>
@@ -398,38 +389,7 @@ export default function LoginPage({ currentUser, setActivePage, onShowToast }) {
               </form>
             )}
 
-            {/* Mode 3: Phone OTP */}
-            {authMode === 'phone' && (
-              <div className="space-y-4">
-                <form onSubmit={handleSendOtp} className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      Customer Mobile Number
-                    </label>
-                    <div className="relative">
-                      <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm font-semibold">
-                        +91
-                      </div>
-                      <input
-                        type="tel"
-                        placeholder="9823109313"
-                        maxLength={10}
-                        value={phoneNumber}
-                        onChange={(e) => setPhoneNumber(e.target.value)}
-                        className="w-full bg-[#0E0E0E] border border-[#2E2E2E] rounded-lg pl-12 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="gold-btn w-full !py-2.5 !text-sm"
-                  >
-                    Send Verification Code
-                  </button>
-                </form>
-              </div>
-            )}
+            {authMode === 'phone' && <MobileLogin onSuccess={()=>onShowToast?.('Mobile verified. Signed in.', 'success')}/>}
           </>
         )}
 
