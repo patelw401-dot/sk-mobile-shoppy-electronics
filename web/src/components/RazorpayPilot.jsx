@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import {deliveryItems,checkDeliveryConflict} from '../deliveryQuote';
 import {auth} from '../firebase';
 
 const config=import.meta.env;
@@ -16,6 +17,7 @@ export async function callPayment(uid,action,payload){
  const response=await fetch(endpoint+'/payments/'+mode+'/'+action,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await user.getIdToken()},body:JSON.stringify(payload)});
  if(!response.ok){
   const body=await response.json().catch(()=>null);
+  if(action==='start')checkDeliveryConflict(response.status,body);
   if(response.status===429||response.status===503&&body?.code==='PAYMENT_DATABASE_LIMIT'){
    const error=Error('Payment database temporarily unavailable. Wait at least 60 seconds before checking again. Do not pay twice.');
    error.paymentRateLimited=true;throw error;
@@ -32,10 +34,12 @@ function loadGateway(){
  if(!scriptPromise)scriptPromise=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://checkout.razorpay.com/v1/checkout.js';s.async=true;s.onload=()=>window.Razorpay?resolve():reject(Error('Checkout unavailable'));s.onerror=()=>{scriptPromise=null;s.remove();reject(Error('Checkout could not load'));};document.head.append(s);});
  return scriptPromise;
 }
-export default function RazorpayPilot({uid,prepare,onPending,onComplete,onlineEnabled=true,codEnabled=false}){
+export default function RazorpayPilot({uid,prepare,onQuoteChanged,onPending,onComplete,onlineEnabled=true,codEnabled=false}){
  const [available,setAvailable]=useState(false),[pending,setPending]=useState(()=>pendingPayment(uid)),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [publicCheckout,setPublicCheckout]=useState(false);
  const lock=useRef(false);
+ const readyToStart=useRef(false);
+ React.useLayoutEffect(()=>{readyToStart.current=!!prepare;return()=>{readyToStart.current=false;};},[prepare]);
  const canPay=useRef(onlineEnabled);
  useEffect(()=>{canPay.current=onlineEnabled;return()=>{canPay.current=false;};},[onlineEnabled]);
  const [checkVersion,setCheckVersion]=useState(0),[checkFailed,setCheckFailed]=useState(false),[checking,setChecking]=useState(false);
@@ -94,9 +98,19 @@ export default function RazorpayPilot({uid,prepare,onPending,onComplete,onlineEn
    await navigator.locks.request(key(uid),{ifAvailable:true},async l=>{
     if(!l||pendingPayment(uid))throw Error('An existing checkout must be recovered first.');
     const remote=await callPayment(uid,'pending',{});if(validId(remote.sessionId)){save(remote.sessionId);throw Error('Recover the existing payment from your other device first.');}
-    if(!canPay.current)return;
+    if(!canPay.current||!readyToStart.current)return;
     const id=crypto.randomUUID();save(id);
-    const s=await callPayment(uid,'start',{...payload,publicCheckoutVersion:1,expectedAmountPaise:payload.total*100,deliveryMethod:payload.deliveryType,pinCode:payload.pincode,items:payload.items.map(({id,quantity,selectedColor})=>({id,quantity,color:selectedColor||''})),sessionId:id});
+    let s;
+    try { s=await callPayment(uid,'start',{...payload,publicCheckoutVersion:1,expectedAmountPaise:payload.total*100,deliveryMethod:payload.deliveryType,pinCode:payload.pincode,items:deliveryItems(payload.items),sessionId:id});
+    } catch(error) {
+     if(error.code==='CHECKOUT_CHANGED' && pendingPayment(uid)===id){
+      localStorage.removeItem(key(uid));
+      setPending(null);
+      onPending?.(false);
+      onQuoteChanged?.();
+     }
+     throw error;
+    }
     if(s.sessionId!==id||s.status!=='ready'||s.amountPaise!==payload.total*100||s.currency!=='INR'||!/^order_[A-Za-z0-9]+$/.test(s.gatewayOrderId||'')||!(production?/^rzp_live_[A-Za-z0-9]+$/:/^rzp_test_[A-Za-z0-9]+$/).test(s.clientKeyId||''))throw Error('Server quote changed or checkout not ready. Recover this session.');
     await openExisting(s,id,true);
    });

@@ -3,6 +3,12 @@ import {fields,unpack,encode} from "./firestore.js";
 import {priceOffer} from "./offerPricing.js";
 import {paymentMethods,allowedDelivery} from "./paymentMethods.js";
 const id=v=>{if(typeof v!=="string"||! /^[\w.-]{1,128}$/.test(v)||v==="."||v==="..")throw new Error("Invalid identifier");return v};
+export function alternateContact(value){
+ const alternatePhone=typeof value==="string"?value.trim():"";
+ if(!alternatePhone)return {};
+ if(!/^[0-9]{10}$/.test(alternatePhone))throw new Error("Invalid alternate phone");
+ return {alternatePhone};
+}
 const text=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
 const patch=(name,data)=>({update:{name,fields:fields(data)},updateMask:{fieldPaths:Object.keys(data)},currentDocument:{exists:true}});
 // Separate trusted IDs avoid collisions with legacy client-generated notifications.
@@ -83,7 +89,7 @@ export async function createOrder(db,uid,input){
    const stock=products.get(key).stock;
    writes.push(patch(db.name("products",key),{stock:stock-q,inStock:stock>q}));
   }
-  const order={id:orderId,orderId,customerId:uid,customerName,phone,address,pinCode,pincode:pinCode,city:text(input.city,100),state:text(input.state,100),deliveryMethod,deliveryType:deliveryMethod,notes:text(input.notes,800),paymentMethod:input.paymentMethod==="UPI / QR Code on Delivery"?input.paymentMethod:"Cash on Delivery",paymentStatus:"Pending",idempotencyKey:orderId,orderStatus:"Order Placed",status:"Order Placed",orderDate:new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeZone:"Asia/Kolkata"}).format(now),items,subtotal:total,...offer,deliveryCharge:0,stockTracking:true,stockDeducted:true,createdAt:now,updatedAt:now,statusHistory:[{status:"Order Placed",timestamp:now,note:"Order placed",updatedBy:"Customer"}]};
+  const order={id:orderId,orderId,customerId:uid,customerName,phone,...alternateContact(input.alternatePhone),address,pinCode,pincode:pinCode,city:text(input.city,100),state:text(input.state,100),deliveryMethod,deliveryType:deliveryMethod,notes:text(input.notes,800),paymentMethod:input.paymentMethod==="UPI / QR Code on Delivery"?input.paymentMethod:"Cash on Delivery",paymentStatus:"Pending",idempotencyKey:orderId,orderStatus:"Order Placed",status:"Order Placed",orderDate:new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeZone:"Asia/Kolkata"}).format(now),items,subtotal:total,...offer,deliveryCharge:0,stockTracking:true,stockDeducted:true,createdAt:now,updatedAt:now,statusHistory:[{status:"Order Placed",timestamp:now,note:"Order placed",updatedBy:"Customer"}]};
   writes.push({update:{name:db.name("orders",orderId),fields:fields(order)},currentDocument:{exists:false}});
   writes.push(orderNotification(db,uid,orderId,"Order Placed",now,order));
   return {writes,result:order};

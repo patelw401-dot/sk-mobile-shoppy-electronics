@@ -574,3 +574,25 @@ test('COD and callable photo policies preserve full short URLs and reject oversi
   assert.equal(order.items[0].imageUrl,expected);
  }
 });
+
+test('COD keeps the optional second number alongside the primary',async()=>{
+ const db=fakeDb();
+ const order=await createOrder(db,'u',{...input,alternatePhone:' 9876543210 '});
+ const saved=db.data.get('orders/'+order.id);
+ assert.equal(saved.phone,input.phone);
+ assert.equal(saved.alternatePhone,'9876543210');
+ assert.equal((await createOrder(fakeDb(),'u',{...input,alternatePhone:''})).alternatePhone,undefined);
+});
+
+test('a fresh online price conflict asks for review without a pending payment',async()=>{
+ const db=fakeDb();
+ const payload={...input,sessionId:'12345678-1234-4234-8234-123456789abc',expectedAmountPaise:20000,
+  items:[{id:'p',quantity:2,expectedPrice:99}]};
+ const reply=(data,status=200)=>new Response(JSON.stringify(data),{status});
+ const response=await paymentRoute(paymentReq('/payments/test/start',JSON.stringify(payload)),paymentEnv,reply,
+  {auth:async()=>({sub:'approved'}),firestore:async()=>db});
+ assert.equal(response.status,409);
+ assert.equal((await response.json()).code,'CHECKOUT_CHANGED');
+ assert.equal(db.data.has('paymentSessions/'+payload.sessionId),false);
+ assert.equal(db.data.has('paymentCustomerLocks/test-approved'),false);
+});

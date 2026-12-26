@@ -1,7 +1,7 @@
 import {compactImageUrl,orderImageUrl} from "./orderImage.js";
-import {orderNotification} from "./orders.js";
+import {alternateContact,orderNotification} from "./orders.js";
 import {fields,unpack} from "./firestore.js";
-import {priceOffer} from "./offerPricing.js";
+import {OfferChanged,priceOffer} from "./offerPricing.js";
 import {allowedDelivery,paymentMethods,onlineDisabled} from "./paymentMethods.js";
 import {isTestPayment,assertRazorpayTestConfig,createTestGatewayOrder,verifyTestGatewayPayment} from "./razorpay.js";
 
@@ -37,10 +37,10 @@ async function quote(get,input,now,methods){
  if(!Number.isSafeInteger(subtotal)||subtotal<1||subtotal>21474836)throw new Error("Invalid total");
  const offer=input.couponCode?priceOffer(unpack(await get("settings","offer_banners")).banners,input,items,subtotal,now):{discount:0,total:subtotal,offerCampaignId:"",couponCode:""};
  // Match current COD Worker delivery pricing (zero). Review before enabling online checkout.
- return {customerName,phone,address,pinCode:text(input.pinCode,12),city:text(input.city,100),state:text(input.state,100),deliveryMethod,notes:text(input.notes,800),items,subtotal,...offer,deliveryCharge:0};
+ return {customerName,phone,...alternateContact(input.alternatePhone),address,pinCode:text(input.pinCode,12),city:text(input.city,100),state:text(input.state,100),deliveryMethod,notes:text(input.notes,800),items,subtotal,...offer,deliveryCharge:0};
 }
 function sameQuote(a,b){
- const keys=["customerName","phone","address","pinCode","city","state","deliveryMethod","notes",
+ const keys=["customerName","phone","alternatePhone","address","pinCode","city","state","deliveryMethod","notes",
   "subtotal","discount","deliveryCharge","total","couponCode","offerCampaignId"];
  if(!a||keys.some(k=>a[k]!==b[k])||!Array.isArray(a.items)||a.items.length!==b.items.length)return false;
  // Product display names and image URLs can change without changing the purchase.
@@ -98,6 +98,8 @@ export async function pendingPaymentSession(db,env,uid){
   return {writes:[],result:{sessionId:terminal?"":s.id,status:terminal?"none":s.status,testMode:isTestPayment(env)}};
  });
 }
+// Only a fresh request rejected before session creation may discard its local ID.
+export class NewQuoteChanged extends Error {}
 export async function startPaymentSession(db,env,uid,input,gateway=createTestGatewayOrder){
  assertRazorpayTestConfig(env);requireId(uid);
  const id=sessionId(input.sessionId);
@@ -117,8 +119,16 @@ export async function startPaymentSession(db,env,uid,input,gateway=createTestGat
   }
   const lock=unpack(await get(lockCollection,lockId(uid,env)));
   if(lock.sessionId){const prior=owned(await get(collection,sessionId(lock.sessionId)),uid,env);if(!closed(prior))throw new Error("Existing payment requires reconciliation");}
-  const now=Date.now(),order=await quote(get,input,now,methods);
-  if(input.expectedAmountPaise!==undefined&&(!Number.isSafeInteger(input.expectedAmountPaise)||input.expectedAmountPaise!==order.total*100))throw new Error("Checkout total changed");
+  const now=Date.now();
+  let order;
+  try { order=await quote(get,input,now,methods); }
+  catch(error){
+   if(error instanceof OfferChanged)throw new NewQuoteChanged(error.message);
+   throw error;
+  }
+  if(order.items.some((item,index)=>input.items[index].expectedPrice!==undefined&&input.items[index].expectedPrice!==item.price)||
+     (input.expectedAmountPaise!==undefined&&(!Number.isSafeInteger(input.expectedAmountPaise)||input.expectedAmountPaise!==order.total*100)))
+   throw new NewQuoteChanged("Checkout total changed");
   if(!isTestPayment(env) && env.ENABLE_RAZORPAY_LIVE_CHECKOUT!=="true")throw new Error("Live checkout disabled");
   if(!isTestPayment(env) && order.total>10 && (env.ENABLE_RAZORPAY_PUBLIC_CHECKOUT!=="true" || input.publicCheckoutVersion!==1))throw new Error("Checkout exceeds ₹10; update your app for public checkout");
   const s={id,customerId:uid,order,amountPaise:order.total*100,currency:"INR",receipt:id,status:"creating",testMode:isTestPayment(env),createdAt:now,updatedAt:now};
