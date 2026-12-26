@@ -579,3 +579,26 @@ test("COD restrictions are server-owned even for the signed in customer", async 
   await assertFails(ref.delete());
   await assertFails(ref.update({orderId: "other"}));
 });
+
+test('only the verified shop owner manages account blocks and unblocking restores requests',async()=>{
+  const {serverTimestamp}=require('firebase/firestore');
+  const owner=testEnv.authenticatedContext(ADMIN_UID,{email:'skmobileshoppyandelectronics@gmail.com',email_verified:true}).firestore();
+  const alice=testEnv.authenticatedContext(ALICE_UID).firestore();
+  const block=owner.collection('customerBlocks').doc(ALICE_UID);
+  const forbidden=alice.collection('customerBlocks').doc(ALICE_UID);
+  const review=alice.collection('reviews').doc('my-review');
+  const repair=alice.collection('repairBookings').doc('new-repair');
+  const data={id:'new-repair',customerId:ALICE_UID,customerName:'Alice',phone:'9876543210',brand:'A',model:'B',problem:'Screen',repairStatus:'Requested'};
+  await assertFails(forbidden.set({blockedAt:serverTimestamp()}));
+  await assertFails(owner.collection('customerBlocks').doc(ADMIN_UID).set({blockedAt:serverTimestamp()}));
+  await assertSucceeds(block.set({blockedAt:serverTimestamp()}));
+  await assertSucceeds(owner.collection('customerBlocks').get());
+  await assertFails(forbidden.get());
+  await assertFails(forbidden.delete());
+  await assertFails(review.set({author:'Alice',comment:'Nice'}));
+  await assertFails(repair.set(data));
+  await assertSucceeds(alice.collection('orders').doc('order_alice').get());
+  await assertSucceeds(block.delete());
+  await assertSucceeds(review.set({author:'Alice',comment:'Nice'}));
+  await assertSucceeds(repair.set(data));
+});

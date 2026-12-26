@@ -1,3 +1,4 @@
+import {requireActiveCustomer} from "./customerBlocks.js";
 import {unpack,fields} from "./firestore.js";
 import {paymentMethods,allowedDelivery,onlineDisabled} from "./paymentMethods.js";
 import {isTestPayment,assertRazorpayTestConfig,fetchCapturedTestPayment,fetchTestOrderForRecovery,listOrderPayments,findGatewayOrderByReceipt} from "./razorpay.js";
@@ -81,7 +82,10 @@ export async function recoverTestPayment(db,env,uid,id,deps={},checkout,releaseF
    const order=await (deps.lookup||fetchTestOrderForRecovery)(env,s.gatewayOrderId);
    return reviewUnusedCheckout(db,env,uid,s,checkout,order);
   }
-  const methods=await db.transaction(async get=>({writes:[],result:await paymentMethods(get)}));
+  const methods=await db.transaction(async get=>{
+   await requireActiveCustomer(get,uid);
+   return {writes:[],result:await paymentMethods(get)};
+  });
   if(!methods.online)return onlineDisabled(id,isTestPayment(env));
   if(!allowedDelivery(s.order?.deliveryMethod,methods)){
    const order=await (deps.lookup||fetchTestOrderForRecovery)(env,s.gatewayOrderId);

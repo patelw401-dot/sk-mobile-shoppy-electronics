@@ -69,6 +69,12 @@ class RazorpayTestClient(context: Context) {
                 val raw = checkNotNull(response.body).string()
                 if (!response.isSuccessful) {
                     val code = runCatching { JSONObject(raw).optString("code") }.getOrDefault("")
+                    if (code == "CUSTOMER_BLOCKED") {
+                        if (path == "start" && uid() == user && prefs.getString(user, null) == payload.optString("sessionId")) {
+                            prefs.edit().remove(user).remove(user + "_quote").remove(user + "_items").commit()
+                        }
+                        error("This account is blocked from new purchases. Contact SK Mobile.")
+                    }
                     if (response.code == 429 || (response.code == 503 && code == "PAYMENT_DATABASE_LIMIT")) {
                         error("Payment database temporarily unavailable. Wait at least 60 seconds and recover your existing session. Do not pay twice.")
                     }

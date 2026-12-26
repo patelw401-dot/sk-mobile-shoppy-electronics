@@ -20,6 +20,11 @@ test('catalog pricing, last-unit stock, idempotent order creation and cancellati
       total: 499, paymentStatus: 'Paid', items: [{ id: productId, quantity: 1, price: 1, expectedPrice: 499 }]
     });
     const request = orderId => ({ auth: { uid, token: {} }, data: orderData(orderId) });
+    const block = db.collection('customerBlocks').doc(uid);
+    await block.set({blockedAt: 1});
+    try {
+      await assert.rejects(createStoreOrder.run(request(orderIds[0])), {code:'permission-denied'});
+    } finally { await block.delete(); }
     for (const total of [1, 599, '499', null]) {
       const stale = request(orderIds[0]);
       stale.data.total = total;

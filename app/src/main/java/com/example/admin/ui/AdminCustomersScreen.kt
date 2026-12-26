@@ -1,5 +1,8 @@
 package com.example.admin.ui
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,17 +66,77 @@ fun AdminCustomersScreen(
     modifier: Modifier = Modifier
 ) {
     var selectedCustomerToView by remember { mutableStateOf<CustomerRecord?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val blocks = remember(context) { com.example.data.firebase.FirebaseConfig.getFirestore(context).collection("customerBlocks") }
+    val owner = com.example.data.firebase.FirebaseConfig.getAuth().currentUser?.uid
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var blocked by remember { mutableStateOf<Set<String>?>(null) }
+    var failure by remember { mutableStateOf(false) }
+    var retry by remember { mutableStateOf(0) }
+    var change by remember { mutableStateOf<Pair<CustomerRecord, Boolean>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    androidx.compose.runtime.DisposableEffect(blocks, owner, retry) {
+        blocked = null
+        failure = false
+        val listener = blocks.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                failure = true
+                blocked = null
+            } else if (snapshot != null && !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) {
+                blocked = snapshot.documents.map { it.id }.toSet()
+            }
+        }
+        onDispose { listener.remove() }
+    }
+    change?.let { (target, shouldBlock) ->
+        val action = if (shouldBlock) "Block" else "Unblock"
+        AlertDialog(
+            onDismissRequest = { if (!busy) change = null },
+            title = { Text("$action customer?") },
+            text = { Text("${target.name}\n${target.mobileNumber} ${target.email}\nAccount: ${target.id}\n\n" +
+                if (shouldBlock) "Stop new orders, payments, repair requests and reviews. Keep existing orders and payment history."
+                else "Allow new requests again. Other payment restrictions still apply.") },
+            dismissButton = { androidx.compose.material3.TextButton(enabled = !busy, onClick = { change = null }) { Text("Cancel") } },
+            confirmButton = {
+                Button(enabled = !busy && blocked != null && owner != null && target.id != owner, onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            val ref = blocks.document(target.id)
+                            ref.firestore.runTransaction { tx ->
+                                check(owner == com.example.data.firebase.FirebaseConfig.getAuth().currentUser?.uid)
+                                check(tx.get(ref).exists() != shouldBlock)
+                                if (shouldBlock) tx.set(ref, mapOf("blockedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()))
+                                else tx.delete(ref)
+                                true
+                            }.await()
+                            message = if (shouldBlock) "Customer blocked." else "Customer unblocked."
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { message = "Change not confirmed. Check the current status and retry." }
+                        finally { busy = false; change = null }
+                    }
+                }) { Text(if (busy) "Saving…" else action) }
+            }
+        )
+    }
     var query by remember { mutableStateOf("") }
     var segment by remember { mutableStateOf("All") }
     val now = System.currentTimeMillis()
     val active = customers.count { CustomerAnalytics.active(it, now) }
     val recent = customers.count { CustomerAnalytics.newlyRegistered(it, now) }
     val repeat = customers.count(CustomerAnalytics::repeatBuyer)
-    val displayed = customers.filter { customer ->
+    val known = customers.mapTo(mutableSetOf()) { it.id }
+    val missing = blocked.orEmpty().filterNot { it in known }.map { id ->
+        CustomerRecord(id, "Account $id", "", "", 0, 0, 0, "No profile", email = "", createdAt = 0L)
+    }
+    val directory = customers + missing
+    val displayed = directory.filter { customer ->
         val matches = query.isBlank() || listOf(customer.name, customer.mobileNumber, customer.email, customer.id).any { it.contains(query.trim(), ignoreCase = true) }
         matches && when (segment) {
             "Active" -> CustomerAnalytics.active(customer, now)
             "New" -> CustomerAnalytics.newlyRegistered(customer, now)
+            "Blocked" -> blocked?.contains(customer.id) == true
             "Repeat" -> CustomerAnalytics.repeatBuyer(customer)
             else -> true
         }
@@ -97,6 +160,18 @@ fun AdminCustomersScreen(
                     Text(text = "Repair History: ${c.totalRepairs} Phone Repairs", fontSize = 13.sp, color = LightTextPrimary)
                     Text(text = "Verified order payments: ${formatInr(c.totalSpending)}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = ShopPrimaryBlue)
                     Text(text = "Last recorded activity: ${c.lastActivity}", fontSize = 12.sp, color = LightTextSecondary)
+                }
+            },
+            dismissButton = {
+                val isBlocked = blocked?.contains(c.id)
+                if (owner != null && c.id != owner && c.id.isNotBlank()) {
+                    androidx.compose.material3.TextButton(enabled = isBlocked != null && !busy, onClick = {
+                        selectedCustomerToView = null
+                        change = c to (isBlocked == false)
+                    }) {
+                        Text(when (isBlocked) { true -> "Unblock"; false -> "Block"; null -> "Status unavailable" },
+                            color = if (isBlocked == false) Color(0xFFB91C1C) else ShopPrimaryBlue)
+                    }
                 }
             },
             confirmButton = {
@@ -134,11 +209,15 @@ fun AdminCustomersScreen(
                     OutlinedTextField(query, { query = it }, label = { Text("Search name, phone or email") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(listOf("All", "Active", "New", "Repeat")) { value ->
+                        items(listOf("All", "Active", "New", "Repeat", "Blocked")) { value ->
                             FilterChip(selected = segment == value, onClick = { segment = value }, label = { Text(value) })
                         }
                     }
-                    Text("Showing ${displayed.size} of ${customers.size}", color = LightTextSecondary, fontSize = 12.sp)
+                    if (blocked == null) androidx.compose.material3.TextButton(onClick = { retry++ }) {
+                        Text(if (failure) "Block status unavailable. Retry" else "Checking block status… Retry")
+                    }
+                    if (message.isNotEmpty()) Text(message, color = LightTextPrimary)
+                    Text("Showing ${displayed.size} of ${directory.size}", color = LightTextSecondary, fontSize = 12.sp)
                 }
             }
         }
@@ -170,7 +249,7 @@ fun AdminCustomersScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = customer.name,
+                                    text = customer.name + if (blocked?.contains(customer.id) == true) " • Blocked" else "",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = LightTextPrimary,

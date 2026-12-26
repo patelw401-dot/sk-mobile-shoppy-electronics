@@ -16,6 +16,11 @@ export async function callPayment(uid,action,payload){
  const response=await fetch(endpoint+'/payments/'+mode+'/'+action,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await user.getIdToken()},body:JSON.stringify(payload)});
  if(!response.ok){
   const body=await response.json().catch(()=>null);
+  if(response.status===403 && body?.code==='CUSTOMER_BLOCKED'){
+   const error=Error('This account is blocked from new purchases. Contact SK Mobile.');
+   error.code='CUSTOMER_BLOCKED';
+   throw error;
+  }
   if(response.status===429||response.status===503&&body?.code==='PAYMENT_DATABASE_LIMIT'){
    const error=Error('Payment database temporarily unavailable. Wait at least 60 seconds before checking again. Do not pay twice.');
    error.paymentRateLimited=true;throw error;
@@ -96,7 +101,16 @@ export default function RazorpayPilot({uid,prepare,onPending,onComplete,onlineEn
     const remote=await callPayment(uid,'pending',{});if(validId(remote.sessionId)){save(remote.sessionId);throw Error('Recover the existing payment from your other device first.');}
     if(!canPay.current)return;
     const id=crypto.randomUUID();save(id);
-    const s=await callPayment(uid,'start',{...payload,publicCheckoutVersion:1,expectedAmountPaise:payload.total*100,deliveryMethod:payload.deliveryType,pinCode:payload.pincode,items:payload.items.map(({id,quantity,selectedColor})=>({id,quantity,color:selectedColor||''})),sessionId:id});
+    let s;
+    try { s=await callPayment(uid,'start',{...payload,publicCheckoutVersion:1,expectedAmountPaise:payload.total*100,deliveryMethod:payload.deliveryType,pinCode:payload.pincode,items:payload.items.map(({id,quantity,selectedColor})=>({id,quantity,color:selectedColor||''})),sessionId:id});
+    } catch(error) {
+     if(error.code==='CUSTOMER_BLOCKED' && pendingPayment(uid)===id){
+      localStorage.removeItem(key(uid));
+      setPending(null);
+      onPending?.(false);
+     }
+     throw error;
+    }
     if(s.sessionId!==id||s.status!=='ready'||s.amountPaise!==payload.total*100||s.currency!=='INR'||!/^order_[A-Za-z0-9]+$/.test(s.gatewayOrderId||'')||!(production?/^rzp_live_[A-Za-z0-9]+$/:/^rzp_test_[A-Za-z0-9]+$/).test(s.clientKeyId||''))throw Error('Server quote changed or checkout not ready. Recover this session.');
     await openExisting(s,id,true);
    });
