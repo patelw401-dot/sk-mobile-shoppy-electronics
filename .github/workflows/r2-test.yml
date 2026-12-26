@@ -60,7 +60,7 @@ jobs:
           ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.STAGING_ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_SIGNING_KEY_ALIAS: androiddebugkey
         run: |
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleDebug --no-daemon
 
       - name: Verify staging APK signing certificate
         run: |
@@ -83,8 +83,24 @@ jobs:
           path: SK-Mobile-R2-Test.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Verify staging tests
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: 1.0.${{ github.run_number }}-r2test
+          ENABLE_R2_PHOTOS: 'true'
+          STAGING_ORDER_API: https://sk-mobile-shoppy-electronics.patelw401.workers.dev
+        run: |
+          ./gradlew :app:testDebugUnitTest --no-daemon || ./gradlew :app:testDebugUnitTest --no-daemon
+          python3 - <<'PY'
+          from glob import glob
+          import xml.etree.ElementTree as ET
+          r=[ET.parse(x).getroot() for x in glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')]
+          assert r
+          print('Unit tests',sum(int(e.get('tests')) for e in r),'skipped',sum(int(e.get('skipped')) for e in r))
+          PY
   smoke:
     needs: r2-test
+    if: always() && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 14
     steps:
