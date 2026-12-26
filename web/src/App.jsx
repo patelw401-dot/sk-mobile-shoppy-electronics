@@ -260,6 +260,7 @@ function Storefront() {
         if (cart.some(phoneComingSoon)) return <section className="p-8 text-center">Phone sales — Coming Soon. Remove phones from your cart. <button onClick={() => setActivePage('cart')}>Return to cart</button></section>;
         return (
           <CheckoutPage key={formSession}
+            products={allStoreProducts}
             cart={currentCart}
             currentUser={currentUser}
             onClearCart={handleClearCart}

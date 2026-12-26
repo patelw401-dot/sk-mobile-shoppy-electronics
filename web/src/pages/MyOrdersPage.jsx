@@ -1,4 +1,4 @@
-import { resolveOrderItemImage } from '../orderItemImage.js';
+import CustomerOrderItemThumbnail from '../components/CustomerOrderItemThumbnail.jsx';
 import React, { useState, useEffect } from 'react';
 import { isPayOnDelivery } from '../codEligibility';
 import RazorpayPilot from '../components/RazorpayPilot';
@@ -29,25 +29,6 @@ import {
   ShoppingBag
 } from 'lucide-react';
 
-function CustomerOrderItemThumbnail({ src, alt }) {
-  const [failedSrc, setFailedSrc] = useState(null);
-  if (src && src !== failedSrc) {
-    return (
-      <img
-        src={src}
-        alt={alt || 'Product'}
-        onError={() => setFailedSrc(src)}
-        className="w-10 h-10 rounded-lg object-cover bg-[#1C1C1C] border border-[#262626] shrink-0"
-      />
-    );
-  }
-  return (
-    <div className="w-10 h-10 rounded-lg bg-[#1C1C1C] border border-[#262626] flex items-center justify-center text-[#D4AF37] shrink-0">
-      <ShoppingBag size={16} />
-    </div>
-  );
-}
-
 export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, shopInfo = DEFAULT_SHOP_INFO, products = [], initialTab = 'orders' }) {
   const info = formatShopInfo(shopInfo);
   const [orders, setOrders] = useState([]);
@@ -60,7 +41,6 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
   const [loadFailed, setLoadFailed] = useState(false);
   const [cancellingId, setCancellingId] = useState(null);
 
-  const resolveItemImage = it => resolveOrderItemImage(it, products);
 
   const loadOrders = () => setRefreshKey(n=>n+1);
   useEffect(() => {
@@ -248,7 +228,7 @@ export default function MyOrdersPage({ currentUser, setActivePage, onShowToast, 
                     {ord.items?.map((it, i) => (
                       <div key={i} className="py-2 flex items-center justify-between gap-3 text-xs">
                         <div className="flex items-center gap-3 min-w-0">
-                          <CustomerOrderItemThumbnail src={resolveItemImage(it)} alt={it.name} />
+                          <CustomerOrderItemThumbnail item={it} products={products} />
                           <div className="min-w-0">
                             <span className="text-white font-bold block truncate">{it.name}</span>
                             <span className="text-[11px] text-gray-500">

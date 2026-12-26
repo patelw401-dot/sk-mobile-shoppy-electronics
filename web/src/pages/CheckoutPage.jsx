@@ -1,3 +1,4 @@
+import CustomerOrderItemThumbnail from '../components/CustomerOrderItemThumbnail.jsx';
 import { deliveryChoices } from '../deliveryChoices.js';
 import React, { useState, useRef, useEffect } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -29,6 +30,7 @@ import {
 
 export default function CheckoutPage({ 
   cart, 
+  products = [],
   currentUser, 
   onClearCart, 
   setActivePage, 
@@ -290,17 +292,7 @@ export default function CheckoutPage({
                 {placedOrder.items?.map((item, idx) => (
                   <div key={idx} className="py-2 flex items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      {item.imageUrl ? (
-                        <img
-                          src={item.imageUrl}
-                          alt={item.name}
-                          className="w-9 h-9 rounded-lg object-cover bg-[#181818] border border-[#262626] shrink-0"
-                        />
-                      ) : (
-                        <div className="w-9 h-9 rounded-lg bg-[#181818] border border-[#262626] flex items-center justify-center text-[#D4AF37] shrink-0">
-                          <ShoppingBag size={14} />
-                        </div>
-                      )}
+                      <CustomerOrderItemThumbnail item={item} products={products} compact />
                       <div className="min-w-0">
                         <span className="font-bold text-white block truncate">{item.name}</span>
                         <span className="text-gray-500 text-[11px]">Qty: {item.quantity} × ₹{item.price.toLocaleString('en-IN')}</span>
