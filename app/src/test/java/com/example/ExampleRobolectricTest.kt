@@ -24,7 +24,12 @@ class ExampleRobolectricTest {
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("SK Mobile Shoppy and Electronics", appName)
+    assertEquals("SK Mobile R2 Test", appName)
+    assertEquals("com.aistudio.skmobile.udgirs.r2test", BuildConfig.APPLICATION_ID)
+    assertTrue(BuildConfig.ENABLE_R2_PHOTOS)
+    assertTrue(BuildConfig.PRODUCTION_ORDER_API.isEmpty())
+    assertEquals("https://sk-mobile-shoppy-electronics.patelw401.workers.dev", BuildConfig.STAGING_ORDER_API)
+    assertTrue(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().getString(R.string.default_web_client_id).startsWith("624079731549-"))
   }
 
   @Test

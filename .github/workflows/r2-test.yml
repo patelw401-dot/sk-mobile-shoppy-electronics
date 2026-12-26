@@ -45,7 +45,8 @@ jobs:
           client['client_info']['mobilesdk_app_id']='1:624079731549:android:aa726c5a93a943526786b4'
           client['client_info']['android_client_info']['package_name']='com.aistudio.skmobile.udgirs.r2test'
           client['oauth_client']=[c for c in client.get('oauth_client',[]) if c['client_type']==3]
-          assert client['oauth_client'] and client['api_key']
+          assert client['api_key'][0]['current_key']
+          assert all(c['client_id'].startswith('624079731549-') for c in client['oauth_client'])
           config['client']=[client]
           path.write_text(json.dumps(config))
           PY
