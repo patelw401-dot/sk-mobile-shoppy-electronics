@@ -106,13 +106,19 @@ export async function cancelOrder(db,uid,input,claims={}){
    /razorpay/i.test(o.paymentMethod) || /^(?:TEST-)?RZP-/.test(key);
   if(online && /ship|out for delivery/i.test(status))
    throw new StatusError("Online order already shipped; contact the store for a return.");
-  const writes=[],quantities=new Map();
+  const writes=[],quantities=new Map(),unrestoredItems=[];
   if(o.stockDeducted===true){
    for(const i of o.items){const k=id(i.id);if(!Number.isSafeInteger(i.quantity)||i.quantity<1)throw new Error("Invalid stored quantity");quantities.set(k,(quantities.get(k)||0)+i.quantity)}
-   for(const [k,q] of quantities){const p=await get("products",k);if(!p)throw new Error("Missing product");const stock=unpack(p).stock;if(!Number.isSafeInteger(stock)||stock<0||!Number.isSafeInteger(stock+q))throw new Error("Invalid stock");writes.push(patch(db.name("products",k),{stock:stock+q,inStock:true}))}
+   for(const [k,q] of quantities){
+    const p=await get("products",k);
+    if(!p){unrestoredItems.push({id:k,quantity:q});continue;}
+    const {stock,archived,active,isActive}=unpack(p);
+    if(!Number.isSafeInteger(stock)||stock<0||!Number.isSafeInteger(stock+q))throw new Error("Invalid stock");
+    writes.push(patch(db.name("products",k),{stock:stock+q,inStock:archived!==true&&active!==false&&isActive!==false}));
+   }
   }
   const now = Date.now();
-  const update = patch(db.name("orders", key), {orderStatus:"Cancelled",status:"Cancelled",cancellationReason:reason,updatedAt:now,stockDeducted:false,...(online&&o.paymentGatewayRef&&o.paymentStatus==="Paid"?{paymentStatus:"Refund Required"}:{})});
+  const update = patch(db.name("orders", key), {orderStatus:"Cancelled",status:"Cancelled",cancellationReason:reason,updatedAt:now,stockDeducted:false,...(unrestoredItems.length?{unrestoredItems}:{}),...(online&&o.paymentGatewayRef&&o.paymentStatus==="Paid"?{paymentStatus:"Refund Required"}:{})});
   appendHistory(update, doc, {status:"Cancelled",timestamp:now,note:reason,updatedBy:admin?"Admin":"Customer"});
   writes.push(update);
   // Commit the restriction with cancellation and stock restoration, never on a retry.

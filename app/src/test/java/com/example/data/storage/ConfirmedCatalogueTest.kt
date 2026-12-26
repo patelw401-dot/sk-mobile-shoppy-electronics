@@ -13,6 +13,25 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class)
 class ConfirmedCatalogueTest {
+    @Test fun codRetrySurvivesRestartAndIsScopedToCustomerAndCart() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val scope = java.util.UUID.randomUUID().toString()
+        val order = com.example.model.ShopOrder("first", emptyList(), 100, 0, 0, 100, "Test", "1234567890",
+            "Address", deliveryOption = "Pickup", paymentMethod = "Cash on Delivery", orderDate = "Today",
+            customerUid = "u", couponCode = "SAVE")
+        assertEquals("first", LocalStorageManager(context).reserveOrderAttempt(scope, order))
+        val restarted = LocalStorageManager(context)
+        val retry = order.copy(orderId = "next", totalAmount = 105)
+        assertEquals("first", restarted.reserveOrderAttempt(scope, retry))
+        assertEquals("next", restarted.reserveOrderAttempt(scope, retry.copy(customerUid = "other")))
+        assertEquals("next", restarted.reserveOrderAttempt(scope, retry.copy(address = "Elsewhere")))
+        assertTrue(restarted.savePendingOrderConfirmation("u", order))
+        val confirmed = restarted.loadPendingOrderConfirmation("u")!!
+        assertEquals("SAVE", confirmed.couponCode)
+        restarted.releaseOrderAttempt(scope, confirmed)
+        assertEquals("next", restarted.reserveOrderAttempt(scope, retry))
+    }
+
     @Test fun confirmedCatalogueSurvivesRestartAndPreservesFields() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val scope = "test_" + java.util.UUID.randomUUID().toString()

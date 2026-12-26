@@ -500,7 +500,7 @@ class AdminViewModel(
     fun deleteProduct(productId: String) {
         viewModelScope.launch {
             val result = dataService.deleteProduct(productId)
-            _uiState.update { it.copy(toastMessage = if (result.isSuccess) "Product removed" else
+            _uiState.update { it.copy(toastMessage = if (result.isSuccess) "Product archived" else
                 "Remove failed: ${result.exceptionOrNull()?.message ?: "Try again"}") }
         }
     }

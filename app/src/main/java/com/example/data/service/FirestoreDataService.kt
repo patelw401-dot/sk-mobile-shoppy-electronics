@@ -321,6 +321,7 @@ class FirestoreDataService(
     // -------------------------------------------------------------
     private fun parseProductDocument(doc: DocumentSnapshot): Product? {
         return try {
+            if (doc.get("archived") == true) return null
             val id = doc.id
             val name = ((doc.get("name") as? String) ?: (doc.get("title") as? String))?.takeIf { it.isNotBlank() } ?: return null
             val brand = (doc.get("brand") as? String)?.takeIf { it.isNotBlank() } ?: "Generic"
@@ -463,7 +464,7 @@ class FirestoreDataService(
                 }
                 if (snapshot != null && !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) {
                     val list = snapshot.documents.mapNotNull { parseProductDocument(it) }
-                    if (list.size != snapshot.size()) {
+                    if (list.size != snapshot.documents.count { it.get("archived") != true }) {
                         catalogueStatus.value = "Catalogue contains unreadable records. Saved products retained."
                         attempt.complete(Unit)
                         return@addSnapshotListener
@@ -575,7 +576,7 @@ class FirestoreDataService(
                     }
                     if (!currentOwner() && roleRevision == catalogueRoleRevision) {
                         val list = snapshot.documents.mapNotNull { parseProductDocument(it) }
-                        check(list.size == snapshot.size()) { "Unreadable catalogue records" }
+                        check(list.size == snapshot.documents.count { it.get("archived") != true }) { "Unreadable catalogue records" }
                         publishConfirmedCatalogue(list).join()
                     }
                 } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
@@ -630,6 +631,18 @@ class FirestoreDataService(
         }
     }
 
+    // A concurrent category deletion must notice assignments made after its product scan.
+    private fun markAssignment(tx: com.google.firebase.firestore.Transaction, slug: String) {
+        val category = _categoriesFlow.value.singleOrNull { it.slug.equals(slug, true) }
+            ?: error("Select a current category before saving.")
+        val ref = firestore.collection(COLLECTION_CATEGORIES).document(category.id)
+        val row = tx.get(ref)
+        check(row.exists() && (row.getString("slug") ?: row.id.removePrefix("cat-")).equals(slug, true)) {
+            "Category changed. Refresh and retry."
+        }
+        tx.update(ref, "membershipVersion", java.util.UUID.randomUUID().toString())
+    }
+
     override suspend fun createProduct(product: Product): Result<Product> {
         return try {
             require(product.stock >= 0 && product.price > 0) { "Invalid stock or price." }
@@ -673,6 +686,7 @@ class FirestoreDataService(
             )
             firestore.runTransaction { transaction ->
                 check(!transaction.get(docRef).exists()) { "Product already exists." }
+                markAssignment(transaction, effectiveSlug)
                 transaction.set(docRef, data)
             }.await()
             Result.success(uploaded)
@@ -719,6 +733,7 @@ class FirestoreDataService(
             val saved = firestore.runTransaction { transaction ->
                 val snapshot = transaction.get(docRef)
                 val current = parseProductDocument(snapshot) ?: error("Product no longer exists.")
+                check(original == null || original.categorySlug == current.categorySlug) { "Category changed. Reopen product." }
                 val inventory = com.example.model.InventoryEdit.resolve(current, uploaded, original)
                 if (original != null && (original.stock != product.stock || original.active != product.active)) {
                     updates["stock"] = inventory.stock
@@ -739,6 +754,7 @@ class FirestoreDataService(
                         }
                     }
                 }
+                if (changed && !effectiveSlug.equals(current.categorySlug, true)) markAssignment(transaction, effectiveSlug)
                 if (changed) transaction.set(docRef, updates, SetOptions.merge())
                 inventory
             }.await()
@@ -751,7 +767,10 @@ class FirestoreDataService(
 
     override suspend fun deleteProduct(id: String): Result<Boolean> {
         return try {
-            firestore.collection(COLLECTION_PRODUCTS).document(id).delete().await()
+            firestore.collection(COLLECTION_PRODUCTS).document(id).update(mapOf(
+                "archived" to true, "active" to false, "isActive" to false, "inStock" to false,
+                "updatedAt" to System.currentTimeMillis()
+            )).await()
             Result.success(true)
         } catch (e: Exception) {
             Log.e(TAG, "deleteProduct failed", e)
@@ -1048,6 +1067,7 @@ class FirestoreDataService(
             if (localStorage.loadPendingOrderConfirmation(order.customerUid)?.orderId == order.orderId) {
                 localStorage.clearPendingOrderConfirmation(order.customerUid)
             }
+            localStorage.releaseOrderAttempt(catalogueScope, order)
         }
     }
 
@@ -1060,18 +1080,20 @@ class FirestoreDataService(
             if (pending != null) {
                 verifyOrderConfirmation(pending)
                 if (checkoutDetails(pending) != checkoutDetails(order)) {
+                    localStorage.releaseOrderAttempt(catalogueScope, pending)
                     localStorage.clearPendingOrderConfirmation(order.customerUid)
                     throw OrderConfirmationException("Previous order ${pending.orderId} is confirmed. Check My Orders before submitting your updated cart.")
                 }
                 return Result.success(pending)
             }
 
+            val attemptId = localStorage.reserveOrderAttempt(catalogueScope, order)
             val items = order.items.map { item ->
                 mapOf("id" to item.product.id, "quantity" to item.quantity, "color" to item.selectedColor,
                     "expectedPrice" to item.product.price)
             }
             val payload = mapOf(
-                "orderId" to order.orderId, "customerName" to order.customerName,
+                "orderId" to attemptId, "customerName" to order.customerName,
                 "phone" to order.mobileNumber, "address" to order.address, "city" to order.city,
                 "state" to order.state, "pinCode" to order.pinCode, "deliveryMethod" to order.deliveryOption,
                 "paymentMethod" to order.paymentMethod, "items" to items, "total" to order.totalAmount,
@@ -1079,6 +1101,7 @@ class FirestoreDataService(
             )
             val response = callCustomerOrder(if (order.couponCode.isBlank()) "createStoreOrder" else "createOfferOrder", payload, order.customerUid) as? Map<*, *>
                 ?: error("Order confirmation is missing.")
+            check(response["id"] == attemptId && response["customerId"] == order.customerUid) { "Unexpected order confirmation." }
             val total = (response["total"] as? Number)?.toInt() ?: error("Order total is missing.")
             val lines = response["items"] as? List<*> ?: error("Order items are missing.")
             val prices = lines.associate { line ->
@@ -1089,7 +1112,7 @@ class FirestoreDataService(
                 val price = prices[item.product.id] ?: error("Order item is missing.")
                 item.copy(product = item.product.copy(price = price))
             }
-            val confirmed = order.copy(items = confirmedItems, subtotal = (response["subtotal"] as? Number)?.toInt() ?: total,
+            val confirmed = order.copy(orderId = attemptId, idempotencyKey = attemptId, paymentGatewayRef = "COD-$attemptId", items = confirmedItems, subtotal = (response["subtotal"] as? Number)?.toInt() ?: total,
                 discount = (response["discount"] as? Number)?.toInt() ?: 0,
                 deliveryFee = 0, totalAmount = total, couponCode = response["couponCode"] as? String ?: "",
                 offerCampaignId = response["offerCampaignId"] as? String ?: "")
@@ -1706,28 +1729,49 @@ class FirestoreDataService(
 
     override suspend fun deleteCategory(categoryId: String, reassignToSlug: String?): Result<Boolean> {
         return try {
-            val cat = _categoriesFlow.value.find { it.id == categoryId }
-            if (cat != null && !reassignToSlug.isNullOrBlank()) {
-                val targetEnum = try { ProductCategory.valueOf(reassignToSlug.uppercase().replace("-", "_")) } catch (e: Exception) { ProductCategory.ACCESSORIES }
-                val prods = _productsFlow.value
-                prods.forEach { p ->
-                    if (p.categoryMatches(cat.slug) || p.category == cat.category) {
-                        val updatedProd = p.copy(category = targetEnum)
-                        updateProduct(updatedProd)
+            val categories = firestore.collection(COLLECTION_CATEGORIES)
+            val source = _categoriesFlow.value.single { it.id == categoryId }
+            val target = reassignToSlug?.let { slug ->
+                _categoriesFlow.value.single { it.id != categoryId && it.slug == slug }
+            }
+            fun belongs(row: DocumentSnapshot): Boolean {
+                val key = row.getString("categorySlug")?.takeIf { it.isNotBlank() } ?: row.getString("category")
+                return row.exists() && row.get("archived") != true &&
+                    (ProductCategory.canonicalSlug(key) == ProductCategory.canonicalSlug(source.slug) || key.equals(categoryId, true))
+            }
+            val before = categories.document(categoryId).get(com.google.firebase.firestore.Source.SERVER).await()
+            check(before.exists()) { "Category no longer exists." }
+            val affected = firestore.collection(COLLECTION_PRODUCTS)
+                .get(com.google.firebase.firestore.Source.SERVER).await().documents.filter(::belongs)
+            check(affected.isEmpty() || target != null) { "Choose a destination for assigned products." }
+            firestore.runTransaction { tx ->
+                fun verifyCategory(category: CategoryRecord) {
+                    val row = tx.get(categories.document(category.id))
+                    if (category.id == categoryId) check(row.get("membershipVersion") == before.get("membershipVersion")) {
+                        "Products were added. Refresh categories."
+                    }
+                    check(row.exists() && (row.getString("slug") ?: row.id.removePrefix("cat-")) == category.slug) {
+                        "Category changed. Refresh and retry."
                     }
                 }
-            }
-            firestore.collection(COLLECTION_CATEGORIES).document(categoryId).delete().await()
-            val updated = _categoriesFlow.value.filterNot { it.id == categoryId }
-            _categoriesFlow.value = updated
-            localStorage.saveCategories(updated)
+                verifyCategory(source)
+                target?.let { verifyCategory(it) }
+                for (row in affected) check(belongs(tx.get(row.reference))) { "Products changed. Refresh and retry." }
+                if (target != null) for (row in affected) tx.update(row.reference, mapOf(
+                    "category" to target.slug, "categorySlug" to target.slug, "updatedAt" to System.currentTimeMillis()
+                ))
+                if (target != null && affected.isNotEmpty()) {
+                    tx.update(categories.document(target.id), "membershipVersion", java.util.UUID.randomUUID().toString())
+                }
+                tx.delete(categories.document(categoryId))
+                true
+            }.await()
+            val remaining = _categoriesFlow.value.filterNot { it.id == categoryId }
+            _categoriesFlow.value = remaining
+            localStorage.saveCategories(remaining)
             Result.success(true)
         } catch (e: Exception) {
-            Log.e(TAG, "deleteCategory error: ${e.message}")
-            val updated = _categoriesFlow.value.filterNot { it.id == categoryId }
-            _categoriesFlow.value = updated
-            localStorage.saveCategories(updated)
-            Result.success(true)
+            Result.failure(e)
         }
     }
 

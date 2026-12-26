@@ -1065,7 +1065,6 @@ class ShopViewModel(
         ) candidate.copy(orderId = previous.orderId, idempotencyKey = previous.idempotencyKey,
             paymentGatewayRef = previous.paymentGatewayRef) else candidate
         pendingOrderAttempt = order
-        val orderId = order.orderId
 
         viewModelScope.launch {
             val result = dataService.createOrder(order)
@@ -1088,8 +1087,8 @@ class ShopViewModel(
             _uiState.update { current ->
                 current.copy(
                     isSubmittingOrder = false,
-                    pastOrders = listOf(confirmed) + current.pastOrders.filterNot { it.orderId == orderId },
-                    customerOrders = listOf(confirmed) + current.customerOrders.filterNot { it.orderId == orderId },
+                    pastOrders = listOf(confirmed) + current.pastOrders.filterNot { it.orderId == confirmed.orderId },
+                    customerOrders = listOf(confirmed) + current.customerOrders.filterNot { it.orderId == confirmed.orderId },
                     lastConfirmedOrder = confirmed,
                     selectedOrder = confirmed,
                     cartItems = emptyList(),

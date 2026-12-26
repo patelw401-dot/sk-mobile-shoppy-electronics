@@ -426,11 +426,32 @@ test('owner cancellation, delivery and online cancellation preserve customer COD
   await createOrder(db,'u',{...input,orderId:'new'});
  }
 });
+test('missing legacy product is recorded without recreating it or blocking a paid cancellation',async()=>{
+ const db=fakeDb();
+ await createOrder(db,'u',input);
+ Object.assign(db.data.get('orders/o'),{paymentGatewayRef:'pay_1',paymentStatus:'Paid',paymentMethod:'Razorpay Online'});
+ db.data.delete('products/p');
+ await cancelOrder(db,'u',input);
+ const order=db.data.get('orders/o');
+ assert.equal(order.paymentStatus,'Refund Required');
+ assert.equal(order.stockDeducted,false);
+ assert.deepEqual(order.unrestoredItems,[{id:'p',quantity:2}]);
+ assert.equal(db.data.has('products/p'),false);
+});
+test('archived product receives stock once without relisting',async()=>{
+ const db=fakeDb();
+ await createOrder(db,'u',input);
+ Object.assign(db.data.get('products/p'),{archived:true,active:false,inStock:false});
+ await cancelOrder(db,'u',input);
+ await cancelOrder(db,'u',input);
+ assert.equal(db.data.get('products/p').stock,5);
+ assert.equal(db.data.get('products/p').inStock,false);
+});
 test('failed cancellation leaves COD available and order unchanged',async()=>{
  const db=fakeDb();
  await createOrder(db,'u',input);
- db.data.delete('products/p');
- await assert.rejects(cancelOrder(db,'u',input),/Missing product/);
+ db.data.get('products/p').stock=-1;
+ await assert.rejects(cancelOrder(db,'u',input),/Invalid stock/);
  assert.equal(db.data.get('orders/o').orderStatus,'Order Placed');
  assert.equal((await codStatus(db,'u')).allowed,true);
 });

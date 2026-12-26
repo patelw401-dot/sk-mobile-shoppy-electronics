@@ -207,13 +207,18 @@ exports.cancelStoreOrder = onCall(async request => {
     if (online && /ship|out for delivery/i.test(status)) {
       throw new HttpsError('failed-precondition', 'Online order already shipped. Contact the store for a return.');
     }
+    const unrestoredItems = [];
     if (order.stockDeducted === true) {
       const quantities = new Map();
       for (const item of order.items) quantities.set(item.id, (quantities.get(item.id) || 0) + item.quantity);
       const products = await transaction.getAll(...Array.from(quantities.keys(), id => db.collection('products').doc(id)));
       for (const product of products) {
         if (product.exists) {
-          transaction.update(product.ref, { stock: FieldValue.increment(quantities.get(product.id)), inStock: true });
+          const p = product.data();
+          transaction.update(product.ref, { stock: FieldValue.increment(quantities.get(product.id)),
+            inStock: p.archived !== true && p.active !== false && p.isActive !== false });
+        } else {
+          unrestoredItems.push({id: product.id, quantity: quantities.get(product.id)});
         }
       }
     }
@@ -226,6 +231,8 @@ exports.cancelStoreOrder = onCall(async request => {
     transaction.update(ref, {
       orderStatus: 'Cancelled', status: 'Cancelled', cancellationReason: reason,
       updatedAt: now, stockDeducted: false,
+      ...(unrestoredItems.length ? {unrestoredItems} : {}),
+      ...(online && order.paymentGatewayRef && order.paymentStatus === 'Paid' ? {paymentStatus:'Refund Required'} : {}),
       statusHistory: FieldValue.arrayUnion({
         status: 'Cancelled', timestamp: now, note: reason, updatedBy: isAdmin ? 'Admin' : 'Customer'
       })

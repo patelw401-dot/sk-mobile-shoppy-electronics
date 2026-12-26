@@ -304,7 +304,7 @@ export default function CategoryManagementTab({ currentUser, onShowToast }) {
     setIsDeleting(true);
     try {
       const reassign = categoryToDelete.assignedCount > 0 ? reassignCategorySlug : null;
-      await deleteAdminCategoryFromFirestore(
+      const {moved} = await deleteAdminCategoryFromFirestore(
         categoryToDelete.id, 
         categoryToDelete.slug, 
         reassign, 
@@ -313,7 +313,7 @@ export default function CategoryManagementTab({ currentUser, onShowToast }) {
 
       onShowToast?.(
         categoryToDelete.assignedCount > 0
-          ? `Category '${categoryToDelete.name}' deleted. ${categoryToDelete.assignedCount} products reassigned to '${reassignCategorySlug}'.`
+          ? `Category '${categoryToDelete.name}' deleted. ${moved} products reassigned to '${reassignCategorySlug}'.`
           : `Category '${categoryToDelete.name}' deleted successfully.`,
         "success"
       );

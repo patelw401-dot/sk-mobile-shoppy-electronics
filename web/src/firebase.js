@@ -1,3 +1,4 @@
+import {categoryOf, checkProductEdit, moveAndDelete} from './catalogueSafety.js';
 import {photoFields} from './photoStorage.js';
 import { createSuccessfulReadCache } from './successfulReadCache.js';
 import { checkDeliveryConflict, deliveryItems } from './deliveryQuote.js';
@@ -5,7 +6,7 @@ import { canOpenAdmin, STORE_OWNER_EMAIL } from './adminAccess.js';
 import { stagingConfig, sendStagingOrder } from './stagingOrders';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getFirestore, collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, query, orderBy, where, serverTimestamp, onSnapshot, runTransaction, deleteField } from 'firebase/firestore';
+import { getFirestore, collection, getDocs, getDocsFromServer, getDoc, doc, setDoc, updateDoc, deleteDoc, query, orderBy, where, serverTimestamp, onSnapshot, runTransaction, deleteField } from 'firebase/firestore';
 import { 
   getAuth, 
   onIdTokenChanged,
@@ -198,6 +199,7 @@ export async function fetchFirestoreProducts() {
     const items = [];
     querySnapshot.forEach((doc) => {
       const data = doc.data();
+      if (data.archived === true) return;
       const priceNum = typeof data.price === 'number' ? data.price : (parseInt(data.price, 10) || 0);
       const origPriceNum = typeof data.originalPrice === 'number' ? data.originalPrice : (data.originalPrice ? parseInt(data.originalPrice, 10) : undefined);
       const stockNum = typeof data.stock === 'number' ? data.stock : (data.stock !== undefined ? parseInt(data.stock, 10) : 0);
@@ -273,6 +275,7 @@ export function subscribeToFirestoreProducts(onSuccess, onError) {
     const items = [];
     querySnapshot.forEach((docSnap) => {
       const data = docSnap.data();
+      if (data.archived === true) return;
       const priceNum = typeof data.price === 'number' ? data.price : (parseInt(data.price, 10) || 0);
       const origPriceNum = typeof data.originalPrice === 'number' ? data.originalPrice : (data.originalPrice ? parseInt(data.originalPrice, 10) : undefined);
       const stockNum = Number.isSafeInteger(data.stock) && data.stock >= 0 ? data.stock : 0;
@@ -586,6 +589,7 @@ export async function fetchAdminProducts() {
     const items = [];
     snap.forEach((d) => {
       const data = d.data();
+      if (data.archived === true) return;
       const priceNum = typeof data.price === 'number' ? data.price : (parseInt(data.price, 10) || 0);
       const origPriceNum = typeof data.originalPrice === 'number' ? data.originalPrice : (data.originalPrice ? parseInt(data.originalPrice, 10) : undefined);
       const stockNum = typeof data.stock === 'number' ? data.stock : (data.stock !== undefined ? parseInt(data.stock, 10) : 0);
@@ -680,6 +684,10 @@ export async function saveAdminProductToFirestore(productData, currentUser) {
   const returnDescription = hasReturnPolicy ? ((productData.returnDescription || '').trim() || 'Hassle-free replacement at Udgir counter') : '';
 
   const catSlug = (productData.category || productData.categorySlug || 'smartphones').toLowerCase();
+  const assigning = !Object.hasOwn(productData,'expectedStock') || productData.expectedCategory?.toLowerCase() !== catSlug;
+  const destination = assigning ? (await getDocsFromServer(collection(db,'categories'))).docs
+    .find(d => (d.data().slug || d.id).toLowerCase() === catSlug)?.ref : null;
+  if (assigning && !destination) throw Error('Select a current category before saving.');
   const {imageUrl: singleImage, images: otherImages} = await savePhotos([
     productData.imageUrl || productData.image || '', ...(Array.isArray(productData.images) ? productData.images : [])
   ], currentUser);
@@ -734,8 +742,8 @@ export async function saveAdminProductToFirestore(productData, currentUser) {
 
   await runTransaction(db, async tx => {
     const current = await tx.get(docRef);
+    checkProductEdit(current.exists() ? current.data() : null, productData);
     if (current.exists()) {
-      if (Object.hasOwn(productData,'expectedStock') && (current.data().stock ?? 0) !== productData.expectedStock) throw new Error('Stock changed. Reopen product before saving.');
       delete payload.createdAt; delete payload.createdBy;
       const stored = current.data();
       // The transaction already read the authoritative document for the
@@ -750,6 +758,13 @@ export async function saveAdminProductToFirestore(productData, currentUser) {
       if (!changed) return;
     } else {
       payload.rating = 0; payload.reviewCount = 0;
+    }
+    if (!current.exists() || categoryOf(current.data()) !== catSlug) {
+      if (!destination) throw Error('Category changed. Refresh the catalogue.');
+      const category = await tx.get(destination);
+      if (!category.exists() || (category.data().slug || category.id).toLowerCase() !== catSlug)
+        throw Error('Category changed. Refresh the catalogue.');
+      tx.update(destination, {membershipVersion:crypto.randomUUID()});
     }
     tx.set(docRef, payload, {merge:true});
   });
@@ -795,7 +810,7 @@ export async function deleteAdminProductFromFirestore(productId, currentUser) {
   if (!productId) throw new Error('Product ID is required for deletion.');
 
   const docRef = doc(db, 'products', productId);
-  await deleteDoc(docRef);
+  await updateDoc(docRef, {archived:true, active:false, isActive:false, inStock:false, updatedAt:serverTimestamp()});
 
   return { success: true, deletedId: productId };
 }
@@ -1082,37 +1097,16 @@ export async function deleteAdminCategoryFromFirestore(categoryId, categorySlug,
     throw new Error('Category ID is required for deletion.');
   }
 
-  // 1. If reassignment requested, update products assigned to this category
-  if (reassignToSlug && reassignToSlug !== categorySlug) {
-    try {
-      const prodQuery = query(collection(db, 'products'));
-      const prodSnap = await getDocs(prodQuery);
-      const updates = [];
-      prodSnap.forEach(pDoc => {
-        const pData = pDoc.data();
-        const pCat = (pData.category || '').toLowerCase();
-        if (pCat === (categorySlug || '').toLowerCase() || pCat === (categoryId || '').toLowerCase()) {
-          updates.push(updateDoc(pDoc.ref, {
-            category: reassignToSlug.toLowerCase(),
-            updatedAt: serverTimestamp(),
-            lastUpdatedBy: currentUser.email || 'Store Admin'
-          }));
-        }
-      });
-      if (updates.length > 0) {
-        await Promise.all(updates);
-      }
-    } catch (e) {
-      console.warn("Could not reassign products before category deletion:", e);
-    }
-  }
-
-  // 2. Delete the category document
-  const docRef = doc(db, 'categories', categoryId);
-  await deleteDoc(docRef);
-
+  const categories = await getDocsFromServer(collection(db,'categories'));
+  const before = categories.docs.find(d => d.id === categoryId);
+  if (!before) throw Error('Category no longer exists.');
+  const products = await getDocsFromServer(collection(db,'products'));
+  const source = doc(db,'categories',categoryId);
+  const target = categories.docs.find(d => (d.data().slug || d.id).toLowerCase() === reassignToSlug)?.ref;
+  const moved = await runTransaction(db, tx =>
+    moveAndDelete(tx, source, target, products.docs, categorySlug, reassignToSlug, serverTimestamp(), before.data().membershipVersion));
   publicCategoriesCache.invalidate();
-  return { success: true, deletedId: categoryId, reassignedTo: reassignToSlug };
+  return {success:true, deletedId:categoryId, reassignedTo:reassignToSlug, moved};
 }
 
 /**

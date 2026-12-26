@@ -486,7 +486,7 @@ fun AdminProductsScreen(
                                 onClick = { onDeleteProduct(product.id) },
                                 modifier = Modifier.size(34.dp).testTag("admin_delete_product_${product.id}")
                             ) {
-                                Icon(imageVector = Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                                Icon(imageVector = Icons.Default.Delete, contentDescription = "Archive product", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
                             }
                         }
                     }
