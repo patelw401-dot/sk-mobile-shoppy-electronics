@@ -15,6 +15,19 @@ service cloud.firestore {
         request.auth.token.get('email', '') == 'skmobileshoppyandelectronics@gmail.com';
     }
 
+    function activeCustomer() {
+      return isAuthenticated() && !exists(/databases/$(database)/documents/customerBlocks/$(request.auth.uid));
+    }
+
+    // Separate, owner-managed records cannot be overwritten by profile edits.
+    match /customerBlocks/{uid} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && uid != request.auth.uid &&
+        request.resource.data.keys().hasOnly(['blockedAt']) &&
+        request.resource.data.blockedAt == request.time;
+      allow delete: if isAdmin() && uid != request.auth.uid;
+    }
+
     // Admins Collection: Server-side authorization records
     // Only pre-existing admins can read/write administrator documents
     match /admins/{adminId} {
@@ -60,7 +73,7 @@ service cloud.firestore {
     // Reviews: Public read; Authenticated customers can submit reviews; Admin manage
     match /reviews/{reviewId} {
       allow read: if isAdmin() || resource.data.isApproved == true;
-      allow create: if isAuthenticated() &&
+      allow create: if activeCustomer() &&
         request.resource.data.author is string && request.resource.data.author.size() > 0 &&
         request.resource.data.comment is string && request.resource.data.comment.size() > 0 &&
         (!('rating' in request.resource.data) || (request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5)) &&
@@ -105,7 +118,7 @@ service cloud.firestore {
     match /repairBookings/{repairBookingId} {
       allow read: if isAdmin() || (isAuthenticated() && resource.data.customerId == request.auth.uid);
       allow create: if isAdmin() || (
-        isAuthenticated() &&
+        activeCustomer() &&
         request.resource.data.customerId == request.auth.uid &&
         request.resource.data.keys().hasOnly([
           'id', 'customerId', 'customerName', 'phone', 'brand', 'model', 'problem',

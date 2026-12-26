@@ -1,3 +1,4 @@
+import {requireActiveCustomer} from "./customerBlocks.js";
 import {isStoreOwner,StatusError} from "./orders.js";
 import {fields,unpack} from "./firestore.js";
 const text=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
@@ -10,6 +11,7 @@ export async function createRepair(db,uid,input){
  return db.transaction(async get=>{
   const existing=await get("repairBookings",bookingId);
   if(existing){const booking=unpack(existing);if(booking.customerId!==uid)throw new Error("Booking unavailable");return {writes:[],result:booking};}
+  await requireActiveCustomer(get,uid);
   const now=Date.now();
   const booking={id:bookingId,customerId:uid,customerName,phone,brand,model,problem,address,pickupRequired,preferredDate:text(input.preferredDate,100),notes:text(input.notes,1000),estimatedCost:"",repairStatus:"Requested",createdAt:now};
   const notificationId="SERVER_REP_"+bookingId+"_REQUESTED";

@@ -522,3 +522,17 @@ test('online quote preserves an entire short URL; old truncated quotes are sanit
  await fulfillCapturedTestOrder(db,env,'u',input);
  assert.equal(db.data.get('products/p').stock,3);
 });
+
+test('block stops new and resumed payments but preserves captured payment fulfillment',async()=>{
+ const db=fakeDb();
+ db.data.set("customerBlocks/u",{blockedAt:1});
+ await assert.rejects(startPaymentSession(db,env,"u",input,never),/blocked/);
+ assert.equal(db.data.has("paymentSessions/"+input.sessionId),false);
+ db.data.delete("customerBlocks/u");
+ await startPaymentSession(db,env,"u",input,gateway);
+ db.data.set("customerBlocks/u",{blockedAt:2});
+ await assert.rejects(recoverTestPayment(db,env,"u",input.sessionId,{list:async()=>[]}),/blocked/);
+ await recordCapturedPayment(db,env,"u",{sessionId:input.sessionId,paymentId:"pay_Test123"},verified);
+ const result=await fulfillCapturedTestOrder(db,env,"u",input);
+ assert.equal(result.status,"fulfilled");
+});

@@ -1,3 +1,4 @@
+import {requireActiveCustomer} from "./customerBlocks.js";
 import {orderImageUrl} from "./orderImage.js";
 import {fields,unpack,encode} from "./firestore.js";
 import {priceOffer} from "./offerPricing.js";
@@ -54,6 +55,7 @@ export async function createOrder(db,uid,input){
  return db.transaction(async get=>{
   const existing=await get("orders",orderId);
   if(existing){const o=unpack(existing);if(o.customerId!==uid)throw new Error("Order unavailable");return {writes:[],result:o}}
+  await requireActiveCustomer(get,uid);
   const methods=await paymentMethods(get);
   const deliveryMethod=allowedDelivery(input.deliveryMethod,methods);
   if(!deliveryMethod)throw new StatusError("Select an available delivery or pickup option.");

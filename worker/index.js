@@ -1,3 +1,4 @@
+import {CustomerBlocked} from "./customerBlocks.js";
 import {paymentPaths,paymentRoute} from "./paymentRoutes.js";
 import {verifyFirebaseToken} from "./auth.js";
 import {createRepair,updateRepairStatus} from "./repairs.js";
@@ -66,6 +67,7 @@ export default {
     const result=await operation(db,claims.sub,input,claims);
     return reply({data:result});
    }catch(error){
+  if(error instanceof CustomerBlocked)return reply({code:"CUSTOMER_BLOCKED",error:error.message},403);
     if(error instanceof CheckoutChanged)return reply({code:"CHECKOUT_CHANGED",error:error.message},409);
     if(orderRoute && error instanceof StatusError)return reply({error:error.message},400);
     if(statusRoute){

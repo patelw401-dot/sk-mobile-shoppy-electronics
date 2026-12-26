@@ -1,3 +1,4 @@
+import {CustomerBlocked} from "./customerBlocks.js";
 import {isTestPayment,assertRazorpayTestConfig} from "./razorpay.js";
 import {startPaymentSession,recordCapturedPayment,fulfillCapturedTestOrder,pendingPaymentSession} from "./paymentSessions.js";
 import {recoverTestPayment,handleTestWebhook,verifyWebhookSignature} from "./paymentRecovery.js";
@@ -114,6 +115,7 @@ export async function paymentRoute(request,env,reply,deps={}){
   else return reply({error:"Not found"},404);
   return reply({data});
  }catch(error){
+  if(error instanceof CustomerBlocked)return reply({code:"CUSTOMER_BLOCKED",error:error.message},403);
   if(error.message==="Delivery option unavailable")return reply({error:"Select an available delivery or pickup option.",code:"DELIVERY_UNAVAILABLE"},409);
   if(error.message==="Online payment disabled")return reply({error:"Online payment is turned off",code:"ONLINE_DISABLED"},403);
   if(path.endsWith("/cancel") && error instanceof StatusError)return reply({error:error.message,code:"CANCELLATION_UNAVAILABLE"},409);

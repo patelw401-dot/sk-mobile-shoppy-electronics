@@ -1,3 +1,4 @@
+import {requireActiveCustomer} from "./customerBlocks.js";
 // Unpublished FREE_ENTRY candidate. No HTTP route imports this module.
 // Dedicated gift stock must be physically reserved and reconciled by an approved
 // inventory process before it can be used here. Never double-deduct shop stock.
@@ -103,6 +104,7 @@ export async function allocateFreeSpinDraft(db,verifiedClaims,input,now=Date.now
         throw Error('Reward history conflict');
       return {writes:[],result:publicResult(c,true)};
     }
+  await requireActiveCustomer(get,uid);
     const config=unpack(await get('offerSpinConfigs',CAMPAIGN_ID));
     const prizeIds=checkConfig(config,now,wheel);
     const entry=unpack(await get('spinFreeEntries',claimId));

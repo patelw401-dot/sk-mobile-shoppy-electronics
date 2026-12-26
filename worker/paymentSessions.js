@@ -1,3 +1,4 @@
+import {requireActiveCustomer} from "./customerBlocks.js";
 import {compactImageUrl,orderImageUrl} from "./orderImage.js";
 import {orderNotification} from "./orders.js";
 import {fields,unpack} from "./firestore.js";
@@ -77,6 +78,7 @@ export async function reviewUnusedCheckout(db,env,uid,session,input,gatewayOrder
    return {writes:[patch(db,id,{status:"superseded",updatedAt:Date.now()})],
     result:{sessionId:id,status:"superseded",testMode:isTestPayment(env)}};
   }
+  await requireActiveCustomer(get,uid);
   if(!input)throw new Error("Session changed");
   const now=Date.now(),current=await quote(get,input,now,methods);
   if(input.expectedAmountPaise!==current.total*100)throw new Error("Checkout total changed");
@@ -108,6 +110,7 @@ export async function startPaymentSession(db,env,uid,input,gateway=createTestGat
   if(existing){
    const s=owned(existing,uid,env);
    if(s.status==="ready"){
+    if(await get("customerBlocks",uid))throw new Error("Existing payment requires reconciliation");
     const current=await quote(get,input,Date.now(),methods);
     if(!sameQuote(s.order,current)||current.total*100!==s.amountPaise||
        (input.expectedAmountPaise!==undefined&&input.expectedAmountPaise!==s.amountPaise))
@@ -117,6 +120,7 @@ export async function startPaymentSession(db,env,uid,input,gateway=createTestGat
   }
   const lock=unpack(await get(lockCollection,lockId(uid,env)));
   if(lock.sessionId){const prior=owned(await get(collection,sessionId(lock.sessionId)),uid,env);if(!closed(prior))throw new Error("Existing payment requires reconciliation");}
+  await requireActiveCustomer(get,uid);
   const now=Date.now(),order=await quote(get,input,now,methods);
   if(input.expectedAmountPaise!==undefined&&(!Number.isSafeInteger(input.expectedAmountPaise)||input.expectedAmountPaise!==order.total*100))throw new Error("Checkout total changed");
   if(!isTestPayment(env) && env.ENABLE_RAZORPAY_LIVE_CHECKOUT!=="true")throw new Error("Live checkout disabled");

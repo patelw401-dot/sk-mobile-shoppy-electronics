@@ -574,3 +574,19 @@ test('COD and callable photo policies preserve full short URLs and reject oversi
   assert.equal(order.items[0].imageUrl,expected);
  }
 });
+
+test('customer block prevents new delivery orders and repairs until removed',async()=>{
+ const db=fakeDb();
+ db.data.set('customerBlocks/u',{blockedAt:1});
+ await assert.rejects(createOrder(db,'u',input),/blocked/);
+ await assert.rejects(createRepair(db,'u',repairInput),/blocked/);
+ assert.equal(db.data.get('products/p').stock,5);
+ assert.equal(db.data.has('repairBookings/'+repairInput.bookingId),false);
+ db.data.delete('customerBlocks/u');
+ const order=await createOrder(db,'u',input);
+ const repair=await createRepair(db,'u',repairInput);
+ db.data.set('customerBlocks/u',{blockedAt:2});
+ assert.equal((await createOrder(db,'u',input)).id,order.id);
+ assert.equal((await createRepair(db,'u',repairInput)).id,repair.id);
+ assert.equal(db.data.get('products/p').stock,3);
+});

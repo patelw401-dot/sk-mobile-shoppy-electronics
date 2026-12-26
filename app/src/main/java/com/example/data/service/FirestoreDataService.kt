@@ -1028,8 +1028,9 @@ class FirestoreDataService(
             val body = adapter.toJson(payload).toRequestBody("application/json".toMediaType())
             val request = okhttp3.Request.Builder().url(url).header("Authorization", "Bearer " + token).post(body).build()
             stagingHttp.newCall(request).execute().use { response ->
-                if (response.code == 409) {
+                if (response.code == 403 || response.code == 409) {
                     val detail = adapter.fromJson(response.body?.string().orEmpty()) as? Map<*, *>
+                    if (detail?.get("code") == "CUSTOMER_BLOCKED") throw OrderConfirmationException("Account blocked for new requests. Contact SK Mobile.")
                     if (detail?.get("code") == "CHECKOUT_CHANGED") throw CheckoutChangedException()
                 }
                 if (!response.isSuccessful) error("Order service unavailable or request rejected.")

@@ -58,6 +58,9 @@ async function createOrder(request) {
       return existing.data();
     }
 
+    if ((await transaction.get(db.collection('customerBlocks').doc(documentId(uid)))).exists) {
+      throw new HttpsError('permission-denied', 'This account is blocked from new requests. Contact SK Mobile.');
+    }
     if ((await transaction.get(db.collection('codRestrictions').doc(documentId(uid)))).exists) {
       throw new HttpsError('failed-precondition', 'Payment on delivery is unavailable after a cancellation. Please pay online.');
     }

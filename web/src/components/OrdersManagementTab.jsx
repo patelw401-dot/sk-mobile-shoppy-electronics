@@ -1,3 +1,4 @@
+import {CustomerAction,useBlocks} from './AdminCustomers';
 import { resolveOrderItemImage } from '../orderItemImage.js';
 import React, { useState, useEffect, useMemo } from 'react';
 import {callPayment} from './RazorpayPilot';
@@ -47,6 +48,7 @@ function OrderProductThumbnail({ src, alt }) {
 }
 
 export default function OrdersManagementTab({ currentUser, onShowToast, products = [] }) {
+  const access=useBlocks(currentUser);
   const [orders, setOrders] = useState([]);
   const [refresh, setRefresh] = useState(0);
   const [loadError, setLoadError] = useState(false);
@@ -311,6 +313,7 @@ export default function OrdersManagementTab({ currentUser, onShowToast, products
                           <span className="text-gray-500 font-mono">/ {ord.alternatePhone}</span>
                         )}
                       </div>
+                      <CustomerAction access={access} id={ord.customerId} name={ord.customerName} phone={ord.phone}/>
                       {ord.customerEmail && (
                         <div className="text-[11px] text-gray-400 truncate">
                           Email: {ord.customerEmail}

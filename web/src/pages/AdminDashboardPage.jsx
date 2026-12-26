@@ -1,3 +1,4 @@
+import AdminCustomers,{CustomerAction,useBlocks} from '../components/AdminCustomers';
 import AdminDownloads from '../components/AdminDownloads';
 import React, { useState, useEffect } from 'react';
 import { AdminReviews } from '../components/ProductReviews';
@@ -76,6 +77,7 @@ export default function AdminDashboardPage({
 }) {
   const normalizedShopInfo = formatShopInfo(shopInfo);
   const [activeTab, setActiveTab] = useState('repairs'); // 'repairs' | 'old-phones' | 'orders' | 'products' | 'categories' | 'shop-info' | 'system'
+  const repairAccess = useBlocks(activeTab === 'repairs' && currentUser ? currentUser : null);
   const [repairs, setRepairs] = useState([]);
   const [oldPhones, setOldPhones] = useState([]);
   const [isLoadingData, setIsLoadingData] = useState(false);
@@ -732,7 +734,7 @@ export default function AdminDashboardPage({
 
       {/* Tabs Bar */}
       <div className="flex border-b border-[#262626] overflow-x-auto gap-2">
-        {currentUser?.emailVerified && currentUser.email === 'skmobileshoppyandelectronics@gmail.com' && [['downloads','App downloads'],['inventory','Inventory'],['reels','Reels'],['accounting','Accounting'],['offers','Offer Banners'],['home-sections','Homepage Sections'],['policies','Website Policies']].map(([id,label])=><button key={id} onClick={()=>setActiveTab(id)} className={'py-3 px-4 text-sm font-bold whitespace-nowrap '+(activeTab===id?'text-[#D4AF37] border-b-2 border-[#D4AF37]':'text-gray-400')}>{label}</button>)}
+        {currentUser?.emailVerified && currentUser.email === 'skmobileshoppyandelectronics@gmail.com' && [['customers','Customers'],['downloads','App downloads'],['inventory','Inventory'],['reels','Reels'],['accounting','Accounting'],['offers','Offer Banners'],['home-sections','Homepage Sections'],['policies','Website Policies']].map(([id,label])=><button key={id} onClick={()=>setActiveTab(id)} className={'py-3 px-4 text-sm font-bold whitespace-nowrap '+(activeTab===id?'text-[#D4AF37] border-b-2 border-[#D4AF37]':'text-gray-400')}>{label}</button>)}
         <button onClick={()=>setActiveTab("reviews")} className={"py-3 px-4 text-sm font-bold whitespace-nowrap "+(activeTab==="reviews"?"text-[#D4AF37] border-b-2 border-[#D4AF37]":"text-gray-400")}>Reviews</button>
         <button
           onClick={() => setActiveTab('repairs')}
@@ -820,6 +822,8 @@ export default function AdminDashboardPage({
       </div>
 
       {/* Search & Filter bar for list tabs */}
+      {activeTab === 'customers' && currentUser?.emailVerified && currentUser.email === 'skmobileshoppyandelectronics@gmail.com' &&
+        <AdminCustomers key={currentUser.uid} user={currentUser} />}
       {activeTab === 'downloads' && currentUser?.emailVerified && currentUser.email === 'skmobileshoppyandelectronics@gmail.com' &&
         <AdminDownloads key={currentUser.uid} user={currentUser} />}
 
@@ -985,6 +989,7 @@ export default function AdminDashboardPage({
                           #{b.id}
                         </span>
                         <h3 className="text-sm font-bold text-white">{b.customerName || 'Customer'}</h3>
+                        <CustomerAction access={repairAccess} id={b.customerId} name={b.customerName} phone={b.phone || b.mobileNumber}/>
                       </div>
                     </div>
 
