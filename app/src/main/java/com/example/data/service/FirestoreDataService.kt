@@ -635,13 +635,9 @@ class FirestoreDataService(
             require(product.stock >= 0 && product.price > 0) { "Invalid stock or price." }
             val docRef = firestore.collection(COLLECTION_PRODUCTS).document(product.id)
             val effectiveSlug = if (product.categorySlug.isNotBlank()) product.categorySlug else product.category.slug
-            val imageList = if (product.images.isNotEmpty()) {
-                product.images
-            } else if (product.primaryImage.isNotBlank()) {
-                listOf(product.primaryImage)
-            } else {
-                emptyList()
-            }
+            val imageList = storeGallery((listOf(product.primaryImage) + product.images).filter { it.isNotBlank() }.distinct())
+            val uploaded = product.copy(imageUrl = imageList.firstOrNull().orEmpty(), images = imageList,
+                spinImages = storeGallery(product.spinImages))
             val data = hashMapOf(
                 "id" to product.id,
                 "name" to product.name,
@@ -660,9 +656,9 @@ class FirestoreDataService(
                 "isActive" to product.active,
                 "featured" to product.isFeatured,
                 "isFeatured" to product.isFeatured,
-                "imageUrl" to product.primaryImage,
+                "imageUrl" to uploaded.primaryImage,
                 "images" to imageList,
-                "spinImages" to product.spinImages,
+                "spinImages" to uploaded.spinImages,
                 "hasWarranty" to product.hasWarranty,
                 "warrantyDuration" to product.warrantyDuration,
                 "warrantyDescription" to product.warrantyDescription,
@@ -679,7 +675,7 @@ class FirestoreDataService(
                 check(!transaction.get(docRef).exists()) { "Product already exists." }
                 transaction.set(docRef, data)
             }.await()
-            Result.success(product)
+            Result.success(uploaded)
         } catch (e: Exception) {
             Log.e(TAG, "createProduct failed", e)
             Result.failure(e)
@@ -691,13 +687,9 @@ class FirestoreDataService(
             require(product.stock >= 0 && product.price > 0) { "Invalid stock or price." }
             val docRef = firestore.collection(COLLECTION_PRODUCTS).document(product.id)
             val effectiveSlug = if (product.categorySlug.isNotBlank()) product.categorySlug else product.category.slug
-            val imageList = if (product.images.isNotEmpty()) {
-                product.images
-            } else if (product.primaryImage.isNotBlank()) {
-                listOf(product.primaryImage)
-            } else {
-                emptyList()
-            }
+            val imageList = storeGallery((listOf(product.primaryImage) + product.images).filter { it.isNotBlank() }.distinct())
+            val uploaded = product.copy(imageUrl = imageList.firstOrNull().orEmpty(), images = imageList,
+                spinImages = storeGallery(product.spinImages))
             val updates = hashMapOf<String, Any>(
                 "id" to product.id,
                 "name" to product.name,
@@ -710,9 +702,9 @@ class FirestoreDataService(
                 "sku" to product.sku,
                 "featured" to product.isFeatured,
                 "isFeatured" to product.isFeatured,
-                "imageUrl" to product.primaryImage,
+                "imageUrl" to uploaded.primaryImage,
                 "images" to imageList,
-                "spinImages" to product.spinImages,
+                "spinImages" to uploaded.spinImages,
                 "hasWarranty" to product.hasWarranty,
                 "warrantyDuration" to product.warrantyDuration,
                 "warrantyDescription" to product.warrantyDescription,
@@ -727,7 +719,7 @@ class FirestoreDataService(
             val saved = firestore.runTransaction { transaction ->
                 val snapshot = transaction.get(docRef)
                 val current = parseProductDocument(snapshot) ?: error("Product no longer exists.")
-                val inventory = com.example.model.InventoryEdit.resolve(current, product, original)
+                val inventory = com.example.model.InventoryEdit.resolve(current, uploaded, original)
                 if (original != null && (original.stock != product.stock || original.active != product.active)) {
                     updates["stock"] = inventory.stock
                     updates["active"] = inventory.active
@@ -1675,13 +1667,14 @@ class FirestoreDataService(
 
     override suspend fun saveCategory(category: CategoryRecord): Result<CategoryRecord> {
         return try {
+            val savedCategory = category.copy(imageUrl = storeGallery(listOf(category.imageUrl)).single())
             val map = mapOf(
                 "id" to category.id,
                 "name" to category.name,
                 "slug" to category.slug,
                 "category" to category.category.name,
                 "isActive" to category.isActive,
-                "imageUrl" to category.imageUrl,
+                "imageUrl" to savedCategory.imageUrl,
                 "description" to category.description,
                 "displayOrder" to category.displayOrder,
                 "createdAt" to category.createdAt
@@ -1690,23 +1683,17 @@ class FirestoreDataService(
             val current = _categoriesFlow.value.toMutableList()
             val idx = current.indexOfFirst { it.id == category.id }
             if (idx != -1) {
-                current[idx] = category
+                current[idx] = savedCategory
             } else {
-                current.add(category)
+                current.add(savedCategory)
             }
             val sorted = current.sortedBy { it.displayOrder }
             _categoriesFlow.value = sorted
             localStorage.saveCategories(sorted)
-            Result.success(category)
+            Result.success(savedCategory)
         } catch (e: Exception) {
             Log.e(TAG, "saveCategory error: ${e.message}")
-            val current = _categoriesFlow.value.toMutableList()
-            val idx = current.indexOfFirst { it.id == category.id }
-            if (idx != -1) current[idx] = category else current.add(category)
-            val sorted = current.sortedBy { it.displayOrder }
-            _categoriesFlow.value = sorted
-            localStorage.saveCategories(sorted)
-            Result.success(category)
+            Result.failure(e)
         }
     }
 

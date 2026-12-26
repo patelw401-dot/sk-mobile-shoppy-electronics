@@ -48,6 +48,9 @@ function Storefront() {
   const canOpenAdmin = !isAuthLoading && isUserAdmin(currentUser);
   useEffect(()=>{if(!isAuthLoading && activePage==='admin' && !canOpenAdmin)setActivePage('home');},[activePage,isAuthLoading,canOpenAdmin]);
   const [selectedProductForDetails, setSelectedProductForDetails] = useState(null);
+  // A direct policy link needs no catalogue. Keep an existing subscription on in-app navigation.
+  const [catalogueRequested, requestCatalogue] = useState(() => !policyFromHash());
+  useEffect(() => { if (!activePage.startsWith('policy-')) requestCatalogue(true); }, [activePage]);
   const [allStoreProducts, setAllStoreProducts] = useState([]);
   const [catalogueLoading, setCatalogueLoading] = useState(true);
   const [catalogueError, setCatalogueError] = useState(null);
@@ -77,6 +80,7 @@ function Storefront() {
   }, []);
 
   useEffect(() => {
+    if (!catalogueRequested) return;
     let active = true;
     setCatalogueLoading(true);
     setCatalogueError(null);
@@ -104,7 +108,7 @@ function Storefront() {
       clearTimeout(timer);
       unsubscribe?.();
     };
-  }, [catalogueRevision]);
+  }, [catalogueRevision, catalogueRequested]);
 
   useEffect(() => {
     const unsubscribe = subscribeToRepairPricing((services) => {

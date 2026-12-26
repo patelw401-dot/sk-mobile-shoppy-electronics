@@ -1,3 +1,4 @@
+import {photoFields} from './photoStorage.js';
 import { createSuccessfulReadCache } from './successfulReadCache.js';
 import { checkDeliveryConflict, deliveryItems } from './deliveryQuote.js';
 import { canOpenAdmin, STORE_OWNER_EMAIL } from './adminAccess.js';
@@ -47,6 +48,12 @@ try {
 
 export const db = dbInstance;
 export const auth = getAuth(app);
+async function savePhotos(values, user) {
+  const origin = staging ? '' : 'https://sk-mobile-photos.patelw401.workers.dev';
+  const result = await photoFields(values, origin, () => user.getIdToken());
+  if (!user?.uid || auth.currentUser?.uid !== user.uid) throw Error('Account changed. Sign in again.');
+  return result;
+}
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 
 /**
@@ -673,8 +680,10 @@ export async function saveAdminProductToFirestore(productData, currentUser) {
   const returnDescription = hasReturnPolicy ? ((productData.returnDescription || '').trim() || 'Hassle-free replacement at Udgir counter') : '';
 
   const catSlug = (productData.category || productData.categorySlug || 'smartphones').toLowerCase();
-  const singleImage = (productData.imageUrl || productData.image || '').trim();
-  const imageList = [...new Set([singleImage, ...(Array.isArray(productData.images) ? productData.images.filter((_,i)=>i>0 || !singleImage) : [])].filter(Boolean))];
+  const {imageUrl: singleImage, images: otherImages} = await savePhotos([
+    productData.imageUrl || productData.image || '', ...(Array.isArray(productData.images) ? productData.images : [])
+  ], currentUser);
+  const imageList = [singleImage, ...otherImages].filter(Boolean);
 
   const payload = {
     id: docId,
@@ -1022,7 +1031,7 @@ export async function saveAdminCategoryToFirestore(categoryData, currentUser) {
     id: docId,
     name,
     slug,
-    imageUrl: (categoryData.imageUrl || '').trim(),
+    imageUrl: (await savePhotos([categoryData.imageUrl || ''], currentUser)).imageUrl,
     description: (categoryData.description || '').trim(),
     isActive: categoryData.isActive !== undefined ? Boolean(categoryData.isActive) : true,
     displayOrder: typeof categoryData.displayOrder === 'number' ? categoryData.displayOrder : (parseInt(categoryData.displayOrder, 10) || 1),
