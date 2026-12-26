@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {fields,unpack} from "./firestore.js";
-import {startPaymentSession,recordCapturedPayment,fulfillCapturedTestOrder,pendingPaymentSession} from "./paymentSessions.js";
+import {NewQuoteChanged,startPaymentSession,recordCapturedPayment,fulfillCapturedTestOrder,pendingPaymentSession} from "./paymentSessions.js";
 const env={BACKEND_ENV:"staging",FIREBASE_PROJECT_ID:"sk-mobile-staging",STAGING_FIREBASE_PROJECT_ID:"sk-mobile-staging",FIRESTORE_DATABASE:"(default)",ENABLE_RAZORPAY_TEST:"true",RAZORPAY_KEY_ID:"rzp_test_Mock123",RAZORPAY_KEY_SECRET:"dummy-unit-test-secret"};
 const input={sessionId:"12345678-1234-4234-8234-123456789abc",customerName:"Test",phone:"1234567890",address:"Test address",items:[{id:"p",quantity:2,price:1}],total:1,paymentStatus:"Paid"};
 function fakeDb(){
@@ -521,4 +521,26 @@ test('online quote preserves an entire short URL; old truncated quotes are sanit
  assert.equal(db.data.get('products/p').stock,3);
  await fulfillCapturedTestOrder(db,env,'u',input);
  assert.equal(db.data.get('products/p').stock,3);
+});
+
+test("online fulfillment keeps the alternate number and protects existing session details",async()=>{
+ const db=fakeDb(),checkout={...input,alternatePhone:"9876543210"};
+ await startPaymentSession(db,env,"u",checkout,gateway);
+ await assert.rejects(startPaymentSession(db,env,"u",input,never),e=>!(e instanceof NewQuoteChanged)&&e.message==="Checkout total changed");
+ await recordCapturedPayment(db,env,"u",{sessionId:input.sessionId,paymentId:"pay_Test123"},verified);
+ const result=await fulfillCapturedTestOrder(db,env,"u",input);
+ const order=db.data.get("orders/"+result.orderId);
+ assert.equal(order.phone,input.phone);
+ assert.equal(order.alternatePhone,checkout.alternatePhone);
+});
+test("offsetting price changes need review before starting a payment",async()=>{
+ const db=fakeDb();
+ db.data.set("products/q",{...db.data.get("products/p")});
+ const checkout={...input,expectedAmountPaise:20000,items:[{id:"p",quantity:1,expectedPrice:90},{id:"q",quantity:1,expectedPrice:110}]};
+ await assert.rejects(startPaymentSession(db,env,"u",checkout,never),NewQuoteChanged);
+ await assert.rejects(startPaymentSession(db,env,"u",{...input,expectedAmountPaise:19900},never),NewQuoteChanged);
+ await assert.rejects(startPaymentSession(db,env,"u",{...input,couponCode:"EXPIRED"},never),NewQuoteChanged);
+ assert.equal(db.data.size,2);
+ const updated={...checkout,items:checkout.items.map(i=>({...i,expectedPrice:100}))};
+ assert.equal((await startPaymentSession(db,env,"u",updated,gateway)).status,"ready");
 });

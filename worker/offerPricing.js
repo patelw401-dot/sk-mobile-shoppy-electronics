@@ -1,3 +1,4 @@
+export class OfferChanged extends Error {}
 // Prices come from transaction-validated catalog lines, never from the client.
 function priceOffer(banners, input, items, subtotal, now) {
   const code = typeof input.couponCode === 'string' ? input.couponCode.trim().toUpperCase() : '';
@@ -8,13 +9,13 @@ function priceOffer(banners, input, items, subtotal, now) {
     typeof b.couponCode === 'string' && b.couponCode.toUpperCase() === code &&
     ['PRODUCT','PRODUCTS'].includes(b.action) && Number.isInteger(b.couponPercent) &&
     b.couponPercent > 0 && b.couponPercent <= 90 && Array.isArray(b.productIds));
-  if (matches.length !== 1) throw new Error('Coupon unavailable or expired');
+  if (matches.length !== 1) throw new OfferChanged('Coupon unavailable or expired');
   const b = matches[0];
   const eligible = items.filter(i => b.productIds.includes(i.id)).reduce((sum, i) => sum + i.subtotal, 0);
   const discount = Math.floor(eligible * b.couponPercent / 100);
   const total = subtotal - discount;
   if (!discount || !Number.isSafeInteger(total) || total < 1 || input.offerExpectedTotal !== total) {
-    throw new Error('Coupon total changed or product is not eligible. Refresh checkout.');
+    throw new OfferChanged('Coupon total changed or product is not eligible. Refresh checkout.');
   }
   return { discount, total, offerCampaignId: b.id, couponCode: code };
 }

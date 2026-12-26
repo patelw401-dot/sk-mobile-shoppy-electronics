@@ -156,6 +156,9 @@ export default function CheckoutPage({
       newErrors.customerName = 'Please enter your full name.';
     }
 
+    if (formData.alternatePhone && !/^[0-9]{10}$/.test(formData.alternatePhone)) {
+      newErrors.alternatePhone = 'Enter 10 digits or leave the alternate number blank.';
+    }
     const cleanPhone = formData.phone.replace(/\D/g, '');
     if (!cleanPhone || cleanPhone.length < 10) {
       newErrors.phone = 'Please enter a valid 10-digit mobile number.';
@@ -175,7 +178,7 @@ export default function CheckoutPage({
   };
 
   const preparePayload = () => {
-    if (unavailable || !validDelivery) return null;
+    if (unavailable || !validDelivery || reviewRequired) return null;
     if (!currentUser || !cart.length || invalidCoupon || !validateForm()) { onShowToast?.('Complete checkout details and use a valid coupon.','error'); return null; }
     return {
         customerName: formData.customerName.trim(),
@@ -504,12 +507,14 @@ export default function CheckoutPage({
                   <input
                     type="tel"
                     name="alternatePhone"
+                    inputMode="numeric" pattern="[0-9]{10}"
                     maxLength={10}
                     value={formData.alternatePhone}
                     onChange={handleInputChange}
                     placeholder="Optional backup phone"
                     className="w-full bg-[#0D0D0D] border border-[#2E2E2E] rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
                   />
+                  {errors.alternatePhone && <span role="alert" className="text-xs text-red-400">{errors.alternatePhone}</span>}
                 </div>
 
                 <div>
@@ -643,11 +648,11 @@ export default function CheckoutPage({
             </div>
 
             <section className="border border-[#333] rounded-xl p-4 space-y-2"><label className="block text-sm font-bold">Offer coupon<input className="mt-2 block w-full bg-[#222] border border-[#444] p-2 rounded" value={coupon} maxLength={40} disabled={isPlacingOrder} onChange={e=>setCoupon(e.target.value)} placeholder="Enter coupon code"/></label>{couponCode&&<p role="status" className="text-xs">{invalidCoupon?(offersReady?'Coupon unavailable, expired or not eligible.':'Checking offers…'):'Estimated coupon discount ₹'+discount.toLocaleString('en-IN')+'; confirmed by server.'}</p>}</section>
-            <RazorpayPilot key={currentUser?.uid} uid={currentUser?.uid} onlineEnabled={onlineEnabled} codEnabled={codEnabled} prepare={!unavailable && !isPlacingOrder && onlineEnabled && validDelivery ? preparePayload : null} onPending={setPaymentPending} onComplete={(id,fresh)=>{if(fresh)onClearCart?.();onShowToast?.('Verified paid order '+id,'success');setActivePage('my-orders');}} />
+            <RazorpayPilot key={currentUser?.uid} uid={currentUser?.uid} onlineEnabled={onlineEnabled} codEnabled={codEnabled} prepare={!unavailable && !isPlacingOrder && onlineEnabled && validDelivery && !reviewRequired ? preparePayload : null} onQuoteChanged={()=>setRejectedQuote(quote)} onPending={setPaymentPending} onComplete={(id,fresh)=>{if(fresh)onClearCart?.();onShowToast?.('Verified paid order '+id,'success');setActivePage('my-orders');}} />
             {/* Delivery orders only. Online checkout has its own button. */}
-            {codEnabled && reviewRequired && <div role="alert" className="rounded-xl border border-amber-500/40 p-4 space-y-2 text-sm">
+            {(codEnabled || onlineEnabled) && reviewRequired && <div role="alert" className="rounded-xl border border-amber-500/40 p-4 space-y-2 text-sm">
               <strong className="text-amber-300">Review updated prices</strong>
-              <p>No order was placed. Check your items and coupon before confirming.</p>
+              <p>Check your items and coupon before confirming the new prices.</p>
               <p>Previous total ₹{(rejectedQuote || reviewed).total.toLocaleString('en-IN')}</p>
               <p className="font-bold">Current total ₹{totalAmount.toLocaleString('en-IN')}</p>
               <button type="button" disabled={invalidCoupon || isPlacingOrder}
