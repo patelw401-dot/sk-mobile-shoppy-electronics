@@ -70,6 +70,7 @@ object AppUpdateChecker {
     }
 
     suspend fun checkForUpdate(context: Context): AppUpdateInfo? = withContext(Dispatchers.IO) {
+        if (BuildConfig.ENABLE_R2_PHOTOS) return@withContext null
         try {
             val baseUrl = getConfiguredBaseUrl(context)
             val staging = BuildConfig.STAGING_ORDER_API.isNotBlank()

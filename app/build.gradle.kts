@@ -13,7 +13,7 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.skmobile.udgirs"
+    applicationId = "com.aistudio.skmobile.udgirs.r2test"
     minSdk = 24
     targetSdk = 36
     val envVersionCode = System.getenv("APP_VERSION_CODE")?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: 1
