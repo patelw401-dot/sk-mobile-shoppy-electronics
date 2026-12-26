@@ -14,6 +14,9 @@ export async function photoFields(input, origin, token, send = fetch) {
       if (!response.ok) throw Error('Photo upload failed. Product unchanged.');
       const {key} = await response.json();
       if (!/^[0-9a-f]{64}$/.test(key)) throw Error('Invalid photo key');
+      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', body));
+      const expected = Array.from(hash, b => b.toString(16).padStart(2, '0')).join('');
+      if (key !== expected) throw Error('Photo verification failed. Product unchanged.');
       photo = origin + '/photos/' + key;
     }
     saved.push(photo);

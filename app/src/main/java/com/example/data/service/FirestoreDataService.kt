@@ -349,7 +349,8 @@ class FirestoreDataService(
             val releaseOrder = extractInt(doc, "releaseOrder", (createdAt / 1000L).toInt())
 
             // Images: prioritize imageUrl, fallback to images array
-            val singleImageUrl = (doc.get("imageUrl") as? String) ?: (doc.get("image") as? String) ?: (doc.get("primaryImage") as? String) ?: ""
+            val singleImageUrl = listOf("imageUrl", "image", "primaryImage")
+                .firstNotNullOfOrNull { field -> (doc.get(field) as? String)?.takeIf { it.isNotBlank() } }.orEmpty()
             val imagesList = extractStringList(doc, "images")
             val finalImages = gallery(singleImageUrl, imagesList)
             val finalImageUrl = finalImages.firstOrNull().orEmpty()

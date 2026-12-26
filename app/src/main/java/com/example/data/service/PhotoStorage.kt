@@ -1,6 +1,7 @@
 package com.example.data.service
 
 import android.util.Base64
+import java.security.MessageDigest
 import com.example.BuildConfig
 import com.example.data.firebase.FirebaseConfig
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,9 @@ internal suspend fun storeGallery(photos: List<String>): List<String> {
                 check(response.isSuccessful) { "Photo upload failed. Product unchanged." }
                 val key = JSONObject(response.body?.string().orEmpty()).getString("key")
                 check(key.matches(Regex("[0-9a-f]{64}")))
+                val expected = MessageDigest.getInstance("SHA-256").digest(bytes)
+                    .joinToString("") { "%02x".format(it) }
+                check(key == expected) { "Photo verification failed. Product unchanged." }
                 "$endpoint/$key"
             }
         }.distinct()

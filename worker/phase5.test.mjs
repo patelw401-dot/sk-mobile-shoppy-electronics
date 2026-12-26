@@ -85,3 +85,34 @@ test('review cards share batches and unmount removes listeners',async()=>{
   const extra=register('extra');await wait();assert.equal(calls.length,3);
   off.forEach(fn=>fn());extra();await wait();assert.equal(stops,3);
 });
+
+import {bannerImages} from '../web/src/bannerImages.js';
+test('banner remounts share one read per ID, failures retry, and cached images expire', async () => {
+  let time=0, calls=0;
+  const read=bannerImages(async id => { calls++; return id; }, () => time);
+  assert.deepEqual(await Promise.all([read('a'),read('a'),read('b')]), ['a','a','b']);
+  await read('a'); assert.equal(calls,2);
+  time=60000; await read('a'); assert.equal(calls,3);
+  await read(''); await read(''); assert.equal(calls,5);
+  const retry=bannerImages(async () => { if (++calls===6) throw Error('offline'); return 'ok'; });
+  await assert.rejects(retry('x')); assert.equal(await retry('x'),'ok');
+});
+test('a different object key prevents saving the wrong photo', async () => {
+  const image='data:image/png;base64,'+body.toString('base64');
+  await assert.rejects(photoFields([image],origin,()=> 'test',async()=>Response.json({key:'0'.repeat(64)})),/verification failed/);
+});
+test('catalogue boundaries retain every product, including the last item', () => {
+  for (const n of [0,39,40,41,125]) {
+    const rows=Array.from({length:n},(_,i)=>({id:String(i+1)}));
+    let result, calls=0, stops=0;
+    const stop=watchPages((cursor,size,send)=>{
+      calls++;
+      const start=Number(cursor);
+      send(rows.slice(start,start+size));
+      return ()=>stops++;
+    },40,docs=>result=docs,assert.fail);
+    assert.deepEqual(result,rows);
+    assert.equal(calls,Math.floor(n/40)+1);
+    stop();assert.equal(stops,calls);
+  }
+});
