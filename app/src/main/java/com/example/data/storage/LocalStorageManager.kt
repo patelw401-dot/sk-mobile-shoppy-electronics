@@ -134,6 +134,30 @@ class LocalStorageManager(private val context: Context? = null) {
     // ==========================================
     // ORDERS
     // ==========================================
+    // Persist the retry ID before the request. Do not store the address or phone here.
+    private fun attemptKey(scope: String, order: ShopOrder): String {
+        val values = JSONArray().put(order.customerUid).put(order.customerName).put(order.mobileNumber)
+            .put(order.address).put(order.city).put(order.state).put(order.pinCode)
+            .put(order.deliveryOption).put(order.paymentMethod).put(order.couponCode)
+        order.items.forEach { values.put(JSONArray().put(it.product.id).put(it.quantity).put(it.selectedColor)) }
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(values.toString().toByteArray())
+        return "cod_attempt_" + scope + "_" + digest.joinToString("") { "%02x".format(it) }
+    }
+
+    @Synchronized
+    fun reserveOrderAttempt(scope: String, order: ShopOrder): String {
+        val key = attemptKey(scope, order)
+        prefs?.getString(key, null)?.let { return it }
+        check(prefs?.edit()?.putString(key, order.orderId)?.commit() == true) { "Cannot retain order attempt." }
+        return order.orderId
+    }
+
+    @Synchronized
+    fun releaseOrderAttempt(scope: String, order: ShopOrder) {
+        val key = attemptKey(scope, order)
+        if (prefs?.getString(key, null) == order.orderId) prefs?.edit()?.remove(key)?.commit()
+    }
+
     fun loadPendingOrderConfirmation(uid: String): ShopOrder? =
         prefs?.getString("pending_order_confirmation_$uid", null)?.let { saved ->
             val order = jsonToOrder(JSONObject(saved))
@@ -629,6 +653,7 @@ class LocalStorageManager(private val context: Context? = null) {
     private fun orderToJson(order: ShopOrder): JSONObject {
         val obj = JSONObject()
         obj.put("orderId", order.orderId)
+        obj.put("couponCode", order.couponCode)
         obj.put("subtotal", order.subtotal)
         obj.put("discount", order.discount)
         obj.put("deliveryFee", order.deliveryFee)
@@ -671,6 +696,7 @@ class LocalStorageManager(private val context: Context? = null) {
 
         return ShopOrder(
             orderId = obj.getString("orderId"),
+            couponCode = obj.optString("couponCode", ""),
             items = items,
             subtotal = obj.getInt("subtotal"),
             discount = obj.optInt("discount", 0),

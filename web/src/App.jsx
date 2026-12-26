@@ -259,11 +259,10 @@ function Storefront() {
           />
         );
       case 'checkout':
-        if (catalogueLoading || catalogueError) return <section className="p-8 text-center">Catalogue verification unavailable. New checkout requires current stock and prices. <button className="outline-gold-btn" onClick={()=>setActivePage('products')}>Check catalogue</button><button className="outline-gold-btn" onClick={()=>setActivePage('my-orders')}>Recover existing payment</button></section>;
-        if (invalidCart) return <section className="p-8 text-center">Some cart items are unavailable or exceed current stock. Review your cart. <button className="outline-gold-btn" onClick={()=>setActivePage('cart')}>Return to cart</button><button className="outline-gold-btn" onClick={()=>setActivePage('my-orders')}>Recover existing payment</button></section>;
-        if (cart.some(phoneComingSoon)) return <section className="p-8 text-center">Phone sales — Coming Soon. Remove phones from your cart. <button onClick={() => setActivePage('cart')}>Return to cart</button></section>;
         return (
           <CheckoutPage key={formSession}
+            cataloguePending={stockPending}
+            invalidCart={invalidCart || cart.some(phoneComingSoon)}
             products={allStoreProducts}
             cart={currentCart}
             currentUser={currentUser}

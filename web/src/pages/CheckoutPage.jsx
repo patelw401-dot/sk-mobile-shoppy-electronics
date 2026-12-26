@@ -4,7 +4,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db, customerCodAllowed } from '../firebase';
 import { canPayAtDelivery } from '../codEligibility';
-import { deliveryAttemptKey, deliveryQuote, priceReviewRequired } from '../deliveryQuote';
+import {reserveDelivery, blockNewOrder} from '../deliveryRetry.js';
+import { deliveryQuote, priceReviewRequired } from '../deliveryQuote';
 import RazorpayPilot, {pendingPayment} from '../components/RazorpayPilot';
 import { 
   createCustomerOrderInFirestore, 
@@ -31,6 +32,8 @@ import {
 export default function CheckoutPage({ 
   cart, 
   products = [],
+  cataloguePending = false,
+  invalidCart = false,
   currentUser, 
   onClearCart, 
   setActivePage, 
@@ -83,7 +86,8 @@ export default function CheckoutPage({
   const [offersReady,setOffersReady]=useState(false);
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{const stop=onSnapshot(doc(db,'settings','offer_banners'),{includeMetadataChanges:true},s=>{if(!s.metadata.fromCache&&!s.metadata.hasPendingWrites){setOffers(Array.isArray(s.data()?.banners)?s.data().banners:[]);setOffersReady(true);}},()=>{setOffers([]);setOffersReady(false);});const timer=setInterval(()=>setNow(Date.now()),1000);return()=>{stop();clearInterval(timer);};},[]);
-  const orderAttempt = useRef(null);
+  const sending = useRef(false);
+  const unavailable = cataloguePending || invalidCart;
   const [placedOrder, setPlacedOrder] = useState(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [errors, setErrors] = useState({});
@@ -171,7 +175,7 @@ export default function CheckoutPage({
   };
 
   const preparePayload = () => {
-    if (!validDelivery) return null;
+    if (unavailable || !validDelivery) return null;
     if (!currentUser || !cart.length || invalidCoupon || !validateForm()) { onShowToast?.('Complete checkout details and use a valid coupon.','error'); return null; }
     return {
         customerName: formData.customerName.trim(),
@@ -191,7 +195,7 @@ export default function CheckoutPage({
   };
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
-    if (!validDelivery || isPlacingOrder || !codEnabled || reviewRequired) return;
+    if (unavailable || sending.current || !validDelivery || isPlacingOrder || !codEnabled || reviewRequired) return;
     if (paymentPending || pendingPayment(currentUser?.uid)) {onShowToast?.('Recover your existing payment before placing another order.','error');return;}
     if (invalidCoupon) {onShowToast?.('Coupon unavailable or expired. Remove it or enter a valid code.','error');return;}
 
@@ -210,33 +214,32 @@ export default function CheckoutPage({
       return;
     }
 
+    sending.current = true;
+    let attempt;
     setIsPlacingOrder(true);
     try {
       const orderPayload = preparePayload();
       if (!orderPayload) return;
 
-      const attemptKey = deliveryAttemptKey(currentUser.uid, orderPayload);
-      if (orderAttempt.current?.key !== attemptKey) {
-        orderAttempt.current = { key: attemptKey, id: `SKM-ORD-${crypto.randomUUID()}` };
-      }
+      attempt = await reserveDelivery(currentUser.uid, orderPayload);
       const result = await createCustomerOrderInFirestore(
-        { ...orderPayload, orderId: orderAttempt.current.id }, currentUser
+        { ...orderPayload, orderId: attempt.id }, currentUser
       );
-      orderAttempt.current = null;
-
       setPlacedOrder(result.order);
       onClearCart?.();
+      attempt.finish();
       onShowToast?.(`Order #${result.orderId} placed successfully!`, 'success');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       console.error('Failed to place order:', err);
       if (err.code === 'CHECKOUT_CHANGED') {
-        orderAttempt.current = null;
+        attempt?.finish();
         setRejectedQuote(quote);
       }
       retryCod();
       onShowToast?.(err.message || 'Error placing order in Firestore.', 'error');
     } finally {
+      sending.current = false;
       setIsPlacingOrder(false);
     }
   };
@@ -358,6 +361,16 @@ export default function CheckoutPage({
   }
 
   // -------------------------------------------------------------
+  // Stock may reach zero because this very order just committed.
+  if (blockNewOrder({unavailable, submitting:isPlacingOrder, paymentPending, confirmed:!!placedOrder})) {
+    return <section className="p-8 text-center space-y-4">
+      <p>{cataloguePending ? 'Catalogue verification unavailable.' : 'Some items are unavailable or exceed current stock.'}</p>
+      <p>If you already submitted an order, check My Orders before retrying.</p>
+      <button className="outline-gold-btn" onClick={()=>setActivePage('cart')}>Return to cart</button>
+      <button className="outline-gold-btn" onClick={()=>setActivePage('my-orders')}>My Orders</button>
+    </section>;
+  }
+
   // EMPTY CART CHECK
   // -------------------------------------------------------------
   if (cart.length === 0) {
@@ -630,7 +643,7 @@ export default function CheckoutPage({
             </div>
 
             <section className="border border-[#333] rounded-xl p-4 space-y-2"><label className="block text-sm font-bold">Offer coupon<input className="mt-2 block w-full bg-[#222] border border-[#444] p-2 rounded" value={coupon} maxLength={40} disabled={isPlacingOrder} onChange={e=>setCoupon(e.target.value)} placeholder="Enter coupon code"/></label>{couponCode&&<p role="status" className="text-xs">{invalidCoupon?(offersReady?'Coupon unavailable, expired or not eligible.':'Checking offers…'):'Estimated coupon discount ₹'+discount.toLocaleString('en-IN')+'; confirmed by server.'}</p>}</section>
-            <RazorpayPilot key={currentUser?.uid} uid={currentUser?.uid} onlineEnabled={onlineEnabled} codEnabled={codEnabled} prepare={onlineEnabled && validDelivery ? preparePayload : null} onPending={setPaymentPending} onComplete={(id,fresh)=>{if(fresh)onClearCart?.();onShowToast?.('Verified paid order '+id,'success');setActivePage('my-orders');}} />
+            <RazorpayPilot key={currentUser?.uid} uid={currentUser?.uid} onlineEnabled={onlineEnabled} codEnabled={codEnabled} prepare={!unavailable && !isPlacingOrder && onlineEnabled && validDelivery ? preparePayload : null} onPending={setPaymentPending} onComplete={(id,fresh)=>{if(fresh)onClearCart?.();onShowToast?.('Verified paid order '+id,'success');setActivePage('my-orders');}} />
             {/* Delivery orders only. Online checkout has its own button. */}
             {codEnabled && reviewRequired && <div role="alert" className="rounded-xl border border-amber-500/40 p-4 space-y-2 text-sm">
               <strong className="text-amber-300">Review updated prices</strong>
@@ -645,7 +658,7 @@ export default function CheckoutPage({
             </div>}
             {codEnabled && <button
               type="submit"
-              disabled={!validDelivery || isPlacingOrder || invalidCoupon || paymentPending || reviewRequired}
+              disabled={unavailable || !validDelivery || isPlacingOrder || invalidCoupon || paymentPending || reviewRequired}
               className="gold-btn w-full !py-4 !text-sm flex items-center justify-center gap-2 shadow-xl shadow-[#D4AF37]/20 font-black cursor-pointer disabled:opacity-50"
             >
               <Lock size={16} />

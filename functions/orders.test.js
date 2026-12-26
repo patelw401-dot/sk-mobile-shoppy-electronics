@@ -109,3 +109,25 @@ test('admin disabling COD also disables QR without changing stock', async () => 
     await product.delete();
   }
 });
+
+test('cancel a paid order with archived and missing inventory exactly once', async () => {
+  const uid=randomUUID(), missing=randomUUID();
+  const item=db.collection('products').doc(randomUUID());
+  const order=db.collection('orders').doc(randomUUID());
+  try {
+    await item.set({stock:0,archived:true,inStock:false,active:false});
+    await order.set({customerId:uid,orderStatus:'Order Placed',stockDeducted:true,paymentStatus:'Paid',
+      paymentGatewayRef:'pay_example',items:[{id:item.id,quantity:2},{id:missing,quantity:1}]});
+    const cancel={auth:{uid,token:{}},data:{orderId:order.id,reason:'test'}};
+    await cancelStoreOrder.run(cancel);
+    await cancelStoreOrder.run(cancel);
+    const record=(await order.get()).data();
+    assert.equal(record.paymentStatus,'Refund Required');
+    assert.deepEqual(record.unrestoredItems,[{id:missing,quantity:1}]);
+    assert.equal((await db.collection('products').doc(missing).get()).exists,false);
+    assert.deepEqual((await item.get()).data(),{stock:2,archived:true,inStock:false,active:false});
+  } finally {
+    await order.delete();
+    await item.delete();
+  }
+});

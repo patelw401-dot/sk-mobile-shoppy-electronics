@@ -551,7 +551,7 @@ fun AdminCategoriesScreen(
     // SAFE DELETE CATEGORY DIALOG (WITH REASSIGNMENT WARNING)
     // -------------------------------------------------------------
     categoryToDelete?.let { cat ->
-        val assignedProducts = products.count { p -> p.categoryMatches(cat.slug) || (p.category == cat.category) }
+        val assignedProducts = products.count { p -> p.categoryMatches(cat.slug) || p.categorySlug.equals(cat.id, ignoreCase = true) }
         val otherCategories = categories.filter { it.id != cat.id && it.slug != cat.slug && it.isActive }
 
         AlertDialog(
@@ -648,6 +648,7 @@ fun AdminCategoriesScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = Color.White),
                     shape = RoundedCornerShape(8.dp),
+                    enabled = assignedProducts == 0 || otherCategories.isNotEmpty(),
                     modifier = Modifier.testTag("confirm_delete_category_btn")
                 ) {
                     Text(
@@ -785,7 +786,7 @@ fun AdminCategoriesScreen(
 
         // Category Cards List
         items(filteredCategories, key = { it.id }) { cat ->
-            val assignedCount = products.count { p -> p.categoryMatches(cat.slug) || (p.category == cat.category) }
+            val assignedCount = products.count { p -> p.categoryMatches(cat.slug) || p.categorySlug.equals(cat.id, ignoreCase = true) }
             Card(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -533,6 +533,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
         payload.rating = editingProduct.rating ?? 0;
         payload.reviewCount = editingProduct.reviewCount ?? 0;
         payload.expectedStock = editingProduct.stock;
+        payload.expectedCategory = editingProduct.categorySlug || editingProduct.category;
       }
 
       const result = await saveAdminProductToFirestore(payload, currentUser);
@@ -630,7 +631,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
     setIsSubmitting(true);
     try {
       await deleteAdminProductFromFirestore(deleteConfirmProduct.id, currentUser);
-      onShowToast?.(`Deleted "${deleteConfirmProduct.name}" from store catalogue.`, 'info');
+      onShowToast?.(`Archived "${deleteConfirmProduct.name}" from store catalogue.`, 'info');
       setDeleteConfirmProduct(null);
       await refreshAfterProductWrite();
     } catch (err) {
@@ -987,7 +988,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
                     <button
                       onClick={() => setDeleteConfirmProduct(p)}
                       className="py-1.5 px-2.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 text-xs font-semibold transition flex items-center gap-1"
-                      title="Delete Product"
+                      title="Archive product"
                     >
                       <Trash2 size={12} />
                     </button>
@@ -1696,9 +1697,9 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
             </div>
 
             <div className="text-center space-y-1">
-              <h3 className="text-lg font-black text-white">Delete Product Confirmation</h3>
+              <h3 className="text-lg font-black text-white">Archive product?</h3>
               <p className="text-xs text-gray-400">
-                Are you sure you want to permanently delete this product from the online store?
+                Hide this product from sale and keep its stock record for existing orders?
               </p>
             </div>
 
@@ -1742,7 +1743,7 @@ export default function ProductManagementTab({ currentUser, onShowToast, setActi
                 ) : (
                   <>
                     <Trash2 size={14} />
-                    <span>Delete Permanently</span>
+                    <span>Archive product</span>
                   </>
                 )}
               </button>
