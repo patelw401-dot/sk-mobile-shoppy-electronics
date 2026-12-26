@@ -1,6 +1,6 @@
 {
-  "versionCode": 159,
-  "versionName": "1.0.159",
-  "apkPath": "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/v1.0.159/sk-mobile-release.apk",
-  "releaseNotes": "Daily website APK download reports for the store owner and a new app sharing link."
+  "versionCode": 161,
+  "versionName": "1.0.161",
+  "apkPath": "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/v1.0.161/sk-mobile-release.apk",
+  "releaseNotes": "The store owner can now block and unblock new customer requests from the Customers screen."
 }
