@@ -21,6 +21,8 @@ android {
     versionCode = envVersionCode
     versionName = envVersionName
     val stagingApi = System.getenv("STAGING_ORDER_API")?.trim().orEmpty()
+    val r2Photos = stagingApi.isNotEmpty() && System.getenv("ENABLE_R2_PHOTOS") == "true"
+    buildConfigField("boolean", "ENABLE_R2_PHOTOS", r2Photos.toString())
     require(stagingApi.isEmpty() || stagingApi == "https://sk-mobile-shoppy-electronics.patelw401.workers.dev")
     val productionApi = System.getenv("PRODUCTION_ORDER_API")?.trim().orEmpty()
     require(productionApi.isEmpty() || productionApi == "https://sk-mobile-production.patelw401.workers.dev")

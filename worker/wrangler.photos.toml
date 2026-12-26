@@ -1,0 +1,12 @@
+name = "sk-mobile-photos-staging"
+main = "photos.js"
+compatibility_date = "2026-11-28"
+[vars]
+FIREBASE_PROJECT_ID = "sk-mobile-staging"
+STAGING_WEB_ORIGIN = "https://sk-mobile-shoppy-live-git-phase5-catalogue-pho-39a8d1-sk-mobile.vercel.app"
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "sk-mobile-catalogue-staging"
+[[r2_buckets]]
+binding = "ARCHIVE"
+bucket_name = "sk-mobile-archive-staging"

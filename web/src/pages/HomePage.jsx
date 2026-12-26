@@ -1,3 +1,4 @@
+import { bannerImages } from '../bannerImages.js';
 import React, { useEffect, useState } from 'react';
 import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { db, DEFAULT_SHOP_INFO, formatShopInfo, fetchCategoriesFromFirestore } from '../firebase';
@@ -35,6 +36,10 @@ function safePhoto(value) {
   if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value) && value.length <= 450000) return value;
   try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password ? u.href : ''; } catch { return ''; }
 }
+const readBannerImage = bannerImages(async id => {
+  const snap = await getDoc(doc(db, 'settings', id));
+  return safePhoto(snap.data()?.dataUri);
+});
 function Banner({banner, products, openProduct, navigate, selectCategory}) {
   const [image, setImage] = useState('');
   useEffect(() => {
@@ -42,7 +47,7 @@ function Banner({banner, products, openProduct, navigate, selectCategory}) {
     setImage('');
     const src = banner.imageUrl || '';
     if (/^offer-image:offer_image_[a-f0-9-]{36}$/.test(src)) {
-      getDoc(doc(db,'settings',src.slice('offer-image:'.length))).then(s=>{if(current)setImage(safePhoto(s.data()?.dataUri));}).catch(()=>{});
+      readBannerImage(src.slice('offer-image:'.length)).then(url => { if (current) setImage(url); }).catch(() => {});
     } else setImage(safePhoto(src));
     return ()=>{current=false;};
   },[banner.imageUrl]);

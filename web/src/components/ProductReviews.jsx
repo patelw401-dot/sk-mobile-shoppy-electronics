@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { addDoc, collection, onSnapshot, query, where, serverTimestamp, updateDoc, doc } from 'firebase/firestore';
+import { addDoc, collection, onSnapshot, query, documentId, orderBy, startAfter, limit, serverTimestamp, updateDoc, doc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import {useApprovedReviews} from './ApprovedReviews';
 
@@ -36,7 +36,31 @@ export function AdminReviews() {
   const [entries,setEntries]=useState([]);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState('');
-  useEffect(()=>onSnapshot(collection(db,'reviews'),s=>{setEntries(s.docs.map(d=>({...d.data(),id:d.id})));setError('');},()=>{setEntries([]);setError('Unable to load reviews.');}),[]);
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const cursor = history.at(-1);
+    const q = query(collection(db,'reviews'), orderBy(documentId()),
+      ...(cursor ? [startAfter(cursor)] : []), limit(21));
+    setLoading(true);
+    setEntries([]);
+    setMore(false);
+    return onSnapshot(q, s => {
+      setEntries(s.docs.slice(0,20).map(d => ({...d.data(), id:d.id})));
+      setMore(s.size > 20);
+      setError('');
+      setLoading(false);
+    }, () => {
+      setEntries([]);
+      setError('Unable to load reviews.');
+      setLoading(false);
+    });
+  }, [history]);
   async function toggle(r){setBusy(r.id);setError('');try{await updateDoc(doc(db,'reviews',r.id),{isApproved:r.isApproved!==true});}catch{setError('Review approval failed.');}finally{setBusy('');}}
-  return <section className="space-y-3"><h2 className="text-xl font-bold">Review moderation</h2>{error&&<p role="alert">{error}</p>}{!entries.length&&!error&&<p>No reviews found.</p>}{entries.map(r=><article key={r.id} className="border border-[#333] p-3 rounded-lg space-y-2"><p className="font-bold">{r.productName||r.productId||'Product'} · {r.rating} ★</p><p>{r.author||'Customer'}</p><p className="whitespace-pre-wrap break-words">{r.comment}</p><p className="text-sm">{r.isApproved===true?'Approved':'Pending / hidden'}</p><button disabled={!!busy} onClick={()=>toggle(r)} className="outline-gold-btn">{busy===r.id?'Saving…':r.isApproved===true?'Hide review':'Approve review'}</button></article>)}</section>;
+  return <section className="space-y-3"><h2 className="text-xl font-bold">Review moderation</h2>{error&&<p role="alert">{error}</p>}<div className="flex gap-3">
+    <button className="outline-gold-btn" disabled={loading || !!busy || !history.length} onClick={() => setHistory(h => h.slice(0,-1))}>Previous</button>
+    <span>Page {history.length + 1}</span>
+    <button className="outline-gold-btn" disabled={loading || !!busy || !more || !entries.length} onClick={() => setHistory(h => [...h, entries.at(-1).id])}>Next</button>
+  </div>{loading && <p>Loading reviews…</p>}{!loading&&!entries.length&&!error&&<p>No reviews found.</p>}{entries.map(r=><article key={r.id} className="border border-[#333] p-3 rounded-lg space-y-2"><p className="font-bold">{r.productName||r.productId||'Product'} · {r.rating} ★</p><p>{r.author||'Customer'}</p><p className="whitespace-pre-wrap break-words">{r.comment}</p><p className="text-sm">{r.isApproved===true?'Approved':'Pending / hidden'}</p><button disabled={!!busy} onClick={()=>toggle(r)} className="outline-gold-btn">{busy===r.id?'Saving…':r.isApproved===true?'Hide review':'Approve review'}</button></article>)}</section>;
 }
