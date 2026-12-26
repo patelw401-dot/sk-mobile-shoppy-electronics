@@ -1,3 +1,4 @@
+import AdminDownloads from '../components/AdminDownloads';
 import React, { useState, useEffect } from 'react';
 import { AdminReviews } from '../components/ProductReviews';
 import AdminLedger from '../components/AdminLedger';
@@ -731,7 +732,7 @@ export default function AdminDashboardPage({
 
       {/* Tabs Bar */}
       <div className="flex border-b border-[#262626] overflow-x-auto gap-2">
-        {currentUser?.emailVerified && currentUser.email === 'skmobileshoppyandelectronics@gmail.com' && [['inventory','Inventory'],['reels','Reels'],['accounting','Accounting'],['offers','Offer Banners'],['home-sections','Homepage Sections'],['policies','Website Policies']].map(([id,label])=><button key={id} onClick={()=>setActiveTab(id)} className={'py-3 px-4 text-sm font-bold whitespace-nowrap '+(activeTab===id?'text-[#D4AF37] border-b-2 border-[#D4AF37]':'text-gray-400')}>{label}</button>)}
+        {currentUser?.emailVerified && currentUser.email === 'skmobileshoppyandelectronics@gmail.com' && [['downloads','App downloads'],['inventory','Inventory'],['reels','Reels'],['accounting','Accounting'],['offers','Offer Banners'],['home-sections','Homepage Sections'],['policies','Website Policies']].map(([id,label])=><button key={id} onClick={()=>setActiveTab(id)} className={'py-3 px-4 text-sm font-bold whitespace-nowrap '+(activeTab===id?'text-[#D4AF37] border-b-2 border-[#D4AF37]':'text-gray-400')}>{label}</button>)}
         <button onClick={()=>setActiveTab("reviews")} className={"py-3 px-4 text-sm font-bold whitespace-nowrap "+(activeTab==="reviews"?"text-[#D4AF37] border-b-2 border-[#D4AF37]":"text-gray-400")}>Reviews</button>
         <button
           onClick={() => setActiveTab('repairs')}
@@ -819,6 +820,9 @@ export default function AdminDashboardPage({
       </div>
 
       {/* Search & Filter bar for list tabs */}
+      {activeTab === 'downloads' && currentUser?.emailVerified && currentUser.email === 'skmobileshoppyandelectronics@gmail.com' &&
+        <AdminDownloads key={currentUser.uid} user={currentUser} />}
+
       {(activeTab === 'repairs' || activeTab === 'old-phones') && (
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[#111111] p-3 rounded-xl border border-[#222222]">
           <div className="relative flex-1">

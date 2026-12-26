@@ -37,9 +37,9 @@ const AppDownloadPage = lazy(() => import('./pages/AppDownloadPage'));
 
 export default function App(){return <ApprovedReviewProvider><Storefront/></ApprovedReviewProvider>;}
 function Storefront() {
-  const [activePage, setActivePage] = useState(()=>policyFromHash()?'policy-'+policyFromHash():'home');
-  useEffect(()=>{const handle=()=>{const id=policyFromHash();if(id)setActivePage('policy-'+id);};window.addEventListener('hashchange',handle);return()=>window.removeEventListener('hashchange',handle);},[]);
-  useEffect(()=>{if(!activePage.startsWith('policy-')&&policyFromHash())window.history.replaceState(null,'',window.location.pathname+window.location.search);},[activePage]);
+  const [activePage, setActivePage] = useState(()=>window.location.hash==='#app-download'?'app-download':policyFromHash()?'policy-'+policyFromHash():'home');
+  useEffect(()=>{const handle=()=>{if(window.location.hash==='#app-download')return setActivePage('app-download');const id=policyFromHash();if(id)setActivePage('policy-'+id);};window.addEventListener('hashchange',handle);return()=>window.removeEventListener('hashchange',handle);},[]);
+  useEffect(()=>{if((!activePage.startsWith('policy-')&&policyFromHash())||(activePage!=='app-download'&&window.location.hash==='#app-download'))window.history.replaceState(null,'',window.location.pathname+window.location.search);},[activePage]);
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [toast, setToast] = useState({ message: '', type: 'info' });
   const [{user: currentUser, revision: formSession}, setCustomer] = useState(() => customerSession(null, null));

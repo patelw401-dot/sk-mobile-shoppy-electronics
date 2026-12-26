@@ -1,3 +1,4 @@
+import {downloadRoute} from './downloads.js';
 import {verifyFirebaseToken} from './auth.js';
 import {isStoreOwner} from './orders.js';
 
@@ -34,6 +35,7 @@ export async function handlePhoto(request, env, verify = verifyFirebaseToken) {
       return new Response(object.body, {headers:{...headers,'Content-Type':type,
         'Cache-Control':'public,max-age=31536000,immutable','Access-Control-Allow-Origin':'*'}});
     }
+    if (path.startsWith('/downloads/')) return await downloadRoute(request,env,verify);
     if (path !== '/photos') return reply(404);
     const origin = request.headers.get('Origin');
     if (origin && origin !== env.WEB_ORIGIN) return reply(403);

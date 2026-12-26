@@ -1,3 +1,4 @@
+import {recordDownload} from '../downloads';
 import React, { useState, useEffect } from 'react';
 import { APP_DOWNLOAD_CONFIG } from '../data/storeData';
 import { DEFAULT_SHOP_INFO, formatShopInfo } from '../firebase';
@@ -52,12 +53,13 @@ export default function AppDownloadSection({ onShowToast, shopInfo = DEFAULT_SHO
   }, []);
 
   const handleDownloadClick = () => {
+    if (window.location.origin === 'https://sk-mobile-shoppy-live.vercel.app') recordDownload();
     onShowToast?.("Starting SK Mobile Android APK download...", "success");
   };
 
   return (
     <section id="app-download" className="relative overflow-hidden py-16 border-y border-[#262626] bg-gradient-to-b from-[#0F0F0F] via-[#141414] to-[#0A0A0A]">
-      {/* Background Decorative Gold Accents */}
+      <p className="relative mb-5 px-4 text-center text-xs text-neutral-400">We use a daily random browser ID to count APK download starts.</p>
       <div className="absolute top-1/2 left-0 w-96 h-96 bg-[#D4AF37]/5 rounded-full blur-3xl pointer-events-none -translate-y-1/2"></div>
       <div className="absolute bottom-0 right-0 w-80 h-80 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none"></div>
 
