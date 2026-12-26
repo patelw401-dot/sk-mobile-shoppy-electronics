@@ -83,3 +83,61 @@ jobs:
           path: SK-Mobile-R2-Test.apk
           if-no-files-found: error
           retention-days: 14
+  smoke:
+    needs: r2-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SK-Mobile-R2-Test
+      - name: Verify signed test package
+        run: |
+          set -eu
+          sdk=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$sdk/apksigner" verify --print-certs SK-Mobile-R2-Test.apk | grep -Fxi 'Signer #1 certificate SHA-256 digest: 4e2ff91240b92a90842e3b415ea614744da379766dad6da444c654f00740e23d'
+          "$sdk/aapt" dump badging SK-Mobile-R2-Test.apk | grep -F "package: name='com.aistudio.skmobile.udgirs.r2test'"
+          sha256sum SK-Mobile-R2-Test.apk
+      - name: Install and open on Android 14
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -e /dev/kvm
+          if [ ! -w /dev/kvm ]; then sudo chown "$USER" /dev/kvm; fi
+          image="system-images;android-34;google_apis;x86_64"
+          sdkmanager "$image" >/dev/null
+          echo no | avdmanager create avd -n r2check -k "$image" --device pixel_5
+          adb start-server
+          emulator -avd r2check -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -no-metrics > emulator.log 2>&1 &
+          pid=$!
+          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 100); do
+            kill -0 "$pid" || { tail -15 emulator.log; exit 1; }
+            if adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          adb shell getprop sys.boot_completed | grep 1
+          adb shell input keyevent 82
+          adb install -t SK-Mobile-R2-Test.apk
+          pkg=com.aistudio.skmobile.udgirs.r2test
+          adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS || true
+          adb shell am start -W -n "$pkg/com.example.MainActivity"
+          sleep 22
+          adb shell pidof "$pkg" || { adb logcat -b crash -d | head -45; exit 1; }
+          adb shell uiautomator dump /sdcard/window.xml
+          adb pull /sdcard/window.xml .
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          nodes=list(ET.parse('window.xml').iter('node'))
+          app=[x for x in nodes if x.get('package')=='com.aistudio.skmobile.udgirs.r2test']
+          assert app, 'App not visible'
+          print("Visible test app nodes",len(app))
+          for label in ['Shop by Category','R2 TEST ONLY','Login','Home','View All','Search','Products']:
+              print(label, any(label.lower() in (n.get('text','')+' '+n.get('content-desc','')).lower() for n in app))
+          PY
+          adb exec-out screencap -p > home.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: R2-emulator-home
+          path: home.png
+          retention-days: 2
