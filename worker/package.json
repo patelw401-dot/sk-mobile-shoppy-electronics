@@ -2,6 +2,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test backend.test.mjs push.test.mjs razorpay.test.mjs paymentSessions.test.mjs spinBatchPlan.test.js rewardEligibility.test.js spinAllocation.test.js rewardIntegrationRoute.test.js"
+    "test": "node --test photos.test.mjs backend.test.mjs push.test.mjs razorpay.test.mjs paymentSessions.test.mjs spinBatchPlan.test.js rewardEligibility.test.js spinAllocation.test.js rewardIntegrationRoute.test.js"
   }
 }

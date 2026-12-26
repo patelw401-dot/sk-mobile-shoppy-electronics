@@ -1,0 +1,12 @@
+name = "sk-mobile-photos"
+main = "photos.js"
+compatibility_date = "2026-11-28"
+[vars]
+FIREBASE_PROJECT_ID = "gen-lang-client-0232823199"
+WEB_ORIGIN = "https://sk-mobile-shoppy-live.vercel.app"
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "sk-mobile-catalogue"
+[[r2_buckets]]
+binding = "ARCHIVE"
+bucket_name = "sk-mobile-archive"
