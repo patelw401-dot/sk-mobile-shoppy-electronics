@@ -1,3 +1,4 @@
+import MobileLogin from '../components/MobileLogin';
 import CustomerOrderItemThumbnail from '../components/CustomerOrderItemThumbnail.jsx';
 import { deliveryChoices } from '../deliveryChoices.js';
 import React, { useState, useRef, useEffect } from 'react';
@@ -44,7 +45,7 @@ export default function CheckoutPage({
   const choices = deliveryChoices(info);
   const [formData, setFormData] = useState({
     customerName: currentUser?.displayName || '',
-    phone: '',
+    phone: currentUser?.phoneNumber?.replace(/^\+91/, '') || '',
     alternatePhone: '',
     address: '',
     city: 'Udgir',
@@ -200,7 +201,7 @@ export default function CheckoutPage({
     if (invalidCoupon) {onShowToast?.('Coupon unavailable or expired. Remove it or enter a valid code.','error');return;}
 
     if (!currentUser) {
-      onShowToast?.('Please sign in with Google to place and track your order securely.', 'error');
+      onShowToast?.('Please sign in to place and track your order securely.', 'error');
       return;
     }
 
@@ -417,14 +418,14 @@ export default function CheckoutPage({
         <div className="lg:col-span-2 space-y-6">
           {/* User Sign-In Banner */}
           {!currentUser ? (
-            <div className="p-4 sm:p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="p-4 sm:p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <h3 className="text-sm font-bold text-amber-300 flex items-center gap-2">
                   <User size={16} />
-                  <span>Google Sign-In Required to Secure Order</span>
+                  <span>Sign in to place your order</span>
                 </h3>
                 <p className="text-xs text-gray-300 leading-relaxed">
-                  Sign in with 1 click to track your order history and receive live status updates.
+                  Use Google or mobile OTP to track your orders.
                 </p>
               </div>
               <button
@@ -435,13 +436,17 @@ export default function CheckoutPage({
               >
                 <span>{isSigningIn ? 'Connecting...' : 'Sign In with Google'}</span>
               </button>
+              <details className="w-full text-sm">
+                <summary className="cursor-pointer text-amber-300 mb-3">Use mobile OTP</summary>
+                <MobileLogin onSuccess={()=>onShowToast?.('Mobile verified. Signed in.', 'success')}/>
+              </details>
             </div>
           ) : (
             <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between text-xs text-emerald-300">
               <div className="flex items-center gap-2">
                 <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
                 <span>
-                  Logged in as: <strong>{currentUser.displayName || currentUser.email}</strong>
+                  Logged in as: <strong>{currentUser.displayName || currentUser.email || currentUser.phoneNumber}</strong>
                 </span>
               </div>
               <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40">

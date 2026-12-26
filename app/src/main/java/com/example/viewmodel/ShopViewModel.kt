@@ -114,6 +114,7 @@ data class ShopUiState(
     val isPhoneLinked: Boolean = false,
     val isEmailLinked: Boolean = false,
     val isSendingOtp: Boolean = false,
+    val otpRetryAt: Long = 0L,
     val isVerifyingOtp: Boolean = false,
     val phoneVerificationId: String? = null,
     val resendToken: PhoneAuthProvider.ForceResendingToken? = null,
@@ -1120,6 +1121,7 @@ class ShopViewModel(
     }
 
     fun setLoginSheetVisible(visible: Boolean) {
+        if (!visible) resetCustomerOtp()
         _uiState.update { it.copy(isLoginSheetVisible = visible) }
     }
 
@@ -1302,134 +1304,78 @@ class ShopViewModel(
     /**
      * Initiate phone OTP dispatch using real Firebase Phone Authentication.
      */
-    fun sendCustomerPhoneOtp(
-        activity: Activity,
-        rawPhoneInput: String,
-        isResend: Boolean = false,
-        onComplete: (Boolean, String?) -> Unit
-    ) {
-        val formattedPhone = CustomerAuthService.sanitizeAndValidateIndianPhone(rawPhoneInput)
-        if (formattedPhone == null) {
-            val err = "Please enter a valid 10-digit Indian mobile number."
-            _uiState.update { it.copy(customerAuthError = err) }
-            onComplete(false, err)
-            return
-        }
+    private var phoneRequest = 0L
 
-        _uiState.update {
-            it.copy(
-                isSendingOtp = true,
-                customerAuthError = null,
-                otpSentPhoneNumber = formattedPhone
-            )
-        }
-
-        val resendToken = if (isResend) _uiState.value.resendToken else null
-
-        CustomerAuthService.sendVerificationCode(
-            activity = activity,
-            phoneNumberE164 = formattedPhone,
-            forceResendingToken = resendToken,
-            onCodeSent = { verificationId, token ->
-                _uiState.update {
-                    it.copy(
-                        isSendingOtp = false,
-                        phoneVerificationId = verificationId,
-                        resendToken = token,
-                        toastMessage = "OTP sent to $formattedPhone via SMS"
-                    )
-                }
-                onComplete(true, null)
-            },
-            onVerificationCompleted = { phoneCredential ->
-                _uiState.update { it.copy(isSendingOtp = false) }
-                // Auto-retrieval / instant verification completed by Google Play Services
-                viewModelScope.launch {
-                    val signInResult = CustomerAuthService.signInWithPhoneCredential(phoneCredential)
-                    signInResult.fold(
-                        onSuccess = { user ->
-                            _uiState.update {
-                                it.copy(
-                                    phoneVerificationId = null,
-                                    toastMessage = "Phone verified automatically! Welcome, ${user.phoneNumber}."
-                                )
-                            }
-                            onComplete(true, null)
-                        },
-                        onFailure = { err ->
-                            val msg = CustomerAuthService.parseAuthError(err)
-                            _uiState.update { it.copy(customerAuthError = msg) }
-                            onComplete(false, msg)
-                        }
-                    )
-                }
-            },
-            onVerificationFailed = { error ->
-                val errorMsg = CustomerAuthService.parseAuthError(error)
-                _uiState.update {
-                    it.copy(
-                        isSendingOtp = false,
-                        customerAuthError = errorMsg
-                    )
-                }
-                onComplete(false, errorMsg)
-            }
-        )
+    fun resetCustomerOtp() {
+        phoneRequest++
+        _uiState.update { it.copy(isSendingOtp = false, isVerifyingOtp = false, phoneVerificationId = null,
+            resendToken = null, otpSentPhoneNumber = null, customerAuthError = null) }
     }
 
-    /**
-     * Verify customer OTP manually entered into UI.
-     */
-    fun verifyCustomerOtp(
-        otpCode: String,
-        onComplete: (Boolean, String?) -> Unit
-    ) {
-        val verificationId = _uiState.value.phoneVerificationId
-        if (verificationId.isNullOrBlank()) {
-            val err = "Session expired. Please request a new OTP."
-            _uiState.update { it.copy(customerAuthError = err) }
-            onComplete(false, err)
+    fun sendCustomerPhoneOtp(activity: Activity, rawPhoneInput: String, isResend: Boolean = false,
+                             onComplete: (Boolean, String?) -> Unit) {
+        val state = _uiState.value
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (state.isSendingOtp || state.isVerifyingOtp || state.isCustomerAuthenticated || now < state.otpRetryAt) return
+        val phone = CustomerAuthService.sanitizeAndValidateIndianPhone(rawPhoneInput)
+        if (phone == null || (isResend && phone != state.otpSentPhoneNumber)) {
+            setCustomerAuthError("Enter a valid 10-digit Indian mobile number.")
             return
         }
-
-        val cleanOtp = otpCode.trim()
-        if (cleanOtp.length != 6 || !cleanOtp.all { it.isDigit() }) {
-            val err = "Please enter the complete 6-digit OTP received via SMS."
-            _uiState.update { it.copy(customerAuthError = err) }
-            onComplete(false, err)
-            return
+        val request = ++phoneRequest
+        _uiState.update { it.copy(isSendingOtp = true, customerAuthError = null, otpSentPhoneNumber = phone,
+            phoneVerificationId = null, resendToken = null, otpRetryAt = now + 60_000L) }
+        fun failed(error: Throwable) {
+            if (request != phoneRequest || _uiState.value.isVerifyingOtp) return
+            phoneRequest++
+            val message = CustomerAuthService.phoneError(error)
+            _uiState.update { it.copy(isSendingOtp = false, customerAuthError = message) }
+            onComplete(false, message)
         }
-
-        _uiState.update { it.copy(isVerifyingOtp = true, customerAuthError = null) }
-
-        val credential = PhoneAuthProvider.getCredential(verificationId, cleanOtp)
-        viewModelScope.launch {
-            val currentUser = CustomerAuthService.getFirebaseAuth()?.currentUser
-            // Check if customer is already signed in (linking flow) or signing in fresh
-            val result = if (currentUser != null && !_uiState.value.isPhoneLinked) {
-                CustomerAuthService.linkCredential(currentUser, credential)
-            } else {
-                CustomerAuthService.signInWithPhoneCredential(credential)
-            }
-
-            _uiState.update { it.copy(isVerifyingOtp = false) }
-
-            result.fold(
-                onSuccess = { user ->
-                    _uiState.update {
-                        it.copy(
-                            phoneVerificationId = null,
-                            toastMessage = "Phone verified successfully! Welcome to SK Mobile Shoppy and Electronics."
-                        )
+        try {
+            CustomerAuthService.sendVerificationCode(activity, phone, if (isResend) state.resendToken else null,
+                onCodeSent = { id, token ->
+                    if (request == phoneRequest && !_uiState.value.isVerifyingOtp) {
+                        _uiState.update { it.copy(isSendingOtp = false, phoneVerificationId = id,
+                            resendToken = token, toastMessage = "Enter the code sent by SMS.") }
                     }
-                    onComplete(true, null)
                 },
-                onFailure = { error ->
-                    val msg = CustomerAuthService.parseAuthError(error)
-                    _uiState.update { it.copy(customerAuthError = msg) }
-                    onComplete(false, msg)
-                }
-            )
+                onVerificationCompleted = { credential -> completePhoneLogin(request, credential, onComplete) },
+                onVerificationFailed = { failed(it) })
+        } catch (e: Exception) { failed(e) }
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(60_000L)
+            if (request == phoneRequest && _uiState.value.isSendingOtp) {
+                phoneRequest++
+                _uiState.update { it.copy(isSendingOtp = false, customerAuthError = "SMS request timed out. Please retry.") }
+            }
+        }
+    }
+
+    fun verifyCustomerOtp(otpCode: String, onComplete: (Boolean, String?) -> Unit) {
+        val id = _uiState.value.phoneVerificationId ?: return
+        if (!otpCode.matches(Regex("[0-9]{6}"))) return
+        completePhoneLogin(phoneRequest, PhoneAuthProvider.getCredential(id, otpCode), onComplete)
+    }
+
+    private fun completePhoneLogin(request: Long, credential: com.google.firebase.auth.PhoneAuthCredential,
+                                   onComplete: (Boolean, String?) -> Unit) {
+        val state = _uiState.value
+        if (request != phoneRequest || state.isVerifyingOtp || state.isCustomerAuthenticated ||
+            !state.isLoginSheetVisible || CustomerAuthService.getFirebaseAuth()?.currentUser != null) return
+        _uiState.update { it.copy(isSendingOtp = false, isVerifyingOtp = true, customerAuthError = null) }
+        viewModelScope.launch {
+            val result = CustomerAuthService.signInWithPhoneCredential(credential)
+            if (request != phoneRequest) return@launch
+            result.fold(onSuccess = {
+                setLoginSheetVisible(false)
+                showToast("Mobile number verified. Welcome to SK Mobile!")
+                onComplete(true, null)
+            }, onFailure = { error ->
+                val message = CustomerAuthService.phoneError(error)
+                _uiState.update { it.copy(isVerifyingOtp = false, customerAuthError = message) }
+                onComplete(false, message)
+            })
         }
     }
 

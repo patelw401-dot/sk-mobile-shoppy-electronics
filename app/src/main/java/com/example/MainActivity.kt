@@ -952,6 +952,11 @@ private fun SKMobileMainContent(
             },
             onLogout = { shopViewModel.logoutCustomer() },
             onClearAuthError = { shopViewModel.setCustomerAuthError(null) },
+            onResetOtp = { shopViewModel.resetCustomerOtp() },
+            onSendOtp = { activity, phone, resend ->
+                shopViewModel.sendCustomerPhoneOtp(activity, phone, resend) { _, _ -> }
+            },
+            onVerifyOtp = { otp -> shopViewModel.verifyCustomerOtp(otp) { _, _ -> } },
             onUpdateProfile = { name, phone, addr ->
                 shopViewModel.updateUserProfile(name, phone, addr, formSession)
             },

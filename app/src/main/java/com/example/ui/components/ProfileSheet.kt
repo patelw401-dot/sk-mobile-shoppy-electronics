@@ -115,6 +115,9 @@ fun ProfileSheet(
     onSendPasswordReset: (email: String, onComplete: (Boolean, String?) -> Unit) -> Unit = { _, cb -> cb(false, "Password reset unavailable") },
     onLogout: () -> Unit,
     onClearAuthError: () -> Unit,
+    onSendOtp: (Activity, String, Boolean) -> Unit,
+    onVerifyOtp: (String) -> Unit,
+    onResetOtp: () -> Unit,
     onUpdateProfile: (name: String, phone: String, address: String) -> Unit,
     onViewOrders: () -> Unit = {},
     onTrackOrder: (ShopOrder) -> Unit = {},
@@ -162,6 +165,9 @@ fun ProfileSheet(
     var addressInput by remember { mutableStateOf(uiState.userAddress) }
 
     // Customer Auth Sub-states
+    var phoneMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var mobile by remember { mutableStateOf(uiState.otpSentPhoneNumber?.removePrefix("+91").orEmpty()) }
+    var otp by remember { mutableStateOf("") }
     var isGoogleLoading by remember { mutableStateOf(false) }
     var isEmailAuthLoading by remember { mutableStateOf(false) }
     var isSignUpMode by remember { mutableStateOf(false) }
@@ -425,7 +431,64 @@ fun ProfileSheet(
             // ==========================================
             // CASE 1: UNLOGGED CUSTOMER -> GOOGLE + EMAIL/PASSWORD SIGN-IN
             // ==========================================
-            if (!uiState.isCustomerAuthenticated && verificationPending) {
+            if (!uiState.isCustomerAuthenticated && phoneMode) {
+                val sent = uiState.phoneVerificationId != null
+                val busy = uiState.isSendingOtp || uiState.isVerifyingOtp
+                var wait by remember(uiState.otpRetryAt) { mutableIntStateOf(0) }
+                androidx.compose.runtime.LaunchedEffect(uiState.otpRetryAt) {
+                    do {
+                        wait = ((uiState.otpRetryAt - android.os.SystemClock.elapsedRealtime() + 999) / 1000).coerceIn(0, 60).toInt()
+                        if (wait > 0) kotlinx.coroutines.delay(500)
+                    } while (wait > 0)
+                }
+                fun send(resend: Boolean) {
+                    val activity = context.findActivity()
+                    if (activity == null) onGoogleSignInError("Reopen the app and try again.")
+                    else {
+                        otp = ""
+                        onSendOtp(activity, mobile, resend)
+                    }
+                }
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Mobile OTP", color = GoldPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Use your original sign-in method for previous orders. A new number can create a separate account.", color = TextSecondary, fontSize = 12.sp)
+                    OutlinedTextField(value = mobile,
+                        onValueChange = { mobile = com.example.auth.CustomerAuthService.sanitizeAndValidateIndianPhone(it)
+                            ?.removePrefix("+91") ?: it.filter { c -> c in '0'..'9' } },
+                        enabled = !sent && !busy, label = { Text("Mobile number (+91)") },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth().testTag("customer_mobile"))
+                    if (sent) {
+                        OutlinedTextField(value = otp, onValueChange = { otp = it.filter { c -> c in '0'..'9' }.take(6) },
+                            enabled = !busy, label = { Text("6-digit SMS code") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            modifier = Modifier.fillMaxWidth().testTag("customer_otp"))
+                    } else {
+                        Text("By requesting an SMS you agree that Google will receive and store your number to prevent abuse. SMS rates may apply.", color = TextSecondary, fontSize = 12.sp)
+                    }
+                    Button(onClick = { if (sent) onVerifyOtp(otp) else send(false) },
+                        enabled = !busy && (if (sent) otp.length == 6 else mobile.length == 10 && wait == 0),
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = Color.Black),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text(when {
+                            uiState.isVerifyingOtp -> "Verifying…"
+                            uiState.isSendingOtp -> "Sending…"
+                            sent -> "Verify and sign in"
+                            wait > 0 -> "Try again in ${wait}s"
+                            else -> "Send OTP"
+                        })
+                    }
+                    if (sent) {
+                        TextButton(onClick = { send(true) }, enabled = !busy && wait == 0) {
+                            Text(if (wait > 0) "Resend in ${wait}s" else "Resend OTP")
+                        }
+                        TextButton(onClick = { otp = ""; onResetOtp() }, enabled = !busy) { Text("Change number") }
+                    }
+                    TextButton(onClick = { otp = ""; onResetOtp(); phoneMode = false }, enabled = !uiState.isVerifyingOtp) {
+                        Text("Use Google or email", color = GoldPrimary)
+                    }
+                }
+            } else if (!uiState.isCustomerAuthenticated && verificationPending) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = BlackSurfaceSecondary),
@@ -484,7 +547,7 @@ fun ProfileSheet(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Browse items freely without login. Sign in with Google or Email & Password to place orders, book repairs, and track orders.",
+                            text = "Browse items freely without login. Sign in with mobile OTP, Google or email to place orders, book repairs, and track orders.",
                             fontSize = 12.sp,
                             color = TextSecondary,
                             lineHeight = 16.sp
@@ -492,6 +555,12 @@ fun ProfileSheet(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
+                        OutlinedButton(onClick = { onClearAuthError(); phoneMode = true },
+                            enabled = !isGoogleLoading && !isEmailAuthLoading && !uiState.isLoading,
+                            modifier = Modifier.fillMaxWidth().testTag("customer_phone_signin_btn")) {
+                            Text("Continue with mobile OTP", color = GoldPrimary)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         // Existing Google Sign-In Button
                         Button(
                             onClick = {
