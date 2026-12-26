@@ -350,7 +350,7 @@ fun ProfileSheet(
                 onClick = {
                     val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                         type = "text/plain"
-                        putExtra(android.content.Intent.EXTRA_TEXT, "Download SK Mobile Shoppy & Electronics: https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/latest/download/sk-mobile-release.apk")
+                        putExtra(android.content.Intent.EXTRA_TEXT, "Download SK Mobile Shoppy & Electronics: https://sk-mobile-shoppy-live.vercel.app/#app-download")
                     }
                     context.startActivity(android.content.Intent.createChooser(shareIntent, "Share SK Mobile App"))
                 },
