@@ -1,6 +1,6 @@
 {
-  "versionCode": 157,
-  "versionName": "1.0.157",
-  "apkPath": "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/v1.0.157/sk-mobile-release.apk",
-  "releaseNotes": "Safer delivery order retries, cancellation stock recovery, and product and category editing."
+  "versionCode": 159,
+  "versionName": "1.0.159",
+  "apkPath": "https://github.com/patelw401-dot/sk-mobile-shoppy-electronics/releases/download/v1.0.159/sk-mobile-release.apk",
+  "releaseNotes": "Daily website APK download reports for the store owner and a new app sharing link."
 }
